@@ -9,12 +9,13 @@ import (
 	"time"
 
 	"github.com/yorch/ccshelf/internal/catalog"
+	"github.com/yorch/ccshelf/internal/claude"
 	"github.com/yorch/ccshelf/internal/marketplace"
 	"github.com/yorch/ccshelf/internal/names"
 )
 
-// check is one doctor check. run returns its findings, or a non-empty skip
-// reason when its input is missing.
+// check is one doctor check. run returns its findings, and a non-empty skip
+// reason when input is missing for all or a part of the check.
 type check struct {
 	code     string
 	name     string
@@ -36,6 +37,7 @@ var checks = []check{
 	{"DOC010", "platform-review", Warning, "A plugin with hooks, MCP or LSP servers is not covered by platform review (needs lint.platform_owners).", checkPlatformReview},
 	{"DOC011", "protected-masked", Info, "A profile excludes a plugin the org config protects. The launcher keeps protected plugins on, so the exclude has no effect.", checkProtectedMasked},
 	{"DOC012", "protected-mcp", Error, "A profile hides claude.ai connectors or sets mcp.strict while the org config protects an MCP server it would remove. The launcher refuses to start the profile.", checkProtectedMCP},
+	{"DOC013", "protected-unknown", Warning, "The org config protects a plugin that its marketplace does not list and that is not known to be installed.", checkProtectedUnknown},
 }
 
 // Safe-value patterns: only values that match are put into shell commands and
@@ -97,7 +99,6 @@ func Run(in Input) *Report {
 		fs, skip := c.run(&in)
 		if skip != "" {
 			r.Skipped = append(r.Skipped, Skip{Code: c.code, Check: c.name, Reason: skip})
-			continue
 		}
 		for _, f := range fs {
 			f.Code, f.Check = c.code, c.name
@@ -661,4 +662,48 @@ func checkProtectedMCP(in *Input) ([]Finding, string) {
 		}
 	}
 	return out, ""
+}
+
+// --- DOC013 protected plugins that match nothing ---
+
+// checkProtectedUnknown reports a protected id that matches no plugin. It
+// judges only the marketplaces whose entries are known (Input.Listed). For any
+// other marketplace, a plugin that is not installed can still be a correct
+// entry, so the check names the id as not checked.
+func checkProtectedUnknown(in *Input) ([]Finding, string) {
+	if in.Org == nil {
+		return nil, "no org config was supplied"
+	}
+	known, markets := map[string]bool{}, map[string]bool{}
+	for _, id := range in.Listed {
+		known[id] = true
+		_, m := claude.SplitID(id)
+		markets[m] = true
+	}
+	for _, p := range in.Installed {
+		known[p.ID] = true
+	}
+	var out []Finding
+	var unchecked []string
+	done := map[string]bool{}
+	for _, id := range in.Org.Protect.Plugins {
+		if known[id] || done[id] {
+			continue
+		}
+		done[id] = true
+		_, m := claude.SplitID(id)
+		if !markets[m] {
+			unchecked = append(unchecked, txt(id))
+			continue
+		}
+		out = append(out, Finding{
+			Plugin:  id,
+			Message: fmt.Sprintf("the org config protects %s, but marketplace %s does not list that plugin, so the entry protects no plugin there", txt(id), txt(m)),
+			Hint:    "correct the id in protect.plugins of ccshelf.toml, or remove the entry",
+		})
+	}
+	if len(unchecked) == 0 {
+		return out, ""
+	}
+	return out, "this repo does not hold the marketplace of these protected plugins, so their ids are not checked: " + strings.Join(unchecked, ", ")
 }

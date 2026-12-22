@@ -614,3 +614,48 @@ func TestPlatformReviewIgnoresUncoveredPlainPlugin(t *testing.T) {
 		t.Errorf("CAT042: %+v", fs)
 	}
 }
+
+func TestProtectedUnknown(t *testing.T) {
+	org := func(ids ...string) *orgconfig.Config {
+		return &orgconfig.Config{Protect: orgconfig.Protect{Plugins: ids}}
+	}
+	listed := []string{"guard-rails@acme", "sre-kit@acme"}
+	for _, tc := range []struct {
+		name string
+		in   Input
+		want []string
+		skip string
+	}{
+		{"listed", Input{Org: org("guard-rails@acme"), Listed: listed}, nil, ""},
+		{"listed but not installed", Input{Org: org("guard-rails@acme"), Listed: listed, Installed: []claude.Plugin{}}, nil, ""},
+		{"typo", Input{Org: org("guard-rail@acme", "guard-rail@acme"), Listed: listed}, []string{"guard-rail@acme"}, ""},
+		{"installed, no longer listed", Input{Org: org("old@acme"), Listed: listed, Installed: []claude.Plugin{{ID: "old@acme"}}}, nil, ""},
+		{"unknown marketplace", Input{Org: org("audit@other"), Listed: listed, Installed: []claude.Plugin{}}, nil, "audit@other"},
+		{"unknown marketplace, installed", Input{Org: org("audit@other"), Installed: []claude.Plugin{{ID: "audit@other"}}}, nil, ""},
+		{"typo and unknown marketplace", Input{Org: org("guard-rail@acme", "audit@other"), Listed: listed}, []string{"guard-rail@acme"}, "audit@other"},
+		{"nothing protected", Input{Org: org()}, nil, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.in.Now = now
+			r := Run(tc.in)
+			var got []string
+			for _, f := range r.Findings {
+				if f.Code == "DOC013" {
+					got = append(got, f.Plugin)
+					if f.Severity != Warning {
+						t.Errorf("severity = %s", f.Severity)
+					}
+				}
+			}
+			skip := ""
+			for _, s := range r.Skipped {
+				if s.Code == "DOC013" {
+					skip = s.Reason
+				}
+			}
+			if !reflect.DeepEqual(got, tc.want) || (tc.skip == "") != (skip == "") || !strings.Contains(skip, tc.skip) {
+				t.Errorf("findings %v, skip %q", got, skip)
+			}
+		})
+	}
+}
