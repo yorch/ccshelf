@@ -11,7 +11,7 @@ window.CCSHELF_DEMO = {
       "warnings": [
         "warn: plugin audit-logger@acme is protected and stays enabled"
       ],
-      "command": "claude --settings ~/.cache/ccshelf/settings-57f621779d8ff382f83a4a5368350d70.json --mcp-config ~/.cache/ccshelf/mcp-1d38416511d8512691a7aabca160edfa.json --strict-mcp-config --append-system-prompt-file ~/.cache/ccshelf/prompt-23ddf2648cfd6ce7e3640f22b7c15c04.md --effort high",
+      "command": "claude --mcp-config ~/.cache/ccshelf/mcp-1d38416511d8512691a7aabca160edfa.json --strict-mcp-config --append-system-prompt-file ~/.cache/ccshelf/prompt-23ddf2648cfd6ce7e3640f22b7c15c04.md --effort high --settings ~/.cache/ccshelf/settings-57f621779d8ff382f83a4a5368350d70.json",
       "settings": {
         "disableClaudeAiConnectors": true,
         "enabledPlugins": {
@@ -38,7 +38,7 @@ window.CCSHELF_DEMO = {
       "warnings": [
         "warn: plugin audit-logger@acme is protected and stays enabled"
       ],
-      "command": "claude --settings ~/.cache/ccshelf/settings-8aa24c678581470f46c94414c1c27bfe.json --mcp-config ~/.cache/ccshelf/mcp-2bb5510d92955687885196e7d06b9c0b.json --strict-mcp-config --effort high",
+      "command": "claude --mcp-config ~/.cache/ccshelf/mcp-2bb5510d92955687885196e7d06b9c0b.json --strict-mcp-config --effort high --settings ~/.cache/ccshelf/settings-8aa24c678581470f46c94414c1c27bfe.json",
       "settings": {
         "disableClaudeAiConnectors": true,
         "enabledPlugins": {
@@ -62,7 +62,7 @@ window.CCSHELF_DEMO = {
       "warnings": [
         "warn: plugin audit-logger@acme is protected and stays enabled"
       ],
-      "command": "claude --settings ~/.cache/ccshelf/settings-540ff0ab125f7aeaddee4cb099da4041.json --mcp-config ~/.cache/ccshelf/mcp-d8e397af03b5b032f21d0aa967086f0c.json --strict-mcp-config --effort medium",
+      "command": "claude --mcp-config ~/.cache/ccshelf/mcp-d8e397af03b5b032f21d0aa967086f0c.json --strict-mcp-config --effort medium --settings ~/.cache/ccshelf/settings-540ff0ab125f7aeaddee4cb099da4041.json",
       "settings": {
         "disableClaudeAiConnectors": true,
         "enabledPlugins": {
@@ -84,7 +84,7 @@ window.CCSHELF_DEMO = {
       "warnings": [
         "warn: plugin audit-logger@acme is protected and stays enabled"
       ],
-      "command": "claude --settings ~/.cache/ccshelf/settings-139f460b4a6778d83b8db07dba30fab1.json --mcp-config ~/.cache/ccshelf/mcp-d8e397af03b5b032f21d0aa967086f0c.json --strict-mcp-config --effort medium",
+      "command": "claude --mcp-config ~/.cache/ccshelf/mcp-d8e397af03b5b032f21d0aa967086f0c.json --strict-mcp-config --effort medium --settings ~/.cache/ccshelf/settings-139f460b4a6778d83b8db07dba30fab1.json",
       "settings": {
         "disableClaudeAiConnectors": true,
         "enabledPlugins": {

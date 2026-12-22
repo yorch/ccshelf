@@ -2,7 +2,7 @@
 
 **Generated file: do not edit by hand.** Run `scripts/gen-cli-reference.sh --write` to regenerate it.
 
-{V} This page is **generated from the real `ccshelf` binary**: every section below is the output of `ccshelf --help` or `ccshelf <command> --help`, parsed and laid out here, and the exit codes are read from `internal/ui/exit.go`. `scripts/gen-cli-reference.sh --check` (run in CI) fails when this file is stale. It documents the command line as built from the repository; no version has been released yet.
+{V} This page is **generated from the real `ccshelf` binary**: every section below is the output of `ccshelf --help` or `ccshelf <command> --help`, parsed and laid out here, and the exit codes are read from `internal/ui/exit.go`. `scripts/gen-cli-reference.sh --check` (run in CI) fails when this file is stale. It documents the command line as built from the repository.
 
 ## Global flags
 
@@ -77,7 +77,7 @@ Scripts can rely on these; they never change meaning.
 
 ## ccshelf diff
 
-Compare two profiles after their parents are merged: plugins, skills, MCP servers, environment variable names and session defaults. "+" marks what b adds to a and "-" what b lacks. Environment values, prompt text and instructions text are never printed. The exit code is 0 whether or not they differ. --json has an "identical" field.
+Compare two profiles after their parents are merged: plugins, skills, MCP servers, environment variable names and session defaults. "+" marks what b adds to a, "-" what b lacks and "~" what both have with a different definition or value. Environment values, prompt text and instructions text are never printed. The exit code is 0 whether or not they differ. --json has an "identical" field.
 
 **Usage**
 
@@ -129,7 +129,7 @@ ccshelf edit [profile] [flags]
 
 ## ccshelf ls
 
-List the profiles of every source: your personal directory, the configured sources and, only when trusted, the repository's .ccshelf folder. Invalid profiles are listed with their error. Use --json for a stable machine-readable form.
+List the profiles of every source: your personal directory, the configured sources and, only when trusted, the repository's .ccshelf folder. Invalid profiles, and profiles that do not resolve (for example because a parent is missing), are listed with their error. Use --json for a stable machine-readable form.
 
 **Usage**
 
@@ -241,7 +241,7 @@ ccshelf trust <profile> --accept <closure-hash>
 
 "ccshelf trust <profile>" and "ccshelf show <profile>" print the hash. --yes does not exist here: trust is never accepted by default.
 
---project reviews the repository's .ccshelf folder (loaded only when trust.trust_project_profiles is true). With --project, --accept takes the folder hash. --revoke removes the records of a profile (or of the project folder).
+--project reviews the repository's .ccshelf folder (loaded only when trust.trust_project_profiles is true). With --project, --accept takes the folder hash. --revoke removes the records of a profile (or of the project folder). It reads no source and does not use the network.
 
 **Usage**
 
@@ -375,7 +375,7 @@ Build the catalog from the org data repo and write it into --out (default dist/c
 - the static site (index.html, app.js, style.css), unless --no-site
 ```
 
-With --no-site, the command removes the files of an earlier site build from --out. The command writes nothing outside --out. The output is published files: directories 0755, files 0644.
+With --no-site, the command removes the files of an earlier site build from --out. It keeps a file with one of those names that ccshelf did not generate, and says so. The command writes nothing outside --out. The output is published files: directories 0755, files 0644.
 
 --out must not:
 
@@ -423,8 +423,12 @@ adopt  a directory with content, such as a marketplace repo that has
          - needs-merge for CODEOWNERS, .gitattributes and .gitignore, with
            the lines to add. --write-suggestions saves them next to the
            file as <name>.ccshelf-suggested.
-       The command never rewrites a marketplace.json. --force replaces the
-       other differing files after it saves <file>.bak.
+       The command never rewrites a marketplace.json or a sidecar. --force
+       replaces the other differing files after it saves <file>.bak.
+       Without --force, the command changes one kind of existing file: a
+       validate.yml or catalog.yml that you did not edit since the command
+       wrote it with a placeholder pin, when you give --ccshelf-ref and
+       --ccshelf-version. It saves <file>.bak first.
 ```
 
 Generated files (a --no-<group> flag leaves out its group):
@@ -452,7 +456,7 @@ ccshelf has no built-in profiles. The command writes profiles/example.toml.sampl
 
 An existing ccshelf.toml must already have [catalog] enabled = false. Add it yourself, or use --force to replace the file. The command refuses --no-config unless the file has it.
 
-The workflows call the ccshelf action pinned by full commit SHA. Pass --ccshelf-ref <40-hex SHA> and --ccshelf-version <vX.Y.Z> to pin it. A tag given as --ccshelf-ref sets the version only. Without them, the workflows contain a placeholder and fail with a clear message until you pin them.
+The workflows call the ccshelf action pinned by full commit SHA. Pass --ccshelf-ref <40-hex SHA> and --ccshelf-version <vX.Y.Z> to pin it. A tag given as --ccshelf-ref sets the version only. Without them, the workflows contain a placeholder and fail with a clear message until you pin them. Run the command again with both flags to pin workflows that you did not edit.
 
 Flags are the contract: you can give every value as a flag. In a terminal, the command asks for the missing values, shows the plan and prints the equivalent flag command. Without a terminal, a missing value is a usage error (exit 2) that names the flag. Writing needs --yes (or --dry-run to print the plan). The command commits, pushes and fetches nothing. --git-init only runs git init when the directory is not a repository yet.
 
@@ -480,7 +484,7 @@ ccshelf catalog init . --mode adopt --platform-owners @acme/platform --write-sug
 | `--default-branch` | `string` | default branch the catalog workflow publishes from (default: read from an existing repository, else main) |
 | `--dry-run` |  | print the plan and write nothing |
 | `--example-profile` |  | also write profiles/example.toml.sample, an all-comment sample |
-| `--force` |  | replace existing files that differ, after saving <file>.bak (never marketplace.json) |
+| `--force` |  | replace existing files that differ, after saving <file>.bak (never marketplace.json or a sidecar) |
 | `--git-init` |  | run git init when the directory is not a git repository (nothing else of git) |
 | `-h`, `--help` |  | help for init |
 | `--marketplace-name` | `string` | marketplace name (lower case letters, digits and hyphens) |
@@ -549,6 +553,7 @@ An account is a name for a separate Claude Code configuration directory, so work
 **Usage**
 
 ```text
+ccshelf account [flags]
 ccshelf account [command]
 ```
 
@@ -655,8 +660,8 @@ The command writes a change by encoding the file again. Comments and layout are 
 - turning off pinning
 - trusting project profiles
 - installing updates automatically
-- adding a source that tracks a branch, is not pinned or has a path that is
-  a variable
+- adding a source that tracks a branch, is not pinned or has a path that
+  contains a variable
 - changing claude.path or the update source
 ```
 
@@ -798,6 +803,7 @@ Change the [[sources]] of the configuration. Sources are numbered from 1 in the 
 **Usage**
 
 ```text
+ccshelf config source [flags]
 ccshelf config source [command]
 ```
 
@@ -991,7 +997,7 @@ ccshelf init --account-name work
 | `--account-name` | `string` | also create an account with this name (see: ccshelf account add) |
 | `--branch` | `string` | branch the git source tracks, instead of --ref (every new commit needs trust again) |
 | `--dir` | `string` | absolute directory of profiles to add as a dir source |
-| `--force` |  | replace an existing configuration file |
+| `--force` |  | replace an existing configuration file (the previous file is kept as config.toml.bak) |
 | `--git-url` | `string` | org data repo URL to add as a git source |
 | `-h`, `--help` |  | help for init |
 | `--path` | `string` | folder inside the repo that holds the profiles (default "profiles") |
@@ -1029,7 +1035,7 @@ ccshelf shell-init [bash|zsh|fish|pwsh|cmd] [flags]
 
 Download the newest ccshelf release, verify it and replace this binary.
 
-The archive's SHA-256 must match checksums.txt of the same release. The command gets checksums.txt over HTTPS without credentials. If cosign is on PATH, the command also verifies the keyless signature of checksums.txt against the project's release workflow. A mismatch stops the update. With --require-signature, a missing cosign is an error. The command keeps the previous binary as <name>.old. --rollback restores it.
+The archive's SHA-256 must match checksums.txt of the same release. The command gets checksums.txt over HTTPS without credentials. If cosign is on PATH, the command also verifies the keyless signature of checksums.txt against the project's release workflow. A mismatch stops the update. With --require-signature, or require_signature = true in [update] of config.toml, a missing cosign is an error. The command keeps the previous binary as <name>.old. --rollback restores it.
 
 Nothing contacts the network unless you run this command or set [update] mode in config.toml (off by default). Without --force, the command does not replace these, and prints the correct command instead:
 
@@ -1057,7 +1063,7 @@ ccshelf update --rollback
 
 | Flag | Value | Description |
 |---|---|---|
-| `--allow-downgrade` |  | allow --version to install an older release |
+| `--allow-downgrade` |  | allow an older release, named with --version or offered as the latest |
 | `--check` |  | only report the current and latest version (exit 0 either way) |
 | `--dry-run` |  | show what the update would download, verify and replace, and change nothing |
 | `--force` |  | also replace a package-managed or development build, or reinstall the same version (never installs an older release) |
