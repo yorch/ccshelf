@@ -325,6 +325,8 @@ func Parse(raw []byte, name string) (*Config, error) { return parse(raw, name, t
 func ParseUnexpanded(raw []byte, name string) (*Config, error) { return parse(raw, name, false) }
 
 func parse(raw []byte, name string, expand bool) (*Config, error) {
+	// Windows PowerShell 5 writes a UTF-8 byte order mark, which TOML refuses.
+	raw = bytes.TrimPrefix(raw, []byte("\xef\xbb\xbf"))
 	cfg := Default()
 	dec := toml.NewDecoder(bytes.NewReader(raw)).DisallowUnknownFields()
 	if err := dec.Decode(cfg); err != nil {
