@@ -98,6 +98,7 @@ ul,ol{padding-left:22px}
   .sw::after{top:1px;left:1px;background:CanvasText}
   .plug.on .sw{border-color:Highlight;background:Highlight}
   .plug.on .sw::after{background:HighlightText}
+  .seg button[aria-checked="true"],#tabs button[aria-selected="true"]{forced-color-adjust:none;background:Highlight;color:HighlightText}
 }
 .count{font-size:1rem;color:var(--ink);margin:10px 0}
 .count b{font-variant-numeric:tabular-nums}
