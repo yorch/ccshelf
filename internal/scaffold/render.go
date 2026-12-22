@@ -188,7 +188,7 @@ func (b *builder) addSidecars() {
 			})
 			continue
 		}
-		b.file(path, GroupSidecars, kindPlain, func(strict bool) ([]byte, bool) {
+		b.file(path, GroupSidecars, kindNever, func(strict bool) ([]byte, bool) {
 			owner, ok := b.targetOwner(t, strict)
 			if !ok {
 				return nil, false

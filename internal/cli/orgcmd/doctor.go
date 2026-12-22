@@ -18,6 +18,7 @@ import (
 	"github.com/yorch/ccshelf/internal/claude"
 	"github.com/yorch/ccshelf/internal/cli/clicore"
 	"github.com/yorch/ccshelf/internal/doctor"
+	"github.com/yorch/ccshelf/internal/marketplace"
 	"github.com/yorch/ccshelf/internal/policy"
 	"github.com/yorch/ccshelf/internal/profile"
 	"github.com/yorch/ccshelf/internal/ui"
@@ -185,7 +186,15 @@ func runDoctor(ctx context.Context, c *clicore.Context, r *repo, o doctorOptions
 		Catalog: cat, Lint: lrep, Profiles: views, Org: r.cfg,
 		Now: c.Now(), ReviewMaxAgeDays: r.cfg.Lint.MaxReviewAgeDays,
 	}
-	if !r.cfg.Catalog.Enabled {
+	if r.cfg.Catalog.Enabled {
+		for _, rel := range r.cfg.Catalog.Marketplaces {
+			if m, err := marketplace.LoadFile(r.root, rel); err == nil {
+				for _, p := range m.Plugins {
+					in.Listed = append(in.Listed, p.Name+"@"+m.Name)
+				}
+			}
+		}
+	} else {
 		in.Catalog = nil
 		in.NoCatalogReason = "[catalog] enabled = false in ccshelf.toml: this repo has no marketplace, so there is no catalog"
 	}

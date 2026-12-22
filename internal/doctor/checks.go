@@ -417,12 +417,20 @@ func checkMissingUpstream(in *Input) ([]Finding, string) {
 	for _, e := range in.Catalog.Plugins {
 		known[e.Marketplace] = true
 	}
+	// The catalog leaves out generated bundles, which a marketplace lists.
+	listed := map[string]bool{}
+	for _, id := range in.Listed {
+		listed[id] = true
+		if _, m, ok := strings.Cut(id, "@"); ok {
+			known[m] = true
+		}
+	}
 	var out []Finding
 	for _, p := range in.Installed {
 		if p.Marketplace == "" || !known[p.Marketplace] {
 			continue
 		}
-		if _, ok := ix.byID[p.ID]; ok {
+		if _, ok := ix.byID[p.ID]; ok || listed[p.ID] {
 			continue
 		}
 		f := Finding{Plugin: p.ID, Message: fmt.Sprintf("%s is installed but marketplace %s no longer lists it", txt(p.ID), txt(p.Marketplace))}
@@ -534,7 +542,8 @@ func checkPlatformReview(in *Input) ([]Finding, string) {
 			noCodeowners = true
 		}
 		if coverageCodes[f.Code] && f.Plugin != "" {
-			if _, ok := uncovered[f.Plugin]; !ok {
+			// CAT042 is more exact than CAT044, so it wins.
+			if old, ok := uncovered[f.Plugin]; !ok || old == "CAT044" {
 				uncovered[f.Plugin] = f.Code
 			}
 		}
@@ -542,6 +551,11 @@ func checkPlatformReview(in *Input) ([]Finding, string) {
 	var out []Finding
 	for _, e := range in.Catalog.Plugins {
 		code, bad := uncovered[e.Name]
+		// CAT044 covers every plugin directory. It matters here only when the
+		// plugin ships hooks or MCP servers (CAT042 covers LSP servers).
+		if code == "CAT044" && !e.NeedsPlatformReview {
+			bad = false
+		}
 		// A plugin that ships LSP servers is not flagged NeedsPlatformReview
 		// by the catalog, but lint reports it by CAT042.
 		if !bad && !(e.NeedsPlatformReview && noCodeowners) {

@@ -382,3 +382,19 @@ func TestDefaultBranch(t *testing.T) {
 		t.Errorf("origin/HEAD: %q %q", b, src)
 	}
 }
+
+// A pushed repository without origin/HEAD keeps its default branch while a
+// feature branch is checked out.
+func TestDefaultBranchPrefersOriginMain(t *testing.T) {
+	needGit(t)
+	ctx := context.Background()
+	dir := t.TempDir()
+	git(t, dir, nil, "init", "-q", "-b", "chore/add")
+	commit(t, dir, "x.txt", "1", "a@example.com", "2026-01-10T12:00:00Z")
+	for _, b := range []string{"master", "main"} {
+		git(t, dir, nil, "update-ref", "refs/remotes/origin/"+b, "HEAD")
+		if got, src := DefaultBranch(ctx, dir); got != b || src != "origin/"+b {
+			t.Errorf("got %q from %q, want %q", got, src, b)
+		}
+	}
+}

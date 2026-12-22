@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -106,8 +107,12 @@ Modes (detected, or forced with --mode):
            - needs-merge for CODEOWNERS, .gitattributes and .gitignore, with
              the lines to add. --write-suggestions saves them next to the
              file as <name>.ccshelf-suggested.
-         The command never rewrites a marketplace.json. --force replaces the
-         other differing files after it saves <file>.bak.
+         The command never rewrites a marketplace.json or a sidecar. --force
+         replaces the other differing files after it saves <file>.bak.
+         Without --force, the command changes one kind of existing file: a
+         validate.yml or catalog.yml that you did not edit since the command
+         wrote it with a placeholder pin, when you give --ccshelf-ref and
+         --ccshelf-version. It saves <file>.bak first.
 
 Generated files (a --no-<group> flag leaves out its group):
   - ccshelf.toml
@@ -138,7 +143,8 @@ unless the file has it.
 The workflows call the ccshelf action pinned by full commit SHA. Pass
 --ccshelf-ref <40-hex SHA> and --ccshelf-version <vX.Y.Z> to pin it. A tag
 given as --ccshelf-ref sets the version only. Without them, the workflows
-contain a placeholder and fail with a clear message until you pin them.
+contain a placeholder and fail with a clear message until you pin them. Run
+the command again with both flags to pin workflows that you did not edit.
 
 Flags are the contract: you can give every value as a flag. In a terminal, the
 command asks for the missing values, shows the plan and prints the equivalent
@@ -184,7 +190,7 @@ when the directory is not a repository yet.`,
 	}
 	fl.BoolVar(&f.dryRun, "dry-run", false, "print the plan and write nothing")
 	fl.BoolVar(&f.yes, "yes", false, "write without asking for confirmation (never accepts trust)")
-	fl.BoolVar(&f.force, "force", false, "replace existing files that differ, after saving <file>.bak (never marketplace.json)")
+	fl.BoolVar(&f.force, "force", false, "replace existing files that differ, after saving <file>.bak (never marketplace.json or a sidecar)")
 	fl.BoolVar(&f.writeSuggestions, "write-suggestions", false, "write <name>.ccshelf-suggested files for the files that need a merge")
 	fl.BoolVar(&f.quiet, "quiet", false, "do not print the suggested lines of the files that need a merge (they stay in --json and in --write-suggestions)")
 	fl.BoolVar(&f.gitInit, "git-init", false, "run git init when the directory is not a git repository (nothing else of git)")
@@ -314,9 +320,14 @@ func runCatalogInit(ctx context.Context, c *clicore.Context, cmd *cobra.Command,
 		var me *scaffold.MissingError
 		if errors.As(err, &me) {
 			if !interactive {
-				flags, hints := append([]string(nil), me.Flags...), append([]string(nil), me.Hints...)
+				flags := append([]string(nil), me.Flags...)
+				var hints []string
+				for i, flag := range me.Flags {
+					hints = append(hints, flag+": "+me.Hints[i])
+				}
 				if !f.yes && !f.dryRun {
 					flags = append(flags, "--yes")
+					hints = append(hints, "--yes: confirms the write")
 				}
 				return ui.MissingFlags(strings.Join(hints, "; "), flags...)
 			}
@@ -360,9 +371,13 @@ func runCatalogInit(ctx context.Context, c *clicore.Context, cmd *cobra.Command,
 		data.Entries = []initEntryJSON{}
 	}
 	gitWanted := f.gitInit && !plan.HasGit
-	if gitWanted {
-		if top := gitdata.EnclosingWorkTree(ctx, tgt.Dir); top != "" {
-			plan.Notes = append(plan.Notes, fmt.Sprintf("--git-init would create a repository inside the work tree of %s (a nested repository, which that repository will see as an untracked directory or a submodule candidate). If that is not what you want, leave --git-init out and put the directory elsewhere", ui.SanitizeLine(top)))
+	if !plan.HasGit {
+		if top := gitdata.EnclosingWorkTree(ctx, tgt.Dir); top != "" && !sameDir(top, tgt.Dir) {
+			if gitWanted {
+				plan.Notes = append(plan.Notes, fmt.Sprintf("--git-init would create a repository inside the work tree of %s (a nested repository, which that repository will see as an untracked directory or a submodule candidate). If that is not what you want, leave --git-init out and put the directory elsewhere", ui.SanitizeLine(top)))
+			} else {
+				plan.Notes = append(plan.Notes, fmt.Sprintf("the directory is inside the repository %s, not at its root: GitHub ignores a .github/ directory there, so the workflows and CODEOWNERS do not apply. Run catalog init at the root of the repository, or use a repository of its own", ui.SanitizeLine(top)))
+			}
 		}
 	}
 	data.Notes = append([]string{}, plan.Notes...)
@@ -407,6 +422,14 @@ func runCatalogInit(ctx context.Context, c *clicore.Context, cmd *cobra.Command,
 		data.GitInit = true
 	}
 	return finishInit(c, tgt, plan, f, p, asked, &data, res, gitWanted)
+}
+
+// sameDir reports whether a and b are one directory. A missing directory is
+// never the same as another.
+func sameDir(a, b string) bool {
+	x, xerr := os.Stat(a)
+	y, yerr := os.Stat(b)
+	return xerr == nil && yerr == nil && os.SameFile(x, y)
 }
 
 // detectBranch fills the default branch from the repository in the target
@@ -579,10 +602,14 @@ func finishInit(c *clicore.Context, tgt *scaffold.Target, plan *scaffold.Plan, f
 		return ui.WriteJSON(out(c), "catalog-init", *data)
 	}
 	w := out(c)
+	changed := res != nil && (len(res.Created) > 0 || len(res.Overwritten) > 0 || len(res.Suggestions) > 0 || gitDone)
+	unpinned := len(plan.UnpinnedFiles) > 0
 	switch {
 	case f.dryRun:
 		fmt.Fprintln(w, "dry run: nothing was written")
-	case res == nil || (len(res.Created) == 0 && len(res.Overwritten) == 0 && len(res.Suggestions) == 0 && !gitDone):
+	case !changed && unpinned:
+		fmt.Fprintln(w, "no file was changed, but the setup is not complete: see the todo below")
+	case !changed:
 		fmt.Fprintln(w, "nothing to do: everything is already set up (no file was changed)")
 	default:
 		fmt.Fprintf(w, "wrote %s", plural(len(res.Created)+len(res.Overwritten), "file", "files"))
@@ -597,8 +624,7 @@ func finishInit(c *clicore.Context, tgt *scaffold.Target, plan *scaffold.Plan, f
 		}
 		fmt.Fprintln(w)
 	}
-	changed := res != nil && (len(res.Created) > 0 || len(res.Overwritten) > 0 || len(res.Suggestions) > 0 || gitDone)
-	if f.dryRun || changed {
+	if f.dryRun || changed || unpinned {
 		for _, t := range plan.Todos {
 			fmt.Fprintf(w, "todo: %s\n", ui.SanitizeLine(t))
 		}
@@ -624,15 +650,22 @@ func nextSteps(tgt *scaffold.Target, plan *scaffold.Plan, gitDone, profilesOnly 
 		cd = "cd " + quoteForSteps(tgt.Dir) + ", then "
 	}
 	var steps []string
-	if files := plan.MarkerFiles(); len(files) > 0 && profilesOnly {
-		steps = append(steps, "replace the "+scaffold.Placeholder+" placeholder in the files written: "+strings.Join(files, ", ")+
-			" (the unpinned ccshelf action. ccshelf lint does not read workflows, so search for it yourself)")
-	} else if len(files) > 0 {
+	// The pin step below covers the workflows.
+	var files []string
+	for _, m := range plan.MarkerFiles() {
+		if !slices.Contains(plan.PinFiles, m) {
+			files = append(files, m)
+		}
+	}
+	if len(files) > 0 {
 		steps = append(steps, "replace every "+scaffold.Placeholder+" in the files written: "+strings.Join(files, ", ")+
 			" (ccshelf lint lists the ones in the marketplace descriptions and the catalog sidecars as CAT048 warnings. It does not read the workflows or the README, so search those yourself)")
 	}
 	if plan.NeedsPin {
 		steps = append(steps, "pin the ccshelf action in "+strings.Join(plan.PinFiles, " and ")+": a full commit SHA and the release tag, then delete the guard job and its needs line (until then the guard job fails and the other jobs are skipped)")
+	}
+	if len(plan.UnpinnedFiles) > 0 {
+		steps = append(steps, "pin the ccshelf action in "+strings.Join(plan.UnpinnedFiles, " and ")+" (see the todo above)")
 	}
 	if profilesOnly {
 		steps = append(steps,
@@ -811,7 +844,11 @@ func askMissing(ctx context.Context, c *clicore.Context, tgt *scaffold.Target, p
 			if flag == "--owner" {
 				def = ""
 			}
-			v, err := c.Prompt.Input(ctx, strings.TrimPrefix(flag, "--")+" ("+hint+", several owners separated by commas)", def, func(s string) error {
+			label := "Platform owners (" + hint + ", several owners separated by commas)"
+			if flag == "--owner" {
+				label = "Sidecar owner (" + hint + ")"
+			}
+			v, err := c.Prompt.Input(ctx, label, def, func(s string) error {
 				return validOwnerList(s, flag == "--platform-owners")
 			})
 			if err != nil {

@@ -17,12 +17,7 @@ ccshelf.toml                       org configuration: lint rules, catalog settin
 
 ## Set up (once)
 
-- [ ] **Pin ccshelf in the workflows.** `validate.yml` and `catalog.yml` call the `yorch/ccshelf/action`. In each of them:
-  1. Replace the all-zero commit SHA with the full 40-character commit SHA of the ccshelf release you chose, and keep its tag in the trailing comment.
-  2. Set `version:` to the same release.
-  3. Delete the `guard` job and the `needs: guard` line that sit above and inside the first job.
-
-  While the placeholder is there, the `guard` job fails with a clear `ccshelf is not pinned` error and the other jobs are skipped. Without the `guard` job, the runner would stop with "unable to resolve action", because it resolves every action of a job before it runs the first step. Prefer a commit that already holds the `action/pins.txt` line for your version: then the commit alone pins the binary. Optionally, set the repository variable `CCSHELF_SHA256_LINUX_AMD64` to the archive hash from the release's `checksums.txt`.
+- [x] **ccshelf is pinned** in the workflows. To upgrade, change the commit SHA, its trailing comment and `version:` together. Optionally, set the repository variable `CCSHELF_SHA256_LINUX_AMD64` to the archive hash from the release's `checksums.txt`.
 - [ ] **Replace every `TODO(ccshelf)`** in `catalog/plugins/*.toml` and in marketplace descriptions: `ccshelf lint` lists those as warnings (CAT048) until they are gone. Lint does not read the workflows or this file, so search them yourself (`grep -rn 'TODO(ccshelf)' .github README.md`).
 - [ ] **Protect the repository.** Require code-owner review on the default branch. Protect `v*` tags (block updates and deletion). Limit the `github-pages` environment to the default branch (`main`). The platform team owns `.github/`, so plugin teams cannot change workflows or CODEOWNERS.
 - [ ] **Decide who the platform owners are.** `@acme/platform` own everything that runs code on developer machines or shapes the catalog: hooks, MCP servers, plugin manifests, profiles, workflows and this configuration.

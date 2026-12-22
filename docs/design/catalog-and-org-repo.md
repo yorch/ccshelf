@@ -202,7 +202,7 @@ All steps call the same pinned binary from the public tool repo (R2, R5), throug
 **Workflow security (SR5).** The rules for these workflows (permissions, secrets, `${{ }}` handling, review rulesets, catalog rendering and PR previews) are in [security.md](security.md), SR5.
 
 ## Setting up the data repo: `ccshelf catalog init` (decided 2026-10-06, D-41)
-`ccshelf catalog init [dir]` bootstraps a **new** org data repo in an empty directory. Or it retrofits an **existing** marketplace repo (one that has `.claude-plugin/marketplace.json` and/or `plugins/`) without changing anything that is already there. It is the organization's one-time setup. `ccshelf init` stays each developer's own configuration. The behavior below is implemented, and unit, golden and end-to-end tests cover it.
+`ccshelf catalog init [dir]` bootstraps a **new** org data repo in an empty directory. Or it retrofits an **existing** marketplace repo (one that has `.claude-plugin/marketplace.json` and/or `plugins/`) without changing anything that is already there, except to pin a workflow that nobody edited (below). It is the organization's one-time setup. `ccshelf init` stays each developer's own configuration. The behavior below is implemented, and unit, golden and end-to-end tests cover it.
 
 ### Modes and the plan
 The command detects the mode:
@@ -214,11 +214,11 @@ The command detects the mode:
 | Action | Meaning |
 |---|---|
 | `create` | The file does not exist. The command writes it (mode 0644, directories 0755, LF endings, no timestamps). |
-| `skip-exists` | The file exists and is left alone. The reason says `up to date` when it already equals what would be written, else `exists; left alone` (or `never rewritten` for `marketplace.json`). |
+| `skip-exists` | The file exists and is left alone. The reason says `up to date` when it already equals what would be written, else `exists; left alone` (or `never rewritten` for `marketplace.json` and sidecars). |
 | `needs-merge` | `.github/CODEOWNERS` (or the CODEOWNERS that GitHub reads from the root or `docs/`), `.gitattributes` or `.gitignore` exists and lacks generated rules or lines. The file is not touched. The lines to add are in the plan and, with `--write-suggestions`, in `<file>.ccshelf-suggested` next to it. For CODEOWNERS the check is semantic (an existing catch-all `*` owned by a platform owner already covers the platform paths). The suggestion tells you to put a missing catch-all at the **top** of the file, because GitHub applies the last matching rule. |
-| `overwrite` | Only with `--force`: the old bytes are first saved as `<file>.bak` (an existing `.bak` stops the run), then the file is replaced atomically. `marketplace.json` is never rewritten, even with `--force`. |
+| `overwrite` | With `--force`, or for a re-pin (below): the old bytes are first saved as `<file>.bak` (an existing `.bak` stops the run), then the file is replaced atomically. `marketplace.json` and sidecars are never rewritten, even with `--force`. |
 
-Adopt mode never edits, appends to or deletes an existing file. It creates only missing files, and the second run with the same flags changes nothing and says `nothing to do`. A re-run without the value flags works as well, because the command reads the values back from the existing `marketplace.json` and `ccshelf.toml`. A re-run after adding plugins creates their sidecars and suggests their CODEOWNERS lines. That is how you keep the generated files up to date:
+Adopt mode never edits, appends to or deletes an existing file, with one exception: the **re-pin**. A run with `--ccshelf-ref` and `--ccshelf-version` rewrites `validate.yml` or `catalog.yml` when the file is exactly what the command writes with a placeholder pin (LF or CRLF line ends, which the new file keeps). The command compares with the runner label and the branch of this run. It saves `<file>.bak` first, shows the change in the plan and asks for the usual confirmation. It leaves an edited workflow alone, with a note to set the pin by hand. It leaves a workflow with another real pin alone (only `--force` replaces it). While a workflow still has the placeholder pin, the command says that the setup is not complete, never `nothing to do`. It also notes an existing `validate.yml` or `catalog.yml` that does not use ccshelf. Otherwise adopt mode creates only missing files, and the second run with the same flags changes nothing and says `nothing to do`. A re-run without the value flags works as well, because the command reads the values back from the existing `marketplace.json` and `ccshelf.toml`. A re-run after adding plugins creates their sidecars and suggests their CODEOWNERS lines. That is how you keep the generated files up to date:
 1. Edit freely.
 2. Run it again.
 3. Merge the suggestions.
@@ -271,9 +271,9 @@ To pin:
 1. Put the real SHA and tag in.
 2. Delete the `guard` job and the `needs: guard` line (the TODO comment says so).
 
-The plan lists the TODO with the names of the workflow files that were actually written (the command leaves an existing workflow alone and does not list it). `ccshelf lint` does not read workflows or the README, so these markers are not CAT048: the guard job is the check.
+You can also run the command again with `--ccshelf-ref` and `--ccshelf-version` (the re-pin above). The plan lists a TODO with the names of the workflow files that were written, and one for the existing workflows that still have the placeholder pin. `ccshelf lint` does not read workflows or the README, so these markers are not CAT048: the guard job is the check.
 
-`--runner-label` sets the fallback of `runs-on: ${{ vars.RUNNER_LABEL || '<label>' }}`. `--default-branch` sets `branches:` of `catalog.yml`, and the README names it. Its default is `main`. In adopt mode the default is the branch of the existing repository. The command reads it read-only from `origin/HEAD`, else `HEAD`, through the hardened git helper, and only when the target itself is a repository root. `validate.yml` runs for pull requests to any branch, and `release.yml` compares with `github.event.repository.default_branch` at run time.
+`--runner-label` sets the fallback of `runs-on: ${{ vars.RUNNER_LABEL || '<label>' }}`. `--default-branch` sets `branches:` of `catalog.yml`, and the README names it. Its default is `main`. In adopt mode the default is the branch of the existing repository. The command reads it read-only from `origin/HEAD`, else `origin/main`, else `origin/master`, else `HEAD`, through the hardened git helper, and only when the target itself is a repository root. `validate.yml` runs for pull requests to any branch, and `release.yml` compares with `github.event.repository.default_branch` at run time.
 
 The workflows contain no host name besides the action reference, and no user value reaches a `run:` block. The only values written into YAML are the pin, the runner label and the branch, each restricted to characters that need no quoting. `release.yml` is GitHub Enterprise Server correct. It sets `GH_HOST` to the host of `github.server_url`. It passes the token both as `GH_TOKEN` and `GH_ENTERPRISE_TOKEN` (`gh` uses the first for its default host and the second for every other host). `catalog.yml` calls the REST API at `github.api_url`. A test checks the generated workflows with actionlint (and shellcheck) in every pin state.
 
@@ -310,7 +310,7 @@ The workflows contain no host name besides the action reference, and no user val
   - `--git-init` runs `git init` without the system template directory, so no sample hooks are copied.
   - The default-branch detection reads the repository.
 
-  The command never commits to, fetches from or pushes the repository. `--git-init` inside the work tree of another repository still works but warns that it creates a nested repository.
+  The command never commits to, fetches from or pushes the repository. `--git-init` inside the work tree of another repository still works but warns that it creates a nested repository. Without `--git-init`, a target below the root of a repository also gets a note, because GitHub ignores a `.github/` directory there.
 
 ### Single source of the templates
 The templates live in `internal/scaffold/templates/` and are embedded into the binary, so they are the one source of the workflows, `.gitattributes` and `.gitignore`. The starter under `examples/org-data-repo/` keeps its own copies of exactly those files (so it stays a complete, copyable repository). A test in `internal/scaffold` fails when they drift. `go test ./internal/scaffold -run Example -update` regenerates them with the fictional `acme` parameters. The rest of the starter (plugins, profiles, CODEOWNERS with several teams, `ccshelf.toml` with `[protect]`, the README) is hand-written, and only `scripts/check-examples.sh` checks it. This is less fragile than the two alternatives:
