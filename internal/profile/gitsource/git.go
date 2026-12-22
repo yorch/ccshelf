@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 
 	"github.com/yorch/ccshelf/internal/ui"
 )
@@ -19,6 +20,12 @@ const (
 	// maxGitMessage bounds the text of a git error that reaches an error value.
 	maxGitMessage = 2000
 )
+
+// waitDelay bounds how long a git call waits for its output pipes after git
+// exits or its context ends. The children of git (git-remote-https, ssh)
+// inherit the pipes, so without it a stalled host keeps the call blocked after
+// the timeout has killed git.
+const waitDelay = 2 * time.Second
 
 // errTooMuch is returned by capped writers.
 var errTooMuch = errors.New("git produced too much output")
@@ -109,6 +116,13 @@ func (s *Source) hardening() []string {
 		"-c", "maintenance.auto=false",
 		"-c", "advice.detachedHead=false",
 		"-c", "init.defaultBranch=main",
+		// The user's configuration or a later git can choose another default
+		// for new repositories. The object format must match the pinned commit:
+		// materialize passes --object-format for SHA-256. These are settings
+		// and not options, because a git older than 2.29 has no
+		// --object-format and ignores a setting that it does not know.
+		"-c", "init.defaultObjectFormat=sha1",
+		"-c", "init.defaultRefFormat=files",
 	}
 }
 
@@ -138,9 +152,16 @@ func (s *Source) run(ctx context.Context, dir, repo string, stdin io.Reader, max
 	var out, errb cappedBuffer
 	out.max, errb.max = maxOut, maxStderr
 	cmd.Stdout, cmd.Stderr = &out, &errb
+	cmd.WaitDelay = waitDelay
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
 			return "", fmt.Errorf("git %s: %w", args[0], ctx.Err())
+		}
+		if errors.Is(err, exec.ErrWaitDelay) {
+			// git itself succeeded and its output is complete. Only a helper
+			// that it left behind (an ssh master connection, a credential
+			// daemon) still held a pipe.
+			return out.buf.String(), nil
 		}
 		msg := gitMessage(errb.buf.String())
 		if msg == "" {

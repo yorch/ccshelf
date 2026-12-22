@@ -13,6 +13,8 @@ import (
 
 	"github.com/yorch/ccshelf/internal/config/tomlkeys"
 	"github.com/yorch/ccshelf/internal/envpolicy"
+	"github.com/yorch/ccshelf/internal/names"
+	"github.com/yorch/ccshelf/internal/ui"
 )
 
 // MaxManifestSize is the largest manifest accepted.
@@ -22,12 +24,10 @@ const MaxManifestSize = 256 << 10
 const MaxEnvValueSize = 4096
 
 var (
-	nameRe      = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
-	pluginIDRe  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9._-]*$`)
-	skillNameRe = regexp.MustCompile(`^[A-Za-z0-9._:-]+$`)
-	accountRe   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
-	serverRe    = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
-	modelRe     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,127}$`)
+	nameRe     = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+	pluginIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9._-]*$`)
+	accountRe  = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
+	serverRe   = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 	// outputStyleRe is the same pattern as the output style rule in
 	// internal/settings and in schema/profile.schema.json.
 	outputStyleRe = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9 ._:-]{0,62}[A-Za-z0-9._-])?$`)
@@ -161,8 +161,8 @@ func validate(m *Manifest, raw []byte, filename string) []Problem {
 	v.list("plugins.include", m.Plugins.Include, pluginIDRe, true)
 	v.list("plugins.exclude", m.Plugins.Exclude, pluginIDRe, true)
 	v.disjoint("plugins.include", m.Plugins.Include, "plugins.exclude", m.Plugins.Exclude)
-	v.list("skills.off", m.Skills.Off, skillNameRe, true)
-	v.list("skills.name_only", m.Skills.NameOnly, skillNameRe, true)
+	v.list("skills.off", m.Skills.Off, names.Skill, true)
+	v.list("skills.name_only", m.Skills.NameOnly, names.Skill, true)
 	v.disjoint("skills.off", m.Skills.Off, "skills.name_only", m.Skills.NameOnly)
 
 	v.list("mcp.servers", m.MCP.Servers, serverRe, false)
@@ -170,8 +170,8 @@ func validate(m *Manifest, raw []byte, filename string) []Problem {
 		v.add("mcp.claudeai_connectors", "%q is not one of %v", m.MCP.ClaudeAIConnectors, ConnectorModes())
 	}
 
-	if m.Session.Model != "" && !modelRe.MatchString(m.Session.Model) {
-		v.add("session.model", "%q must match %s", m.Session.Model, modelRe)
+	if m.Session.Model != "" && !names.Model.MatchString(m.Session.Model) {
+		v.add("session.model", "%q must match %s", m.Session.Model, names.Model)
 	}
 	if m.Session.OutputStyle != "" && !outputStyleRe.MatchString(m.Session.OutputStyle) {
 		v.add("session.output_style", "%q must match %s", m.Session.OutputStyle, outputStyleRe)
@@ -306,13 +306,16 @@ func (v *validator) disjoint(fa string, a []string, fb string, b []string) {
 }
 
 // CheckRelPath checks that p is a syntactically safe relative path with forward
-// slashes: not absolute, no drive letter, no backslash, no "..", not empty.
+// slashes: not absolute, no drive letter, no backslash, no "..", no control or
+// invisible formatting character, not empty.
 func CheckRelPath(p string) error {
 	switch {
 	case p == "":
 		return errors.New("path is empty")
-	case strings.ContainsAny(p, "\x00\\"):
-		return fmt.Errorf("path %q must use forward slashes and no control characters", p)
+	case strings.Contains(p, "\\"):
+		return fmt.Errorf("path %q must use forward slashes", p)
+	case ui.HasControl(p):
+		return fmt.Errorf("path %q must not contain control or invisible formatting characters", p)
 	case strings.HasPrefix(p, "/") || (len(p) >= 2 && p[1] == ':'):
 		return fmt.Errorf("path %q must be relative to the source root", p)
 	}

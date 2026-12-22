@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"sort"
 	"strings"
@@ -35,8 +36,9 @@ func LoadSchema(t testing.TB, name string) map[string]any {
 
 // Validate checks a decoded JSON document against a schema and returns the
 // problems found. It supports the subset of JSON Schema the ccshelf schemas
-// use: type, enum, const, properties, required, additionalProperties (false),
-// items, minItems, minimum, maxLength, pattern and local $ref into $defs.
+// use: type, enum, const, allOf, not, properties, propertyNames, required,
+// additionalProperties, items, uniqueItems, minItems, maxItems, minimum,
+// minLength, maxLength, pattern and local $ref into $defs.
 func Validate(root map[string]any, doc any) []string {
 	var out []string
 	validate(root, root, doc, "$", &out)
@@ -93,8 +95,23 @@ func validate(root, s map[string]any, v any, at string, out *[]string) {
 			return
 		}
 	}
+	if all, ok := s["allOf"].([]any); ok {
+		for _, sub := range all {
+			validate(root, sub.(map[string]any), v, at, out)
+		}
+	}
+	if not, ok := s["not"].(map[string]any); ok {
+		var probs []string
+		validate(root, not, v, at, &probs)
+		if len(probs) == 0 {
+			fail("%v matches a schema that it must not match", v)
+		}
+	}
 	switch x := v.(type) {
 	case string:
+		if m, ok := s["minLength"].(float64); ok && float64(utf8.RuneCountInString(x)) < m {
+			fail("shorter than %v", m)
+		}
 		if p, ok := s["pattern"].(string); ok && !regexp.MustCompile(p).MatchString(x) {
 			fail("%q does not match %s", x, p)
 		}
@@ -108,6 +125,18 @@ func validate(root, s map[string]any, v any, at string, out *[]string) {
 	case []any:
 		if m, ok := s["minItems"].(float64); ok && float64(len(x)) < m {
 			fail("fewer than %v items", m)
+		}
+		if m, ok := s["maxItems"].(float64); ok && float64(len(x)) > m {
+			fail("more than %v items", m)
+		}
+		if u, ok := s["uniqueItems"].(bool); ok && u {
+			for i := range x {
+				for j := range x[:i] {
+					if reflect.DeepEqual(x[i], x[j]) {
+						fail("items %d and %d are equal", j, i)
+					}
+				}
+			}
 		}
 		if items, ok := s["items"].(map[string]any); ok {
 			for i, it := range x {
@@ -123,11 +152,20 @@ func validate(root, s map[string]any, v any, at string, out *[]string) {
 				}
 			}
 		}
+		names, _ := s["propertyNames"].(map[string]any)
 		for k, val := range x {
+			if names != nil {
+				validate(root, names, k, at+"."+k, out)
+			}
 			ps, known := props[k].(map[string]any)
 			if !known {
-				if ap, ok := s["additionalProperties"].(bool); ok && !ap {
-					*out = append(*out, fmt.Sprintf("%s: unexpected property %q", at, k))
+				switch ap := s["additionalProperties"].(type) {
+				case bool:
+					if !ap {
+						*out = append(*out, fmt.Sprintf("%s: unexpected property %q", at, k))
+					}
+				case map[string]any:
+					validate(root, ap, val, at+"."+k, out)
 				}
 				continue
 			}

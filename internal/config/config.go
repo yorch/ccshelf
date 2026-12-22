@@ -674,6 +674,9 @@ func ValidateMarketplaceSource(raw string) error {
 	return nil
 }
 
+// errHostOption refuses a host that git or ssh could read as an option.
+var errHostOption = errors.New("the host must not start with '-'")
+
 // ValidateGitURL reports why url is not an acceptable git source address, or
 // nil. It accepts exactly three forms:
 //
@@ -682,8 +685,8 @@ func ValidateMarketplaceSource(raw string) error {
 //   - the scp-like user@host:path
 //
 // It refuses everything else: file: and bare local paths, ext:: fd:: and any
-// <helper>:: transport, git://, http://, a leading "-" (an option for git),
-// whitespace and control characters.
+// <helper>:: transport, git://, http://, a leading "-" in the URL or the host
+// (an option for git or ssh), whitespace and control characters.
 func ValidateGitURL(raw string) error {
 	switch {
 	case raw == "":
@@ -701,6 +704,8 @@ func ValidateGitURL(raw string) error {
 		switch {
 		case err != nil || u.Host == "" || u.Hostname() == "":
 			return fmt.Errorf("%q is not a valid https URL", raw)
+		case strings.HasPrefix(u.Host, "-"):
+			return errHostOption
 		case u.User != nil:
 			return errors.New("an https URL must not contain user information (no user name, password or token)")
 		case u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(raw, "#"):
@@ -714,6 +719,8 @@ func ValidateGitURL(raw string) error {
 		switch {
 		case err != nil || u.Hostname() == "":
 			return fmt.Errorf("%q is not a valid ssh URL", raw)
+		case strings.HasPrefix(u.Host, "-"):
+			return errHostOption
 		case u.User != nil:
 			if _, hasPw := u.User.Password(); hasPw || strings.Contains(u.User.String(), ":") {
 				return errors.New("an ssh URL must not contain a password")

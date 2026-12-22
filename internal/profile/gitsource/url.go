@@ -31,16 +31,6 @@ func validateURL(raw string, allowLocal bool) error {
 	}
 	err := config.ValidateGitURL(raw)
 	if err == nil {
-		// git must never see a host that reads as an option
-		if i := strings.Index(raw, "://"); i >= 0 {
-			host := raw[i+3:]
-			if at := strings.LastIndexByte(host, '@'); at >= 0 {
-				host = host[at+1:]
-			}
-			if strings.HasPrefix(host, "-") {
-				return bad("the host starts with \"-\"")
-			}
-		}
 		return nil
 	}
 	msg := strings.ReplaceAll(err.Error(), raw, "<url>") // never echo what may hold a credential

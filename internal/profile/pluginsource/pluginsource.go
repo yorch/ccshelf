@@ -229,17 +229,9 @@ func (s *Source) Prepare(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("listing installed plugins: %w", err)
 	}
-	var found *claude.Plugin
-	for i := range plugins {
-		if plugins[i].ID == s.opts.Plugin {
-			found = &plugins[i]
-			break
-		}
-	}
-	if found != nil {
-		if err := s.checkInstalled(found); err != nil {
-			return err
-		}
+	found, err := s.findInstalled(plugins)
+	if err != nil {
+		return err
 	}
 	market, err := s.checkMarketplace(ctx)
 	if err != nil {
@@ -304,14 +296,40 @@ func confine(dir, p, what string) error {
 	return nil
 }
 
+// findInstalled returns the row of the plugin that checkInstalled accepts, or
+// nil when the plugin is not installed. A plugin can have one row per scope, so
+// a project or local row must not hide the user or managed one. When every row
+// is refused, the error of a row at an accepted scope wins.
+func (s *Source) findInstalled(plugins []claude.Plugin) (*claude.Plugin, error) {
+	var refused error
+	for i := range plugins {
+		p := &plugins[i]
+		if p.ID != s.opts.Plugin {
+			continue
+		}
+		err := s.checkInstalled(p)
+		if err == nil {
+			return p, nil
+		}
+		if refused == nil || acceptedScope(p) {
+			refused = err
+		}
+	}
+	return nil, refused
+}
+
+// acceptedScope reports whether p is installed at user or managed scope.
+func acceptedScope(p *claude.Plugin) bool {
+	scope := strings.ToLower(p.Scope)
+	return scope == "user" || scope == "managed"
+}
+
 // checkInstalled requires that the plugin is enabled and installed at user or
 // managed scope. A project or local plugin comes from the repository the
 // session starts in (SR3: a project never supplies the shared profiles), and a
 // disabled plugin is not what the user set up.
 func (s *Source) checkInstalled(p *claude.Plugin) error {
-	switch strings.ToLower(p.Scope) {
-	case "user", "managed":
-	default:
+	if !acceptedScope(p) {
 		return fmt.Errorf("plugin %s is installed at scope %q. A shared profile source must be installed at user or managed scope", s.opts.Plugin, ui.SanitizeLine(p.Scope))
 	}
 	if !p.Enabled {

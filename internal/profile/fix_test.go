@@ -642,7 +642,7 @@ func TestClosureHashIndependentOfShuffle(t *testing.T) {
 			k := int(n.Int64())
 			shuffled[j], shuffled[k] = shuffled[k], shuffled[j]
 		}
-		sortItems(shuffled)
+		SortItems(shuffled)
 		if got := HashItems(shuffled); got != want {
 			t.Fatalf("hash after shuffle = %s, want %s", got, want)
 		}

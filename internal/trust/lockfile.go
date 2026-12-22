@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"regexp"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -19,9 +20,12 @@ import (
 const LockVersion = 1
 
 const (
-	maxEntries      = 10000
-	maxItems        = 5000
-	maxControlsText = 64 << 10
+	maxEntries = 10000
+	maxItems   = 5000
+	// maxControlsText is at least the size of the controls text of any legal
+	// manifest: JSON writes one byte of it as at most six ("<" is \u003c),
+	// and 4 KiB is more than the keys need.
+	maxControlsText = 6*profile.MaxManifestSize + 4<<10
 )
 
 // Errors returned by the store.
@@ -46,7 +50,8 @@ type Entry struct {
 	// Profile is the requested profile name.
 	Profile string
 	// Source identifies where the profile comes from without the commit:
-	// "git:<url>" for git, "plugin:<id>", or the portable id (dir:org).
+	// "git:<url>" for git, "plugin:<id>", the portable id (dir:org), or
+	// "dir:project:<hash of the repository path>" for a project profile.
 	Source string
 	// Ref is the tag or SHA the source was pinned to ("" for sources without
 	// one). With Commit it detects a tag that moved.
@@ -217,42 +222,60 @@ func (s *Store) reload() error {
 	if err != nil {
 		return fmt.Errorf("reading trust lockfile: %w", err)
 	}
+	entries, err := s.parse(b)
+	if err != nil {
+		return err
+	}
+	s.entries = entries
+	return nil
+}
+
+// parse decodes and checks the content of a lockfile.
+func (s *Store) parse(b []byte) ([]Entry, error) {
 	var lf lockFile
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&lf); err != nil {
-		return fmt.Errorf("parsing trust lockfile %s: %w", s.path, err)
+		return nil, fmt.Errorf("parsing trust lockfile %s: %w", s.path, err)
 	}
 	if lf.Version != LockVersion {
-		return fmt.Errorf("trust lockfile %s has version %d. This ccshelf understands version %d", s.path, lf.Version, LockVersion)
+		return nil, fmt.Errorf("trust lockfile %s has version %d. This ccshelf understands version %d", s.path, lf.Version, LockVersion)
 	}
 	if len(lf.Entries) > maxEntries {
-		return fmt.Errorf("trust lockfile %s has too many entries", s.path)
+		return nil, fmt.Errorf("trust lockfile %s has too many entries", s.path)
 	}
 	seen := map[[2]string]bool{}
 	for i := range lf.Entries {
 		if err := lf.Entries[i].validate(); err != nil {
-			return fmt.Errorf("trust lockfile %s: %w", s.path, err)
+			return nil, fmt.Errorf("trust lockfile %s: %w", s.path, err)
 		}
 		k := [2]string{lf.Entries[i].Profile, lf.Entries[i].Source}
 		if seen[k] {
-			return fmt.Errorf("trust lockfile %s: duplicate entry for %s/%s", s.path, k[0], k[1])
+			return nil, fmt.Errorf("trust lockfile %s: duplicate entry for %s/%s", s.path, k[0], k[1])
 		}
 		seen[k] = true
 	}
-	s.entries = lf.Entries
-	return nil
+	return lf.Entries, nil
 }
 
-func (s *Store) save() error {
-	sortEntries(s.entries)
-	b, err := json.MarshalIndent(lockFile{Version: LockVersion, Entries: nonNil(s.entries)}, "", "  ")
+// save writes entries to the lockfile and then makes them the entries of the
+// store. When it fails, the store and the file stay as they were. It first
+// reads its own output back: a file that a later command refuses would block
+// every profile, and "trust --revoke" too.
+func (s *Store) save(entries []Entry) error {
+	sortEntries(entries)
+	b, err := json.MarshalIndent(lockFile{Version: LockVersion, Entries: nonNil(entries)}, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encoding trust lockfile: %w", err)
 	}
-	if err := writeStateFile(s.path, append(b, '\n')); err != nil {
+	b = append(b, '\n')
+	if _, err := s.parse(b); err != nil {
+		return fmt.Errorf("the new trust record is not valid, so nothing was written: %w", err)
+	}
+	if err := writeStateFile(s.path, b); err != nil {
 		return fmt.Errorf("writing trust lockfile: %w", err)
 	}
+	s.entries = entries
 	return nil
 }
 
@@ -341,15 +364,19 @@ func (s *Store) Accept(r *profile.Resolved, expectedHash string) error {
 		return err
 	}
 	e.AcceptedAt = s.now()
-	if old := s.find(e.Profile, e.Source); old != nil {
-		*old = e
-	} else {
-		if len(s.entries) >= maxEntries {
-			return errors.New("the trust lockfile is full")
+	next := make([]Entry, 0, len(s.entries)+1)
+	for _, old := range s.entries {
+		// The entry that e replaces, and an entry from before project keys
+		// named the repository. The latter can no longer match anything.
+		if old.Profile == e.Profile && (old.Source == e.Source || id.project && old.Source == legacyProjectSource) {
+			continue
 		}
-		s.entries = append(s.entries, e)
+		next = append(next, old)
 	}
-	return s.save()
+	if len(next) >= maxEntries {
+		return errors.New("the trust lockfile is full")
+	}
+	return s.save(append(next, e))
 }
 
 // Rekey updates the refs of the recorded sources of a closure that is already
@@ -388,10 +415,12 @@ func (s *Store) Rekey(r *profile.Resolved) (bool, error) {
 	if err := s.reload(); err != nil {
 		return false, err
 	}
-	old := s.find(r.Name, id.source)
-	if old == nil || old.ClosureHash != hash {
+	next := append([]Entry(nil), s.entries...)
+	at := slices.IndexFunc(next, func(e Entry) bool { return e.Profile == r.Name && e.Source == id.source })
+	if at < 0 || next[at].ClosureHash != hash {
 		return false, nil
 	}
+	old := &next[at]
 	recorded := old.Sources
 	if len(recorded) == 0 {
 		recorded = []SourceRecord{{Source: old.Source, Ref: old.Ref, Commit: old.Commit}}
@@ -414,7 +443,10 @@ func (s *Store) Rekey(r *profile.Resolved) (bool, error) {
 	}
 	old.Ref, old.Commit = id.ref, id.commit
 	old.Sources = append([]SourceRecord(nil), id.sources...)
-	return true, s.save()
+	if err := s.save(next); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // controlsOf returns the canonical controls text of every profile in r's
@@ -468,6 +500,5 @@ func (s *Store) Revoke(profileName, source string) error {
 	if len(kept) == len(s.entries) {
 		return fmt.Errorf("%w for profile %q", ErrNotFound, profileName)
 	}
-	s.entries = kept
-	return s.save()
+	return s.save(kept)
 }

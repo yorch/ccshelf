@@ -953,16 +953,7 @@ func (s *session) pinProtected(r *profile.Resolved) {
 	}
 	add(itemProtectPlugin, s.pinPlugins)
 	add(itemProtectMCP, s.pinMCP)
-	sort.Slice(items, func(i, j int) bool {
-		a, b := items[i], items[j]
-		if a.Kind != b.Kind {
-			return a.Kind < b.Kind
-		}
-		if a.Name != b.Name {
-			return a.Name < b.Name
-		}
-		return a.Digest < b.Digest
-	})
+	profile.SortItems(items)
 	r.Closure = profile.Closure{Hash: profile.HashItems(items), Items: items}
 }
 

@@ -71,6 +71,7 @@ var charRefRe = regexp.MustCompile(`(?i)^&(#0*64|#x0*40|commat);`)
 // is refused when it has:
 //   - a leading byte order mark,
 //   - a first line of "---" (front matter),
+//   - a byte sequence that is not valid UTF-8,
 //   - a carriage return that is not part of a CRLF line end,
 //   - a character reference of "@" ("&#64;", "&#x40;" or "&commat;"),
 //   - an "@" followed by a character that is not white space or a backslash,
@@ -83,6 +84,9 @@ func CheckInstructionsText(text string) (int, string) {
 	first, _, _ := strings.Cut(text, "\n")
 	if strings.TrimSpace(first) == "---" {
 		return 1, "starts with a line of \"---\", which Claude Code reads as front matter. Start the file with another line"
+	}
+	if i := invalidUTF8At(text); i >= 0 {
+		return 1 + strings.Count(text[:i], "\n"), "is not valid UTF-8. Save the file as UTF-8"
 	}
 	line := 1
 	for i := 0; i < len(text); i++ {
@@ -108,9 +112,25 @@ func CheckInstructionsText(text string) (int, string) {
 
 const importHint = "Claude Code reads it as a file import, also inside code. Write \\@ to keep the character (inside code the backslash stays visible), or remove it"
 
+// invalidUTF8At returns the index of the first byte of text that is not valid
+// UTF-8, or -1.
+func invalidUTF8At(text string) int {
+	if utf8.ValidString(text) {
+		return -1
+	}
+	for i := 0; i < len(text); {
+		r, n := utf8.DecodeRuneInString(text[i:])
+		if r == utf8.RuneError && n == 1 {
+			return i
+		}
+		i += n
+	}
+	return -1
+}
+
 func quote(s string) string {
 	if len(s) > 40 {
-		s = s[:40] + "..."
+		s = strings.ToValidUTF8(s[:40], "") + "..."
 	}
 	return "\"" + strings.ReplaceAll(s, "\"", "'") + "\""
 }
@@ -120,11 +140,11 @@ func quote(s string) string {
 func tokenAt(text string, i int) string {
 	j := i + 1
 	for j < len(text) {
-		r, _ := utf8.DecodeRuneInString(text[j:])
+		r, n := utf8.DecodeRuneInString(text[j:])
 		if jsSpace(r) || r == '\\' {
 			break
 		}
-		j += utf8.RuneLen(r)
+		j += n
 	}
 	return text[i:j]
 }

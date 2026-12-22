@@ -12,6 +12,7 @@ import (
 
 	"github.com/yorch/ccshelf/internal/claude"
 	"github.com/yorch/ccshelf/internal/envpolicy"
+	"github.com/yorch/ccshelf/internal/names"
 )
 
 // Modes for [Spec.Mode].
@@ -42,19 +43,16 @@ var ErrProtectedConnector = errors.New("hiding claude.ai connectors would remove
 const connectorPrefix = "claude.ai "
 
 var (
-	modelPattern = regexp.MustCompile(`^[A-Za-z0-9._:/\[\]-]+$`)
 	// outputStylePattern is the same pattern as in internal/profile and in
 	// schema/profile.schema.json.
 	outputStylePattern = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9 ._:-]{0,62}[A-Za-z0-9._-])?$`)
 	pluginIDPattern    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9._-]*$`)
-	skillPattern       = regexp.MustCompile(`^[A-Za-z0-9._:-]+$`)
 	skillValues        = map[string]bool{"on": true, "name-only": true, "user-invocable-only": true, "off": true}
 )
 
 const (
 	maxNameLen        = 256
 	maxEnvValue       = 4096
-	maxModelLen       = 128
 	maxOutputStyleLen = 64
 )
 
@@ -188,10 +186,10 @@ func checkIDs(what string, ids []string) error {
 	return nil
 }
 
-func checkSkills(what string, names []string) error {
-	for _, n := range names {
-		if len(n) > maxNameLen || !skillPattern.MatchString(n) {
-			return fmt.Errorf("%s: skill name %q must match %s", what, n, skillPattern)
+func checkSkills(what string, skills []string) error {
+	for _, n := range skills {
+		if !names.Skill.MatchString(n) {
+			return fmt.Errorf("%s: skill name %q must match %s", what, n, names.Skill)
 		}
 	}
 	return nil
@@ -303,8 +301,8 @@ func checkProfileEnv(env map[string]string) error {
 
 // checkModel applies the model-name rule shared by Build and Validate.
 func checkModel(m string) error {
-	if len(m) > maxModelLen || !modelPattern.MatchString(m) {
-		return fmt.Errorf("model %q is not a valid model name (at most %d characters matching %s)", m, maxModelLen, modelPattern)
+	if !names.Model.MatchString(m) {
+		return fmt.Errorf("model %q is not a valid model name (at most 128 characters matching %s)", m, names.Model)
 	}
 	return nil
 }

@@ -206,6 +206,8 @@ func TestBuildErrors(t *testing.T) {
 		{"model control", Spec{Model: "a\x00b"}, "model"},
 		{"model long", Spec{Model: strings.Repeat("m", 129)}, "model"},
 		{"model odd chars", Spec{Model: "opus;rm"}, "model"},
+		{"model leading dash", Spec{Model: "-opus"}, "model"},
+		{"skill long", Spec{OffSkills: []string{strings.Repeat("s", 257)}}, "skill"},
 		{"env long", Spec{Env: map[string]string{"FIGMA_TOKEN_REF": strings.Repeat("a", 5000)}}, "too long"},
 		{"profile in env", Spec{Profile: "a", Env: map[string]string{"CCSHELF_PROFILE": "b"}}, "launcher sets env"},
 		{"profile in env alone", Spec{Env: map[string]string{"CCSHELF_PROFILE": "b"}}, "launcher sets env"},
