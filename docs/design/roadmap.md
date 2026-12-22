@@ -112,5 +112,5 @@ Tick items in the report to track them (saved in your browser). The checked stat
 - [x] MVP catalog: lint (owner, status, when_to_use) and a generated CATALOG.md
 - [x] Nightly real-claude smoke test before any release
 - [x] Built ahead of the evidence (see D-22): accounts, trust lockfile and git/plugin sources, compiled bundles, recommend, shell-init, static site, doctor, usage analytics.
-- [ ] Not built yet: the taxonomy and the Analytics join beyond the OTel and usage-API reader, and the marketplace-source check for plugin sources (the hook exists, the launcher does not pass it yet)
+- [ ] Not built yet: the taxonomy and the Analytics join beyond the OTel and usage-API reader
 

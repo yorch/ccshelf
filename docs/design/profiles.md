@@ -85,7 +85,6 @@ On `strict`: `mcp.servers` is a union across the chain, so a child inherits stri
 
 Still undecided:
 - Whether the data-only plugin approach works smoothly when `strictKnownMarketplaces` or other policy applies (untested).
-- How to report a profile that lists a plugin the user hasn't installed. Current design: report and print the install command, never install silently.
 
 ## Creating profiles (`ccshelf new`)
 `ccshelf new <name>` writes exactly one TOML file and nothing else. With the default `--scope user`, it goes to the user profiles directory (the XDG/APPDATA location above). With `--scope project`, it goes to the nearest Git working-tree root's `.ccshelf/profiles/` (a `.git` directory and a worktree's `.git` file both count). Outside a Git repository, `--scope project` uses the current directory. Discovery creates nothing and grants no trust.

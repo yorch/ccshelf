@@ -5,7 +5,7 @@ Command set and the interactive and flag-based interaction model (R6).
 ## CLI sketch
 - `run <profile> [--refresh] [-- claude args]` (`--refresh` checks tracked branches for a new commit now)
 - `ls`
-- `show <p>` (resolved closure, overrides, token estimate)
+- `show <p>` (resolved closure and overrides. A token estimate is not built)
 - `diff <a> <b>`
 - `dry-run <p>` (prints exact `claude` command)
 - `init` (create config, optionally from an org data repo URL, pinned with `--ref` or tracking `--branch`)

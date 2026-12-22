@@ -93,7 +93,7 @@ The automatic `install` mode is limited to the same major version, stable releas
 
 **Smaller items to track:**
 - Trust fatigue (show a risk-only summary).
-- `ccshelf init --org <url>` must only write source entries and never trust anything.
+- `ccshelf init --git-url <url>` must only write source entries and never trust anything.
 - An account must be a name, never a path.
 - Employer approval before the repo goes public.
 - Outside contributors' code running in corporate CI is why SHA pinning is mandatory.
