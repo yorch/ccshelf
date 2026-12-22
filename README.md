@@ -2,7 +2,7 @@
 
 Profiles and a plugin catalog for Claude Code. Unofficial: not affiliated with Anthropic.
 
-**Status:** implemented and under adversarial review. Stable releases are available. The launcher, catalog, Action and starter template build for all six targets. The test suites pass on native macOS, Linux and Windows CI runners. Phase 0 evidence items (routing eval, adopt-or-build and bundle prototype) are still open. See the [roadmap](docs/design/roadmap.md). Start with [docs/README.md](docs/README.md) and the [decision log](docs/DECISIONS.md). The interactive report is `docs/report.html`, generated from the Markdown.
+**Status:** implemented and under adversarial review. Stable releases are available. The launcher, catalog, Action and starter template build for all six targets. The test suites pass on native macOS, Linux and Windows CI runners. Phase 0 evidence items are still open: the routing eval and the bundle prototype. The adopt-or-build evaluation recommends building, and its review is pending. See the [roadmap](docs/design/roadmap.md). Start with [docs/README.md](docs/README.md) and the [decision log](docs/DECISIONS.md). The interactive report is `docs/report.html`, generated from the Markdown.
 
 ## Install
 
@@ -67,15 +67,24 @@ A reusable GitHub Action is also available ([action/](action/README.md)).
 A **profile** is a named recipe of plugins, standalone skills and MCP servers. `ccshelf run` starts `claude` with exactly that set, so each terminal can run a different one.
 
 ```sh
-ccshelf new sre-night --from base --plugin sre-kit@acme   # create a personal profile
+ccshelf new sre-night --plugin sre-kit@acme               # create a personal profile
 ccshelf ls                                                # list profiles from every source
 ccshelf show sre-night                                    # resolved plugins, MCP servers, trust closure
 ccshelf dry-run sre-night                                 # print the exact claude command, run nothing
 ccshelf run sre-night                                     # start claude with the profile
-ccshelf run --account personal sre-night --resume         # ccshelf flags first, then claude's
+ccshelf run sre-night --resume                            # ccshelf flags go before the name, claude's after it
 ```
 
 A new user can follow the [getting started guide](docs/getting-started.md).
+
+ccshelf looks for `claude` in this order:
+1. The `--claude` flag.
+2. `claude.path` in `config.toml`.
+3. The `CCSHELF_CLAUDE` environment variable.
+4. `PATH`.
+5. `~/.local/bin`.
+
+On Windows, ccshelf needs `claude.exe` and cannot run a `.cmd` or `.bat` shim.
 
 ### Missing plugins
 
@@ -96,11 +105,11 @@ Every command works with flags alone. On a terminal, ccshelf asks for missing va
 An **account** is a separate Claude Code configuration directory (`CLAUDE_CONFIG_DIR`) with its own login, plugins and history. A profile says what is active. An account says who you are.
 
 ```sh
-CLAUDE_CONFIG_DIR=~/.claude-work ccshelf run sre      # ccshelf keeps a variable you set
+CLAUDE_CONFIG_DIR=~/.claude-work ccshelf run sre-night   # ccshelf keeps a variable you set
 ccshelf account add work                              # create ~/.claude-work and print the login steps
 ccshelf account add personal --dir ~/.claude-personal --default
 ccshelf account ls
-ccshelf run --account personal sre                    # pick an account for one command
+ccshelf run --account personal sre-night              # pick an account for one command
 ccshelf account rm personal                           # forget it, keep its directory
 ```
 

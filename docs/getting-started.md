@@ -6,13 +6,13 @@ The examples use a fictional organization called `acme` and fictional plugin nam
 
 ## 1. Install ccshelf
 
-Copy the install command for your platform from the [install section of the website](../site/index.html#install). There is one command for Linux and macOS (WSL counts as Linux) and one for Windows PowerShell. Both installers check the SHA-256 sum of the download before they install anything. They need no administrator rights. Then check the result:
+Copy the install command for your platform from the [install section of the README](../README.md#install). There is one command for Linux and macOS (WSL counts as Linux) and one for Windows PowerShell. Both installers check the SHA-256 sum of the download before they install anything. They need no administrator rights. Then check the result:
 
 ```sh
 ccshelf version
 ```
 
-You can also build from source. The install section of the [README](../README.md) shows how.
+You can also build from source. The same section shows how.
 
 ## 2. Install the plugins in Claude Code
 
