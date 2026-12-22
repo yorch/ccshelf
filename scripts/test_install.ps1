@@ -761,6 +761,21 @@ try { $neverDefinedVariable; 'STRICT-LEAK=False' } catch { 'STRICT-LEAK=True' }
     if ($iexBin.Count -eq 1 -and ((& $iexBin[0].FullName version) -eq 'ccshelf v0.0.0-test fake build')) { Pass "[$label] irm | iex installs into the default directory (under LOCALAPPDATA)" } else { Fail "[$label] irm | iex installs into the default directory" "found $($iexBin.Count)" $o }
   }
 
+  # ---- a cut-off download: `iex` parses the whole text first, so every prefix must be a parse error --------
+  # Each prefix is only parsed, never run. A prefix that ends inside the parameters or before them
+  # is a parse error too. The last lines hold the end of the outermost `try` statement.
+  $cutText = [IO.File]::ReadAllText($installer)
+  $lastBrace = $cutText.LastIndexOf('}', [StringComparison]::Ordinal)
+  $cutBad = @()
+  $cutAt = @($lastBrace, ($cutText.IndexOf("`ntry {", [StringComparison]::Ordinal) + 6)) + @(for ($i = 500; $i -lt $lastBrace; $i += 500) { $i })
+  foreach ($i in $cutAt) {
+    $cutTokens = $null; $cutErrors = $null
+    $null = [System.Management.Automation.Language.Parser]::ParseInput($cutText.Substring(0, $i), [ref]$cutTokens, [ref]$cutErrors)
+    if (@($cutErrors).Count -eq 0) { $cutBad += $i }
+  }
+  if ($cutBad.Count -eq 0) { Pass 'a cut-off installer is a parse error, wherever the cut is' } else { Fail 'a cut-off installer is a parse error, wherever the cut is' "parses when cut at character $($cutBad -join ', ')" }
+  if ($cutText -match '(?m)^\)\r?\ntry \{') { Pass 'nothing stands between the parameters and the outermost try' } else { Fail 'nothing stands between the parameters and the outermost try' 'other text found' }
+
   # ---- the documented script-block entry does not leak settings, and uses no $PSScriptRoot
   $src = [IO.File]::ReadAllText($installSource)
   if ($src -match 'PSScriptRoot|PSCommandPath|MyInvocation') { Fail 'no dependence on the script path (irm | iex safe)' 'found a script-path variable' } else { Pass 'no dependence on the script path (irm | iex safe)' }

@@ -61,13 +61,16 @@ param(
   [Alias('Quiet')][switch]$CcshelfQuiet,
   [Alias('Architecture')][string]$CcshelfArchitecture = ''
 )
-
+try {
+# PowerShell parses the whole text before it runs any of it, and the `try` above ends on the last
+# lines, so a download that is cut off (`irm | iex`) is a parse error, not a partial run. Keep the
+# `try` directly after the parameters.
+#
 # Run through `irm | iex` this script executes in the caller's scope, so it must leave nothing
 # behind. The parameters above carry a Ccshelf prefix (the documented short names are aliases) so
 # they can never overwrite a variable of the caller's, and they are removed at the end. The
 # installer itself runs in a child scope: its helper functions, variables and the strictness
 # settings vanish with it.
-try {
 & {
   [CmdletBinding()]
   param(

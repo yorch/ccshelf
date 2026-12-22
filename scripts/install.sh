@@ -1,4 +1,7 @@
 #!/bin/sh
+{ # The shell runs nothing before it has read the closing brace on the last line, so a download that
+# is cut off (`curl | sh`) is a syntax error with a non-zero exit status, not a partial run.
+#
 # ccshelf installer for Linux and macOS (WSL counts as Linux). POSIX sh, no bashisms.
 #
 #   curl -fsSL https://github.com/yorch/ccshelf/releases/latest/download/install.sh | sh
@@ -539,3 +542,4 @@ case ":$PATH:" in
     say "and put the same line in your shell profile to keep it."
     ;;
 esac
+} # end of the script: see the first lines
