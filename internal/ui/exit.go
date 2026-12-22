@@ -87,11 +87,15 @@ func MissingFlags(hint string, flags ...string) *MissingFlagError {
 
 // Error implements error.
 func (e *MissingFlagError) Error() string {
+	noun := "flag"
+	if strings.Contains(e.Flag, ", ") {
+		noun = "flags"
+	}
 	switch {
 	case e.Flag != "" && e.Hint != "":
-		return fmt.Sprintf("missing required flag %s (%s)", e.Flag, e.Hint)
+		return fmt.Sprintf("missing required %s %s (%s)", noun, e.Flag, e.Hint)
 	case e.Flag != "":
-		return fmt.Sprintf("missing required flag %s", e.Flag)
+		return fmt.Sprintf("missing required %s %s", noun, e.Flag)
 	case e.Hint != "":
 		return fmt.Sprintf("a required value is missing (%s) and prompting is off", e.Hint)
 	default:

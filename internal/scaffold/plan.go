@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"text/template"
@@ -72,6 +74,9 @@ type Plan struct {
 	NeedsPin bool
 	// PinFiles are those workflows, sorted.
 	PinFiles []string
+	// UnpinnedFiles are existing workflows that the plan does not change and
+	// that still have the placeholder ccshelf action reference, sorted.
+	UnpinnedFiles []string
 	// ProfilesOnly is true for a profiles-only plan, also when ccshelf chose it
 	// because the existing ccshelf.toml has [catalog] enabled = false.
 	ProfilesOnly bool
@@ -198,8 +203,9 @@ func (b *builder) run() error {
 	}
 	if len(b.plan.PinFiles) > 0 {
 		sort.Strings(b.plan.PinFiles)
-		b.addTodoOnce("pin the ccshelf action in " + strings.Join(b.plan.PinFiles, " and ") + ": a full 40-character commit SHA and the matching version (or re-run with --ccshelf-ref <sha> --ccshelf-version <tag>), then delete the guard job and its needs line (until then, the guard job fails with a clear message and the other jobs are skipped)")
+		b.addTodoOnce("pin the ccshelf action in " + strings.Join(b.plan.PinFiles, " and ") + ": run catalog init again with --ccshelf-ref <sha> --ccshelf-version <tag> (it rewrites only a workflow that you did not edit), or edit the files to set a full 40-character commit SHA and the matching version and delete the guard job and its needs line (until then, the guard job fails with a clear message and the other jobs are skipped)")
 	}
+	b.checkExistingWorkflows(workflows)
 	b.addReadme()
 	b.addLines(pathAttributes, GroupGitattributes, "gitattributes.tmpl")
 	b.addLines(pathIgnore, GroupGitignore, "gitignore.tmpl")
@@ -663,17 +669,29 @@ func missingLines(existing, want []byte) []byte {
 		}
 	}
 	var out []string
+	top := ""
 	for _, l := range strings.Split(string(want), "\n") {
 		t := strings.Join(strings.Fields(l), " ")
 		if t == "" || strings.HasPrefix(t, "#") || have[t] {
 			continue
 		}
+		if strings.HasPrefix(t, "* ") {
+			top = t
+			continue
+		}
 		out = append(out, l)
 	}
-	if len(out) == 0 {
+	if len(out) == 0 && top == "" {
 		return nil
 	}
-	return []byte(suggestionHeads[0] + " adding to the existing file.\n" + strings.Join(out, "\n") + "\n")
+	head := suggestionHeads[0] + " adding to the existing file.\n"
+	if top != "" {
+		head += "#\n# Put this line at the TOP of the file, not at the end (it would override every rule above it):\n#   " + top + "\n"
+	}
+	if len(out) == 0 {
+		return []byte(head)
+	}
+	return []byte(head + strings.Join(out, "\n") + "\n")
 }
 
 func (b *builder) addLines(path string, g Group, tmpl string) {
@@ -704,10 +722,10 @@ func (b *builder) addReadme() {
 			if b.p.Org != "" {
 				org = mdEscape(b.p.Org)
 			}
-			data, err := render("README.profiles-only.md.tmpl", view{Org: org, BranchCode: mdCode(b.p.branch()), PlatformOwners: strings.Join(codes, ", "), ProfilesOnly: true})
+			data, err := render("README.profiles-only.md.tmpl", view{Pin: pin{Pinned: b.pinnedWorkflow()}, Org: org, BranchCode: mdCode(b.p.branch()), PlatformOwners: strings.Join(codes, ", "), ProfilesOnly: true})
 			return data, err == nil
 		}
-		data, err := render("README.md.tmpl", view{Org: mdEscape(b.p.org(b.name)), MarketplaceCode: mdCode(b.name), BranchCode: mdCode(b.p.branch()), PlatformOwners: strings.Join(codes, ", ")})
+		data, err := render("README.md.tmpl", view{Pin: pin{Pinned: b.pinnedWorkflow()}, Org: mdEscape(b.p.org(b.name)), MarketplaceCode: mdCode(b.name), BranchCode: mdCode(b.p.branch()), PlatformOwners: strings.Join(codes, ", ")})
 		return data, err == nil
 	}, nil)
 }
@@ -728,9 +746,150 @@ func (b *builder) addWorkflow(name string) {
 			b.plan.NeedsPin = true
 			b.plan.PinFiles = append(b.plan.PinFiles, ".github/workflows/"+name+".yml")
 		}
-		data, err := render(name+".yml.tmpl", view{Pin: pn, Comment: b.comment(pn), Runner: b.p.runner(), Branch: b.p.branch(), ProfilesOnly: b.p.ProfilesOnly})
+		data, err := b.renderWorkflow(name, pn)
 		return data, err == nil
 	}, nil)
+	b.repin(name)
+}
+
+func (b *builder) renderWorkflow(name string, pn pin) ([]byte, error) {
+	return render(name+".yml.tmpl", view{Pin: pn, Comment: b.comment(pn), Runner: b.p.runner(), Branch: b.p.branch(), ProfilesOnly: b.p.ProfilesOnly})
+}
+
+// unpinnedRe matches the placeholder values of the ccshelf action reference.
+var unpinnedRe = regexp.MustCompile(`ccshelf/action@` + zeroSHA + `|(?m)^\s*version:\s*v0\.0\.0\s*$`)
+
+var (
+	actionSHARe     = regexp.MustCompile(`ccshelf/action@([0-9a-f]{40})\b`)
+	actionVersionRe = regexp.MustCompile(`(?m)^\s*version: (\S+)\r?$`)
+)
+
+// pinOf reads the ccshelf action pin of a workflow.
+func pinOf(data []byte) (pin, bool) {
+	s, v := actionSHARe.FindSubmatch(data), actionVersionRe.FindSubmatch(data)
+	if s == nil || v == nil {
+		return pin{}, false
+	}
+	p := pin{SHA: string(s[1]), Version: string(v[1])}
+	p.NeedSHA, p.NeedVersion = p.SHA == zeroSHA, p.Version == unknownTag
+	if !p.NeedVersion && !versionRe.MatchString(p.Version) {
+		return pin{}, false
+	}
+	p.Pinned = !p.NeedSHA && !p.NeedVersion
+	return p, true
+}
+
+// repin turns the skip of an existing workflow into an overwrite when the run
+// gives a complete pin and the file is exactly what the generator wrote with a
+// placeholder pin (LF or CRLF line ends). This is the only change to an
+// existing file without --force. An edited file is left alone with a note.
+func (b *builder) repin(name string) {
+	path := ".github/workflows/" + name + ".yml"
+	pn := b.p.pin()
+	if name == "release" || b.p.Force || !pn.Pinned {
+		return
+	}
+	i := slices.IndexFunc(b.plan.Entries, func(e Entry) bool { return e.Path == path && e.Action == ActionSkip })
+	if i < 0 {
+		return
+	}
+	old, err := b.fs.ReadFile(path, maxReadSize)
+	if err != nil || !unpinnedRe.Match(old) {
+		return
+	}
+	edited := func() {
+		b.note("%s still has the placeholder pin, but it is not the file that catalog init wrote (edited, or written with another --runner-label or --default-branch), so ccshelf leaves it alone: set the pin in it by hand", path)
+	}
+	was, ok := pinOf(old)
+	if !ok {
+		edited()
+		return
+	}
+	orig, err := b.renderWorkflow(name, was)
+	if err != nil {
+		return
+	}
+	want, err := b.renderWorkflow(name, pn)
+	if err != nil {
+		return
+	}
+	switch {
+	case bytes.Equal(old, orig):
+	case bytes.Equal(old, crlf(orig)):
+		want = crlf(want)
+	default:
+		edited()
+		return
+	}
+	e := &b.plan.Entries[i]
+	if _, err := b.fs.Lstat(path + BackupSuffix); err == nil {
+		e.Action, e.Reason = actionConflict, "the backup "+path+BackupSuffix+" already exists: move it away or remove it first"
+		return
+	}
+	fi, err := b.fs.Lstat(path)
+	if err != nil {
+		return
+	}
+	e.Action, e.Content, e.Old, e.OldMode = ActionOverwrite, want, old, fi.Mode().Perm()
+	e.Reason = "unchanged since catalog init wrote it: pins the ccshelf action and saves the old file as " + path + BackupSuffix
+}
+
+func crlf(data []byte) []byte { return bytes.ReplaceAll(data, []byte("\n"), []byte("\r\n")) }
+
+// checkExistingWorkflows looks at the workflows that the plan leaves alone. It
+// records the ones with the placeholder pin, and notes the ones that do not
+// use ccshelf at all, because their CI does not check the repository.
+func (b *builder) checkExistingWorkflows(names []string) {
+	missing := map[string]string{
+		"validate": "CI does not run ccshelf lint",
+		"catalog":  "CI does not publish the ccshelf catalog",
+	}
+	for _, name := range names {
+		path := ".github/workflows/" + name + ".yml"
+		if missing[name] == "" || b.writes(path) {
+			continue
+		}
+		data, err := b.fs.ReadFile(path, maxReadSize)
+		switch {
+		case err != nil:
+		case unpinnedRe.Match(data):
+			b.plan.UnpinnedFiles = append(b.plan.UnpinnedFiles, path)
+		case !bytes.Contains(data, []byte("ccshelf")) && b.p.Enabled(GroupWorkflows):
+			b.note("%s exists and does not use ccshelf, so %s: add that step to it", path, missing[name])
+		}
+	}
+	if len(b.plan.UnpinnedFiles) == 0 {
+		return
+	}
+	sort.Strings(b.plan.UnpinnedFiles)
+	verb := "has"
+	if len(b.plan.UnpinnedFiles) > 1 {
+		verb = "have"
+	}
+	how := "edit the file to set a full 40-character commit SHA and the matching version, then delete the guard job and its needs line"
+	if !b.p.pin().Pinned {
+		how = "run catalog init again with --ccshelf-ref <sha> --ccshelf-version <tag> (it rewrites only a workflow that you did not edit), or " + how
+	}
+	b.addTodoOnce("the existing " + strings.Join(b.plan.UnpinnedFiles, " and ") + " still " + verb + " the placeholder ccshelf pin: " + how)
+}
+
+// writes reports whether the plan creates or replaces path.
+func (b *builder) writes(path string) bool {
+	return slices.ContainsFunc(b.plan.Entries, func(e Entry) bool {
+		return e.Path == path && (e.Action == ActionCreate || e.Action == ActionOverwrite)
+	})
+}
+
+// pinnedWorkflow reports whether the validate workflow of the repository is
+// pinned after this run, so that the README does not ask for it.
+func (b *builder) pinnedWorkflow() bool {
+	const path = ".github/workflows/validate.yml"
+	writes := b.p.Enabled(GroupWorkflows)
+	data, err := b.fs.ReadFile(path, maxReadSize)
+	if err != nil || (writes && (b.p.Force || (b.p.pin().Pinned && unpinnedRe.Match(data)))) {
+		return writes && b.p.pin().Pinned
+	}
+	return bytes.Contains(data, []byte("ccshelf/action@")) && !unpinnedRe.Match(data)
 }
 
 func (b *builder) addTodoOnce(s string) {
