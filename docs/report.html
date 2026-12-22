@@ -138,7 +138,7 @@ section>input[type=search]{display:block}
 <body>
 <div class="shell">
 <aside class="rail">
-<div class="brand"><h1>ccshelf</h1><p>Research and design notes. Claude Code 2.1.290. Generated from the Markdown in docs/ (source hash dacb0195).</p></div>
+<div class="brand"><h1>ccshelf</h1><p>Research and design notes. Claude Code 2.1.290. Generated from the Markdown in docs/ (source hash fee8f412).</p></div>
 <nav aria-label="Sections"><div id="tabs" role="tablist" aria-orientation="vertical"></div></nav>
 <div class="legend" aria-label="Confidence markers"><b>How sure we are</b><br><span class="lg gv" aria-hidden="true">&#9679;</span>verified in docs, gh or the CLI<br><span class="lg gr" aria-hidden="true">&#9680;</span>reported by a research agent<br><span class="lg gu" aria-hidden="true">&#9675;</span>unverified or inferred</div>
 <button class="themebtn" id="themebtn" type="button">Switch theme</button>
@@ -315,7 +315,7 @@ draw(false);
 <tr><td class="nw">D-68</td><td class="nw">2026-12-22</td><td><strong>Amends D-51:</strong> a <code>dir</code> source path may not contain <code>$PWD</code> or <code>$OLDPWD</code> at any position, and any variable in the path counts as weakening. A <code>dir</code> source that is unavailable warns, as a <code>git</code> source does, and the other sources still load.</td><td><code>/$PWD/x</code> passed the D-51 check and expanded to the working directory (SR2). One unset variable stopped every command (reproduced).</td><td>High</td><td>The warnings prove noisy</td></tr>
 <tr><td class="nw">D-69</td><td class="nw">2026-12-22</td><td><strong>The lockfile key of a project profile includes a hash of the repository path.</strong> An old entry never matches, so each project profile needs trust once more.</td><td>Two repositories with the same profile name replaced the entry of each other at each switch (reproduced). It fails closed.</td><td>High</td><td>Users move repositories often</td></tr>
 <tr><td class="nw">D-70</td><td class="nw">2026-12-22</td><td><strong><code>on_blocked</code> also covers an included plugin that managed <code>enabledPlugins</code> sets to false.</strong> <code>run</code> warns, or exits 3 with <code>on_blocked = "fail"</code>.</td><td><code>doctor</code> reported this state as an error and <code>run</code> said nothing. Tested with the fake <code>claude</code> only.</td><td>Medium</td><td>A managed <code>false</code> stops winning over <code>--settings</code></td></tr>
-<tr><td class="nw">D-71</td><td class="nw">2026-12-22</td><td><strong>CAT042 treats a plugin's <code>bin/</code> directory as executable content and reads CODEOWNERS wildcards that GitHub does not document in both ways.</strong> A path passes only if both readings give it to the platform owners.</td><td>The plugins reference puts <code>bin/</code> on the PATH of the Bash tool <span class="V">V</span>. GitHub documents only <code>docs/*</code> as non-recursive.</td><td>High for <code>bin/</code>, medium for wildcards</td><td>GitHub documents the semantics</td></tr>
+<tr><td class="nw">D-71</td><td class="nw">2026-12-22</td><td><strong>CAT042 treats a plugin's <code>bin/</code> directory as executable content and reads CODEOWNERS wildcards that GitHub does not document in both ways.</strong> A path passes only if both readings give it to the platform owners. Lint also follows symlinks to such content.</td><td>The plugins reference puts <code>bin/</code> on the PATH of the Bash tool <span class="V">V</span>. GitHub documents only <code>docs/*</code> as non-recursive.</td><td>High for <code>bin/</code>, medium for wildcards</td><td>GitHub documents the semantics</td></tr>
 <tr><td class="nw">D-72</td><td class="nw">2026-12-22</td><td><strong>Prompts also need a terminal on stderr.</strong> A redirected stderr gets no color, unless <code>ui.color</code> is <code>always</code>.</td><td>Prompts and escape codes went into log files while the process waited (reproduced).</td><td>High</td><td>A user needs prompts with stderr redirected</td></tr>
 </tbody></table>
 <h3 id="decisions-superseded-or-corrected">Superseded or corrected</h3>
@@ -543,7 +543,7 @@ draw(false);
 <ul>
 <li><code>claude plugin list --json</code> for installed plugin ids, install paths and scopes.</li>
 <li>Managed-settings files and other policy signals.</li>
-<li>Report profile plugins that aren't installed, with the install command. Never install silently. With <code>run --install-missing[=id,id]</code> (D-65), print the install commands, ask (or take <code>--yes</code>), then run <code>claude plugin install --scope user &lt;id&gt;</code> for each plugin whose marketplace is already added.</li>
+<li>Report profile plugins that aren't installed, with the install command. Never install silently. With <code>run --install-missing[=id,id]</code> (D-65), print the install commands, ask (or take <code>--yes</code>), then run <code>claude plugin install --scope user &lt;id&gt;</code> for each plugin whose marketplace is already added. The policy check comes first: ccshelf does not install a plugin that managed policy blocks, and installs nothing when policy stops the launch.</li>
 </ul></li>
 <li><strong>Compile into generated files</strong>:
 <ul>
@@ -976,7 +976,7 @@ on_blocked = "warn"           # warn | fail. What to do when org policy blocks s
 <p>Every equivalent command repeats <code>--config</code> when it was given.</p>
 <p>A partial-flag run prints no equivalent command because it asked nothing.</p>
 <h4 id="cli-config-change-the-configuration-after-init-d-50"><code>config</code>: change the configuration after <code>init</code> (D-50)</h4>
-<p><code>init</code> stays the only command that creates <code>config.toml</code> (and the only one that replaces a whole file, with <code>--force</code>). <code>init --force</code> keeps the previous file as <code>config.toml.bak</code>, also when that file is invalid. It keeps the <code>[update]</code> section and names the other settings that it drops. <code>init</code> checks the sources and the account before it writes anything. Everything after setup goes through <code>ccshelf config</code>, which works with flags alone:</p>
+<p><code>init</code> stays the only command that creates <code>config.toml</code> (and the only one that replaces a whole file, with <code>--force</code>). <code>init --force</code> keeps the previous file as <code>config.toml.bak</code>, also when that file is invalid. It keeps the <code>[update]</code> section and names the other settings that it drops. When the file is invalid, it cannot name them, and it keeps <code>[update]</code> only if it can read that section. <code>init</code> checks the sources and the account before it writes anything. Everything after setup goes through <code>ccshelf config</code>, which works with flags alone:</p>
 <ul>
 <li><code>config path</code></li>
 <li><code>config show</code> (sources numbered from 1, <code>--json</code> kind <code>config</code>)</li>
@@ -1284,7 +1284,7 @@ mcp_registry = "mcp/registry.toml"</code></pre>
 /plugins/*/bin/                    @acme/platform   # Claude Code adds bin/ to the PATH of the Bash tool {V}
 /plugins/*/.claude-plugin/         @acme/platform   # a manifest can declare hooks and servers inline</code></pre>
 <p><code>ccshelf catalog init</code> writes this file for a new repo (see below). <code>ccshelf lint</code> can check that every <code>plugins/&lt;name&gt;/</code> folder has a <code>CODEOWNERS</code> line and that the sidecar <code>owner</code> matches it. Note that listing several owners on one <code>CODEOWNERS</code> line requires approval from any one of them. To require both teams, use branch-protection rules or rulesets.</p>
-<p>With <code>lint.platform_owners</code> set, CAT042 reports plugin files that run code and can miss platform review: hooks, MCP, LSP and monitor configuration (also when the marketplace entry names the file), the scripts they run, and <code>bin/</code>. GitHub documents that <code>docs/*</code> does not reach nested files <span class="V">V</span>. It does not document this for a last segment such as <code>sre-*</code> <span class="V">V</span>. For such a pattern, lint accepts a path only when both readings give it to a platform owner.</p>
+<p>With <code>lint.platform_owners</code> set, CAT042 reports plugin files that run code and can miss platform review: hooks, MCP, LSP and monitor configuration (also when the marketplace entry names the file), the scripts they run, and <code>bin/</code>. When such a path goes through a symlink, lint checks the link and the path that it leads to, because Git stores the link as a file. GitHub documents that <code>docs/*</code> does not reach nested files <span class="V">V</span>. It does not document this for a last segment such as <code>sre-*</code> <span class="V">V</span>. For such a pattern, lint accepts a path only when both readings give it to a platform owner.</p>
 <h3 id="catalog-ci-workflows-thin-wrappers-around-the-pinned-tool">CI workflows (thin wrappers around the pinned tool)</h3>
 <table><thead><tr><th>Workflow</th><th>Trigger</th><th>Steps</th></tr></thead><tbody>
 <tr><td><code>validate.yml</code></td><td>pull request</td><td><code>claude plugin validate .</code>, <code>ccshelf lint</code>, <code>ccshelf compile --check</code>, then <code>ccshelf catalog build</code> and upload the preview as an artifact</td></tr>
@@ -2055,7 +2055,8 @@ profiles/example.toml.sample          only with --example-profile: an all-commen
 <ul>
 <li>If the error is elsewhere in <code>config.toml</code>, the command prints a warning and still uses <code>[update]</code>. So a mistake in another section does not block a repair.</li>
 <li>If <code>[update]</code> itself is not valid, or the file is not TOML or cannot be read, the command stops (exit 1) before it contacts any server. The hint names the way to continue with the defaults on purpose: <code>--config /dev/null</code> (<code>--config NUL</code> on Windows).</li>
-<li><code>--rollback</code> continues in both cases, because it downloads nothing.</li>
+<li>If <code>--config</code> names a file that does not exist, the command stops in the same way (exit 1, same hint). When the default file does not exist, the command uses the defaults.</li>
+<li><code>--rollback</code> continues in all of these cases, because it downloads nothing.</li>
 <li>The automatic update does nothing when the file has any error.</li>
 </ul>
 <p>Two settings exist for a server whose layout differs. Both are explicit trust decisions in <code>config.toml</code>, validated and closed like the rest of <code>[update]</code>:</p>
@@ -2162,7 +2163,7 @@ base_url = ""       # GitHub Enterprise Server only (see above)
 <tr><td>Directory not writable</td><td>Exit 1 with the exact <code>sudo ...</code> (or Administrator) command.</td></tr>
 <tr><td>Another update running, or one that finished after this update was planned</td><td>Exit 1 (silent for the automatic path). Nothing changed.</td></tr>
 <tr><td><code>config.toml</code> has an error outside <code>[update]</code></td><td>A warning. The command uses <code>[update]</code>.</td></tr>
-<tr><td><code>[update]</code> cannot be read</td><td>Exit 1 before any network access, with a hint. <code>--rollback</code> still works.</td></tr>
+<tr><td><code>[update]</code> cannot be read, or the <code>--config</code> file does not exist</td><td>Exit 1 before any network access, with a hint. <code>--rollback</code> still works.</td></tr>
 <tr><td><code>require_signature = true</code> without cosign</td><td>Exit 1 before any network access. Automatic path: one line, nothing installed.</td></tr>
 <tr><td>A download redirected to a host that is not allowed</td><td>Exit 1. The hint says to list the exact hostname in <code>[update] asset_hosts</code> if you trust it.</td></tr>
 <tr><td>Latest release older than the running version</td><td><code>update</code> says up to date. <code>--allow-downgrade</code> installs it. <code>--force</code> alone refuses (exit 2, names <code>--allow-downgrade</code>).</td></tr>
