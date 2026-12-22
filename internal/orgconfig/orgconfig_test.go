@@ -307,3 +307,15 @@ func TestCatalogEnabled(t *testing.T) {
 		t.Error("a non-boolean enabled must be rejected")
 	}
 }
+
+func TestTitleLimitCountsCharacters(t *testing.T) {
+	c := Default()
+	c.Catalog.Title = strings.Repeat("\u00e9", 200)
+	if err := c.Validate(); err != nil {
+		t.Errorf("200 characters: %v", err)
+	}
+	c.Catalog.Title += "x"
+	if err := c.Validate(); err == nil {
+		t.Error("201 characters accepted")
+	}
+}

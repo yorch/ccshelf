@@ -15,7 +15,7 @@
         "max_review_age_days": {"type": "integer", "minimum": 1, "default": 180, "description": "A review_by date older than this many days before today is stale."},
         "taxonomy": {"type": "string", "default": "catalog/taxonomy.toml", "description": "Allowed categories and tags. The rules are off when the file does not exist."},
         "min_description_length": {"type": "integer", "minimum": 0, "default": 30},
-        "platform_owners": {"type": "array", "items": {"type": "string"}, "description": "CODEOWNERS owners (@user, @org/team or email) that must own plugin hooks and .mcp.json. An empty list turns the rule off."}
+        "platform_owners": {"type": "array", "items": {"type": "string"}, "description": "CODEOWNERS owners (@user, @org/team or email) that must own the plugin files that run code: hooks, MCP, LSP and monitor configuration, and bin/. An empty list turns the rule off."}
       }
     },
     "catalog": {
@@ -35,8 +35,8 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "dir": {"type": "string", "default": "profiles"},
-        "mcp_registry": {"type": "string", "default": "mcp/registry.toml"}
+        "dir": {"type": "string", "pattern": "^[^./][^/]*(/[^./][^/]*)*$", "default": "profiles", "description": "Directory of the profile manifests. Plain path components only: no empty component and none that starts with a dot, so write \"profiles\", not \"./profiles\"."},
+        "mcp_registry": {"type": "string", "pattern": "^[^./][^/]*(/[^./][^/]*)*$", "default": "mcp/registry.toml", "description": "MCP registry file. Plain path components only: no empty component and none that starts with a dot, so write \"mcp/registry.toml\", not \"./mcp/registry.toml\"."}
       }
     },
     "protect": {
