@@ -53,7 +53,7 @@ ccshelf dry-run sre-night
 ccshelf run sre-night
 ```
 
-ccshelf starts `claude` with a generated settings file in its own cache directory. The plugins that the profile does not name are masked for that session. Other terminals, and plain `claude`, keep the full set. ccshelf never writes to `~/.claude`.
+ccshelf starts `claude` with a generated settings file in its own cache directory. The plugins that the profile does not name are masked for that session. Other terminals, and plain `claude`, keep the full set. ccshelf itself writes only its own files, and nothing in `~/.claude`. The one exception is the opt-in `--install-missing` flag in step 5.
 
 Put the flags of ccshelf before the profile name. Everything after the profile name goes to `claude` unchanged. For example, `--resume` goes to `claude`:
 
@@ -79,7 +79,7 @@ In a terminal, it then asks whether to start anyway. You have two ways to fix th
 ccshelf run --install-missing sre-night
 ```
 
-ccshelf prints each command that it will run, then asks you to confirm. After you confirm, it runs `claude plugin install --scope user <id>` for every missing plugin. It then starts the profile. For a script, or to skip the question, add `--yes`:
+ccshelf prints each command that it will run, then asks you to confirm. After you confirm, it runs `claude plugin install --scope user <id>` for every missing plugin. Claude Code then changes its own settings and plugin cache. It then starts the profile. For a script, or to skip the question, add `--yes`:
 
 ```sh
 ccshelf run --install-missing --yes sre-night
