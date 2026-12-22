@@ -4,6 +4,7 @@
 # No network, no real cosign. The runner OS and architecture are forced through
 # RUNNER_OS/RUNNER_ARCH so the suite behaves the same on Linux, macOS and Git Bash on
 # Windows; only the checks that truly need a POSIX file system or a zip builder skip.
+# shellcheck disable=SC1003,SC2001,SC2012,SC2016 # literal shell text as test input; test helpers
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -545,6 +546,15 @@ if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -qF "installed at $STEPBIN"; the
 else
   fail "action.yml with empty args only reports the install" "got: $OUT"
 fi
+
+for blank in ' ' "$(printf ' \t ')"; do
+  run_step "$blank"
+  if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -qF "installed at $STEPBIN"; then
+    pass "action.yml treats blank args as no args"
+  else
+    fail "action.yml treats blank args as no args" "got: $OUT"
+  fi
+done
 
 run_step "lint${NL}--evil"
 expect_fail "action.yml rejects multi-line args" "single line"

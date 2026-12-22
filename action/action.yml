@@ -81,7 +81,8 @@ runs:
         CCSHELF_BIN: ${{ steps.install.outputs.path }}
       run: |
         set -euo pipefail
-        if [ -z "$INPUT_ARGS" ]; then
+        # Only whitespace counts as no args: bash 3.2 (macOS) fails on an empty array under set -u.
+        if [ -z "${INPUT_ARGS//[[:space:]]/}" ]; then
           echo "No args given: ccshelf installed at $CCSHELF_BIN"
           exit 0
         fi
