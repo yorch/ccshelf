@@ -79,15 +79,16 @@ The directory defaults to ~/.claude-<name>.`,
 				dir = d
 			}
 		}
-		wc, err := loadConfigForWrite(cc)
-		if err != nil {
-			return err
-		}
-		cfg, path := wc.cfg, wc.path
 		expanded, err := config.ExpandPath(dir)
 		if err != nil {
 			return ui.Usage(fmt.Errorf("--dir: %w", err))
 		}
+		wc, err := loadConfigForWrite(ctx, cc, true)
+		if err != nil {
+			return err
+		}
+		defer wc.unlock()
+		cfg, path := wc.cfg, wc.path
 		stored := ""
 		if keepText {
 			stored = dir
@@ -104,6 +105,9 @@ The directory defaults to ~/.claude-<name>.`,
 		wc.warnCommentsDropped(cc)
 		if err != nil {
 			return ui.Failure(fmt.Errorf("adding account %s: %w", name, err))
+		}
+		if wc.created {
+			okf(cc, "created the configuration file %s", path)
 		}
 		lines, err := plan.Lines(shell(cc))
 		if err != nil {
@@ -212,14 +216,15 @@ func (l *launcher) accountRmCmd() *cobra.Command {
 		Long:    "Remove the account from the configuration. The directory, with its login and history, is never deleted.",
 		Args:    cobra.MaximumNArgs(1),
 	}
-	c.RunE = l.do(func(_ context.Context, cc *clicore.Context, _ *cobra.Command, args []string) error {
+	c.RunE = l.do(func(ctx context.Context, cc *clicore.Context, _ *cobra.Command, args []string) error {
 		if len(args) == 0 {
 			return ui.Usage(withHint(errors.New("missing argument <name>"), "run: ccshelf account rm <name>  (ccshelf account ls lists them)"))
 		}
-		wc, err := loadConfigForWrite(cc)
+		wc, err := loadConfigForWrite(ctx, cc, false)
 		if err != nil {
 			return err
 		}
+		defer wc.unlock()
 		rem, err := account.Remove(wc.cfg, args[0])
 		if err != nil {
 			return ui.Usage(fmt.Errorf("removing account: %w", err))

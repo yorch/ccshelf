@@ -59,5 +59,7 @@
 // local directory or verified cache.
 //
 // The package never writes outside the ccshelf configuration and cache
-// directories and never touches Claude Code's own state.
+// directories and never touches Claude Code's own state, with one exception:
+// "run --install-missing" runs "claude plugin install", which changes the
+// plugins of the Claude Code configuration in use.
 package launcher

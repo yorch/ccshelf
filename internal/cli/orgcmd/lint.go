@@ -34,8 +34,8 @@ func newLint(get clicore.Provider) *cobra.Command {
 		Short: "Check the org data repo: marketplace, sidecars, ownership and profiles",
 		Long: `Check the org data repo (--root, default the current directory) against its
 ccshelf.toml: marketplace entries, catalog sidecars, taxonomy, review dates,
-CODEOWNERS coverage of hooks and MCP servers, profile manifests and their
-profile-* bundle entries.
+CODEOWNERS coverage of hooks and MCP servers, protected plugin ids, profile
+manifests and their profile-* bundle entries.
 
 Formats: text (default), json (same as the global --json: the common
 {"version","kind":"lint","data":{"summary","findings"}} envelope) and github (workflow

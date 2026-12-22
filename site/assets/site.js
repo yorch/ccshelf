@@ -107,7 +107,7 @@
       }
       summaryEl.textContent = name + ': ' + plural(on, 'plugin', 'plugins') + ' on, ' + plural(prot, 'protected plugin', 'protected plugins') +
         ' kept on, ' + masked + ' masked. ' + plural(d.mcpServers.length, 'MCP server', 'MCP servers') + '.';
-      srcEl.textContent = d.source.indexOf('ccshelf ') === 0 ? 'created with: ' + d.source : 'profile: ' + d.source;
+      srcEl.textContent = d.source.indexOf('ccshelf ') === 0 ? 'created in the example org repo with: ' + d.source : 'profile: ' + d.source;
       jsonEl.textContent = JSON.stringify(d.settings, null, 2);
       var m = /settings-([0-9a-f]{8})/.exec(d.command);
       fileEl.textContent = m ? 'settings-' + m[1] + '\u2026json' : 'settings file';

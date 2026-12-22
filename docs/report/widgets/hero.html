@@ -18,8 +18,8 @@ seg.addEventListener("keydown",e=>{const ks=Object.keys(S);let i=ks.indexOf(cur)
 pol.onchange=()=>draw(false);
 function state(){const set=S[cur];const forced=pol.checked;return P.map(p=>{const inProf=set===null||set.includes(p);const lock=forced&&p==="audit-logger@acme"&&!inProf;return{p,on:inProf||lock,lock,written:inProf}})}
 function draw(initial){const st=state();seg.querySelectorAll("button").forEach(b=>{const on=b.textContent===cur;b.setAttribute("aria-checked",on);b.tabIndex=on?0:-1});
-lo.textContent="";const els=st.map((x,i)=>{const d=document.createElement("div");d.className="plug";d.style.setProperty("--d",initial?(i*35)+"ms":"0s");const sw=document.createElement("span");sw.className="sw";const c=document.createElement("code");c.textContent=x.p;c.style.background="none";c.style.padding="0";d.append(sw,c);if(x.lock){const l=document.createElement("span");l.className="lock";l.textContent="forced by policy";d.appendChild(l)}lo.appendChild(d);return[d,x]});
-const apply=()=>els.forEach(([d,x])=>d.classList.toggle("on",x.on));
+lo.textContent="";const els=st.map((x,i)=>{const d=document.createElement("div");d.className="plug";d.style.setProperty("--d",initial?(i*35)+"ms":"0s");const sw=document.createElement("span");sw.className="sw";sw.setAttribute("aria-hidden","true");const t=document.createElement("span");t.className="pstate";const c=document.createElement("code");c.textContent=x.p;c.style.background="none";c.style.padding="0";d.append(sw,c," ",t);if(x.lock){const l=document.createElement("span");l.className="lock";l.textContent="forced by policy";d.append(" ",l)}lo.appendChild(d);return[d,x]});
+const apply=()=>els.forEach(([d,x])=>{d.classList.toggle("on",x.on);d.querySelector(".pstate").textContent=x.on?"on":"masked"});
 if(initial&&!reduce){requestAnimationFrame(()=>requestAnimationFrame(apply))}else apply();
 const on=st.filter(x=>x.on).length,off=st.length-on,forced=st.some(x=>x.lock);
 $("#lcount").innerHTML="<b>"+on+"</b> on, <b>"+off+"</b> masked"+(forced?". Policy keeps audit-logger on even though the launcher writes <code>false</code> for it.":".");

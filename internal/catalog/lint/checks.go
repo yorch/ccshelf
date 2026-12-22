@@ -80,6 +80,7 @@ func Check(d *Data, cfg *orgconfig.Config, opt Options) *Report {
 	c.orphanSidecars(names)
 	c.codeownersGeneral()
 	c.profiles()
+	c.protectedPlugins()
 	r := &Report{Findings: c.out}
 	if r.Findings == nil {
 		r.Findings = []Finding{}
@@ -872,6 +873,48 @@ func (c *checker) profiles() {
 		if ref.Plugin.Version != "" {
 			c.add(Error, "CAT053", fmt.Sprintf("bundle entry %s sets version %s: remove it so that the commit SHA is the version", q(name), q(ref.Plugin.Version)), ref, "", 0, "decision D-17")
 		}
+	}
+}
+
+// protectedPlugins is CAT063: a protected id that matches no plugin protects
+// nothing, and the launcher then masks the plugin that the org meant. An id of
+// a marketplace that the lint did not read may be correct, so it is only a
+// note, which --strict accepts.
+func (c *checker) protectedPlugins() {
+	listed := map[string]map[string]bool{} // marketplace name to plugin names
+	home := map[string]string{}            // plugin name to its marketplace
+	for _, m := range c.d.Marketplaces {
+		if listed[m.Name] == nil {
+			listed[m.Name] = map[string]bool{}
+		}
+		for _, p := range m.Plugins {
+			listed[m.Name][p.Name] = true
+			if home[p.Name] == "" {
+				home[p.Name] = m.Name
+			}
+		}
+	}
+	done := map[string]bool{}
+	for _, id := range c.cfg.Protect.Plugins {
+		name, mkt, _ := strings.Cut(id, "@") // orgconfig validated the form
+		if done[id] || listed[mkt][name] {
+			continue
+		}
+		done[id] = true
+		f := Finding{Code: "CAT063", File: orgconfig.FileName}
+		if listed[mkt] != nil {
+			f.Severity = Error
+			f.Message = fmt.Sprintf("protect.plugins names %s, but marketplace %s has no plugin %s, so the entry protects no plugin there", q(id), q(mkt), q(name))
+			f.Hint = "correct the id, add the plugin to the marketplace, or remove the entry"
+		} else {
+			f.Severity = Info
+			f.Message = fmt.Sprintf("protect.plugins names %s, but the lint did not read a marketplace named %s, so it cannot check the id", q(id), q(mkt))
+			f.Hint = "make sure that the id is correct. An id that matches no plugin protects nothing"
+		}
+		if m := home[name]; m != "" {
+			f.Hint = "marketplace " + q(m) + " has a plugin with this name. If you mean that plugin, write " + q(name+"@"+m)
+		}
+		c.out = append(c.out, f)
 	}
 }
 

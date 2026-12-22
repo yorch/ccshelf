@@ -314,8 +314,11 @@ func (s SourceConfig) SourceLocation() string {
 //     reports an edit that swaps one source for another in one step.
 //
 // Not weakening: going back to a stricter or default value, trust.on_change,
-// removing a source, and adding a pinned source (a new source still needs
-// trust before any of its profiles run).
+// and adding a pinned source (a new source still needs trust before any of its
+// profiles run). Weakening compares only the two configurations. Removing a
+// source can also drop the plugins and MCP servers that the source protects.
+// The launcher package checks that, because it needs the org config of the
+// source.
 func Weakening(before, after *Config) []string {
 	var out []string
 	if before.Trust.RequirePin && !after.Trust.RequirePin {
@@ -435,10 +438,11 @@ func BackupPath(path string) string { return path + ".bak" }
 // Encoding cfg drops comments and layout, but the backup keeps them.
 // SaveChecked returns the backup path.
 //
-// The comparison and the rename are two steps, so SaveChecked does not detect
-// another writer that wins the instant between them. This guards against a
-// person who edits the file while a prompt is open. It does not guard against
-// a hostile local process (which could rewrite the file anyway).
+// The caller holds Lock. The comparison and the rename are two steps, and the
+// lock keeps other ccshelf processes out between them. An editor takes no lock,
+// so SaveChecked does not detect an editor that saves in that instant. It does
+// not guard against a hostile local process (which could rewrite the file
+// anyway).
 func SaveChecked(path string, cfg *Config, loaded []byte) (string, error) {
 	data, err := Encode(cfg)
 	if err != nil {

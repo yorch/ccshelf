@@ -2,8 +2,12 @@ package e2e
 
 import (
 	"context"
+	"fmt"
+	"path/filepath"
 	"sync"
 	"testing"
+
+	"github.com/yorch/ccshelf/internal/config"
 )
 
 func TestConcurrentRunsOfDifferentProfiles(t *testing.T) {
@@ -74,5 +78,45 @@ func TestConcurrentRunsOfDifferentProfiles(t *testing.T) {
 	}
 	if n := len(s.launches()); n != 2*rounds {
 		t.Errorf("launches = %d, want %d", n, 2*rounds)
+	}
+}
+
+// Parallel commands that change the configuration build on each other: every
+// one that reports success is in the file.
+func TestConcurrentConfigWritesKeepEveryChange(t *testing.T) {
+	s := newSandbox(t)
+	const n = 6
+	var cmds [][]string
+	for i := range n {
+		// The first ones also race to create the file.
+		cmds = append(cmds, []string{"account", "add", fmt.Sprintf("a%d", i)})
+	}
+	parallel := func(cmds [][]string) {
+		t.Helper()
+		var wg sync.WaitGroup
+		for _, args := range cmds {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if r, err := s.try(context.Background(), s.Work, "", args...); err != nil || r.Code != 0 {
+					t.Errorf("%v: %v exit %d\n%s", args, err, r.Code, r.Stderr)
+				}
+			}()
+		}
+		wg.Wait()
+	}
+	parallel(cmds)
+	cmds = nil
+	for i := range n {
+		cmds = append(cmds, []string{"config", "source", "add", "--dir", filepath.Join(s.root, fmt.Sprintf("team%d", i))})
+	}
+	cmds = append(cmds, []string{"config", "set", "update.mode", "notify"}, []string{"account", "rm", "a0"})
+	parallel(cmds)
+	cfg, err := config.Load(filepath.Join(s.ConfigDir(), "config.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Accounts) != n-1 || len(cfg.Sources) != n || cfg.Update.Mode != "notify" {
+		t.Errorf("%d accounts, %d sources, mode %q. Want %d, %d and notify", len(cfg.Accounts), len(cfg.Sources), cfg.Update.Mode, n-1, n)
 	}
 }

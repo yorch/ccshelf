@@ -157,7 +157,7 @@ Equivalent: ccshelf new sre-night --from sre --plugin pagerduty-tools@acme --plu
 $ ccshelf new sre-night --from sre --plugin pagerduty-tools@acme --no-interactive
 error: nothing to add; give --plugin or --skill-off (exit 2)
 ```
-Trust is never auto-accepted. `ccshelf trust sre --accept <hash>` is the scripted form, and `--yes` does not apply to it.
+Trust is never auto-accepted. `ccshelf trust sre --accept <hash>` is the scripted form (the hash with or without the `sha256:` prefix), and `--yes` does not apply to it.
 
 ## Not covered by any workflow yet
 - Installing missing plugins automatically (deliberately not done). `run --install-missing` is the opt-in, confirmed form (D-65).

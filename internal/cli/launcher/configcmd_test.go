@@ -235,7 +235,7 @@ func TestConfigSourcePinAndRm(t *testing.T) {
 	h := newHarness(t)
 	dir := filepath.Join(h.dirs["WORK"], "team")
 	h.writeConfig(baseConfig + "\n[[sources]]\ntype = \"dir\"\npath = " + tomlString(dir) + "\n")
-	h.mustRun("config", "source", "pin", "1", "--ref", "v1.1.0")
+	h.mustRun("config", "source", "pin", "1", "--ref", "v1.1.0", "--yes")
 	if got := h.loadConfig().Sources[0].Ref; got != "v1.1.0" {
 		t.Errorf("ref = %q", got)
 	}
@@ -258,14 +258,14 @@ func TestConfigSourcePinAndRm(t *testing.T) {
 	h.wantErr("--ref")
 	h.wantCode(2, "config", "source", "pin")
 
-	h.mustRun("config", "source", "rm", "1")
+	h.mustRun("config", "source", "rm", "1", "--yes")
 	cfg := h.loadConfig()
 	if len(cfg.Sources) != 1 || cfg.Sources[0].Type != "dir" {
 		t.Errorf("after rm: %+v", cfg.Sources)
 	}
 	h.wantCode(2, "config", "source", "rm", "5")
 	h.wantCode(2, "config", "source", "rm")
-	h.mustRun("config", "source", "rm", "1")
+	h.mustRun("config", "source", "rm", "1", "--yes")
 	if len(h.loadConfig().Sources) != 0 {
 		t.Error("sources remain")
 	}
@@ -822,7 +822,7 @@ func TestConfigWriteKeepsUnexpandedPaths(t *testing.T) {
 		t.Errorf("loaded: %+v", cfg)
 	}
 	h.mustRun("config", "source", "add", "--dir", filepath.Join(h.dirs["WORK"], "t"))
-	h.mustRun("config", "source", "rm", "2")
+	h.mustRun("config", "source", "rm", "2", "--yes")
 	if g := h.readConfig(); !strings.Contains(g, "$MYBIN/claude") || !strings.Contains(g, "~/.claude-work") {
 		t.Errorf("config lost paths:\n%s", g)
 	}

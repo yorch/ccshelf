@@ -69,8 +69,8 @@ func newDoctor(get clicore.Provider) *cobra.Command {
 		Short: "Check the org's catalog and profiles for overlap, staleness and policy conflicts",
 		Long: `Analyze the org data repo (--root, default the current directory): overlapping
 plugins, plugins in no profile, deprecated plugins in use, stale or missing
-review dates and owners, protected plugins that a profile masks, and plugins
-that need platform review.
+review dates and owners, protected plugins that a profile masks or that the
+marketplace does not list, and plugins that need platform review.
 
 The command skips the checks that need more input and lists them as skipped.
 It never passes them silently. These flags give the input:

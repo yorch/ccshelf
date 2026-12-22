@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/yorch/ccshelf/internal/config"
+	"github.com/yorch/ccshelf/internal/testutil"
 	"github.com/yorch/ccshelf/internal/ui"
 )
 
@@ -35,9 +36,18 @@ func TestLoadConfig(t *testing.T) {
 	dir := t.TempDir()
 	missing := filepath.Join(dir, "missing.toml")
 	c := testEnv().Context(&Globals{ConfigPath: missing}, "", "")
-	cfg, p, err := c.LoadConfig()
-	if err != nil || p != missing || cfg == nil {
-		t.Fatalf("missing file: %v %q %v", cfg, p, err)
+	_, _, err := c.LoadConfig()
+	if err == nil || err.Error() != "the --config file "+missing+" does not exist" || !strings.Contains(hintOf(err), "ccshelf init") || ui.CodeOf(err) != ui.ExitFailure {
+		t.Fatalf("missing --config file: %v (exit %d), hint %q", err, ui.CodeOf(err), hintOf(err))
+	}
+	testutil.IsolatedEnv(t)
+	want, err := config.Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, p, err := testEnv().Context(&Globals{}, "", "").LoadConfig()
+	if err != nil || p != want || cfg == nil {
+		t.Fatalf("missing default file: %v %q %v", cfg, p, err)
 	}
 	bad := filepath.Join(dir, "bad.toml")
 	if err := os.WriteFile(bad, []byte("not = [valid"), 0o600); err != nil {

@@ -21,12 +21,49 @@ type cfgFile struct {
 	path string
 	raw  []byte
 	cfg  *config.Config
+	// unlock releases the configuration lock. It is nil when the command did
+	// not take the lock before it read the file.
+	unlock func()
+	// lockErr is why the lock could not be taken before the read. It matters
+	// only to a command that then has something to write.
+	lockErr error
+	// invalid is true when raw does not parse. cfg is then the defaults.
+	invalid bool
 }
 
-// openConfigFile reads the configuration for a command that changes or shows
-// it. A missing file is a failure with a hint: ccshelf init is the only command
-// that creates the file.
-func openConfigFile(cc *clicore.Context) (*cfgFile, error) {
+// close releases the lock that openConfigFile took, if any.
+func (f *cfgFile) close() {
+	if f.unlock != nil {
+		f.unlock()
+	}
+}
+
+// asksNothing reports whether a "config" subcommand runs without a prompt:
+// there is no terminal, or --yes is given and complete says that no value is
+// missing. Only then can it hold the configuration lock from the read to the
+// write.
+func asksNothing(cc *clicore.Context, yes, complete bool) bool {
+	return !canPrompt(cc) || (yes && complete)
+}
+
+// lockConfig takes the lock of the configuration file (see config.Lock).
+func lockConfig(ctx context.Context, path string) (func(), error) {
+	release, err := config.Lock(ctx, path)
+	switch {
+	case errors.Is(err, config.ErrLocked):
+		return nil, ui.Failure(withHint(fmt.Errorf("%w, nothing written", err), "run the command again when the other command is done"))
+	case err != nil:
+		return nil, fmt.Errorf("locking the configuration: %w", err)
+	}
+	return release, nil
+}
+
+// openConfigFile reads the configuration for a command that changes it. With
+// lock, it takes the configuration lock first, and the caller must close the
+// result. When it cannot take the lock, it still reads the file, so that a
+// usage error or a change without effect ends as usual. The write then fails. A missing file is a failure with a hint: only ccshelf init and
+// ccshelf account add create the file.
+func openConfigFile(ctx context.Context, cc *clicore.Context, lock bool) (*cfgFile, error) {
 	path, err := configPath(cc)
 	if err != nil {
 		return nil, err
@@ -44,15 +81,23 @@ func openConfigFile(cc *clicore.Context) (*cfgFile, error) {
 	case !fi.Mode().IsRegular():
 		return nil, ui.Failure(fmt.Errorf("%s is not a regular file", ui.SanitizeLine(path)))
 	}
-	raw, err := config.ReadFile(path)
-	if err != nil {
+	f := &cfgFile{path: path}
+	if lock {
+		f.unlock, f.lockErr = lockConfig(ctx, path)
+		if ctx.Err() != nil {
+			f.close()
+			return nil, ctx.Err()
+		}
+	}
+	if f.raw, err = config.ReadFile(path); err != nil {
+		f.close()
 		return nil, ui.Failure(err)
 	}
-	cfg, err := config.ParseUnexpanded(raw, path)
-	if err != nil {
+	if f.cfg, err = config.ParseUnexpanded(f.raw, path); err != nil {
+		f.close()
 		return nil, ui.Failure(withHint(err, "fix it with: ccshelf config edit"))
 	}
-	return &cfgFile{path: path, raw: raw, cfg: cfg}, nil
+	return f, nil
 }
 
 // clone returns a deep copy of the configuration, safe to change.
@@ -130,13 +175,20 @@ func (l *launcher) commitConfig(ctx context.Context, cc *clicore.Context, w *wri
 	}
 	res.Changed = true
 	res.Weakening = append(res.Weakening, config.Weakening(f.cfg, next)...)
+	lost, err := l.lostProtection(ctx, cc, f.cfg, next)
+	if err != nil {
+		return err
+	}
+	res.Weakening = append(res.Weakening, lost...)
+	if f.invalid {
+		res.Weakening = append(res.Weakening, invalidConfigReason(f.path))
+	}
 	res.CommentsLost = w.nextRaw == nil && config.HasComment(f.raw)
 	weak := len(res.Weakening) > 0
 	interactive := canPrompt(cc)
 
 	if weak && !interactive && !w.yes {
-		return ui.Usage(withHint(fmt.Errorf("this change weakens a security setting and needs --yes: %s", ui.SanitizeLine(strings.Join(res.Weakening, ", and "))),
-			"re-run with --yes to confirm it, or leave it as it is"))
+		return ui.Usage(weakeningNeedsYes(res.Weakening))
 	}
 	if interactive || weak {
 		out := cc.Streams.Err
@@ -153,19 +205,13 @@ func (l *launcher) commitConfig(ctx context.Context, cc *clicore.Context, w *wri
 			fmt.Fprintf(out, "  %s\n", ui.SanitizeLine(w.note))
 		}
 	}
-	for _, reason := range res.Weakening {
-		warnf(cc, "this weakens a security setting: %s", ui.SanitizeLine(reason))
-	}
+	warnWeakening(cc, res.Weakening)
 	if res.CommentsLost {
 		warnCommentsDropped(cc, f.path)
 	}
 	if interactive && !w.yes {
-		write, err := cc.Prompt.Confirm(ctx, "Write this configuration?", false)
-		if err != nil {
+		if err := confirmConfigWrite(ctx, cc); err != nil {
 			return err
-		}
-		if !write {
-			return ui.Failure(errors.New("configuration not written"))
 		}
 	}
 	// A cancellation must be seen after the last prompt and before the write,
@@ -173,12 +219,20 @@ func (l *launcher) commitConfig(ctx context.Context, cc *clicore.Context, w *wri
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	var err error
-	if w.nextRaw != nil {
-		res.Backup, err = config.SaveRawChecked(f.path, w.nextRaw, f.raw)
-	} else {
-		res.Backup, err = config.SaveRawChecked(f.path, data, f.raw)
+	if f.lockErr != nil {
+		return f.lockErr
 	}
+	if f.unlock == nil {
+		release, err := lockConfig(ctx, f.path)
+		if err != nil {
+			return err
+		}
+		defer release()
+	}
+	if beforeConfigSave != nil {
+		beforeConfigSave()
+	}
+	res.Backup, err = config.SaveRawChecked(f.path, data, f.raw)
 	switch {
 	case errors.Is(err, config.ErrChangedWhileEditing):
 		return ui.Failure(withHint(fmt.Errorf("%s changed while editing, nothing written", ui.SanitizeLine(f.path)),
@@ -196,6 +250,31 @@ func (l *launcher) commitConfig(ctx context.Context, cc *clicore.Context, w *wri
 	}
 	if w.rec != nil {
 		printEquivalent(cc, w.rec)
+	}
+	return nil
+}
+
+// weakeningNeedsYes is the refusal of a weakening change without a terminal and
+// without --yes.
+func weakeningNeedsYes(reasons []string) error {
+	return withHint(fmt.Errorf("this change weakens a security setting and needs --yes: %s", ui.SanitizeLine(strings.Join(reasons, ", and "))),
+		"re-run with --yes to confirm it, or leave it as it is")
+}
+
+func warnWeakening(cc *clicore.Context, reasons []string) {
+	for _, reason := range reasons {
+		warnf(cc, "this weakens a security setting: %s", ui.SanitizeLine(reason))
+	}
+}
+
+// confirmConfigWrite asks the default-no question before a write.
+func confirmConfigWrite(ctx context.Context, cc *clicore.Context) error {
+	write, err := cc.Prompt.Confirm(ctx, "Write this configuration?", false)
+	if err != nil {
+		return err
+	}
+	if !write {
+		return ui.Failure(errors.New("configuration not written"))
 	}
 	return nil
 }

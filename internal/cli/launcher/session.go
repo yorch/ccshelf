@@ -168,6 +168,13 @@ type writableConfig struct {
 	baseline []byte
 	// wrote is true after a save replaced an existing file.
 	wrote bool
+	// created is true after a save created the file.
+	created bool
+	// unlock releases the configuration lock.
+	unlock func()
+	// lockErr is why there is no lock. A save that has something to write
+	// returns it.
+	lockErr error
 }
 
 // commentsDropped reports whether a save replaced a file that had comments.
@@ -189,13 +196,40 @@ func (w *writableConfig) warnCommentsDropped(cc *clicore.Context) {
 var beforeConfigSave func()
 
 // loadConfigForWrite reads the configuration for "account add" and "account
-// rm". A missing file gives the defaults, and save then creates the file.
-func loadConfigForWrite(cc *clicore.Context) (*writableConfig, error) {
+// rm", which prompt for nothing after this. It holds the configuration lock
+// until the caller calls unlock, so parallel commands build on each other.
+//
+// With create, a missing file gives the defaults, and save then creates the
+// file. Without create, a missing --config file is an error, and a missing
+// default file gives the defaults without a lock, because there is nothing to
+// change. When the lock cannot be taken, only a save that writes fails.
+func loadConfigForWrite(ctx context.Context, cc *clicore.Context, create bool) (*writableConfig, error) {
 	p, err := configPath(cc)
 	if err != nil {
 		return nil, err
 	}
-	return readConfigForWrite(p)
+	if !create {
+		if _, _, exists, err := cc.ReadConfig(); err != nil {
+			return nil, err
+		} else if !exists {
+			return &writableConfig{cfg: config.Default(), path: p, unlock: func() {}}, nil
+		}
+	}
+	unlock, lockErr := lockConfig(ctx, p)
+	if lockErr != nil {
+		unlock = func() {}
+	}
+	if ctx.Err() != nil {
+		unlock()
+		return nil, ctx.Err()
+	}
+	w, err := readConfigForWrite(p)
+	if err != nil {
+		unlock()
+		return nil, err
+	}
+	w.unlock, w.lockErr = unlock, lockErr
+	return w, nil
 }
 
 func readConfigForWrite(p string) (*writableConfig, error) {
@@ -230,6 +264,12 @@ func (w *writableConfig) save(cfg *config.Config) error {
 		return withHint(fmt.Errorf("%s changed while editing, nothing written", ui.SanitizeLine(w.path)),
 			"run the command again to start from the current file")
 	}
+	if w.raw != nil && bytes.Equal(data, w.baseline) {
+		return nil
+	}
+	if w.lockErr != nil {
+		return w.lockErr
+	}
 	if w.raw == nil {
 		if beforeConfigSave != nil {
 			beforeConfigSave()
@@ -240,9 +280,7 @@ func (w *writableConfig) save(cfg *config.Config) error {
 			}
 			return err
 		}
-		return nil
-	}
-	if bytes.Equal(data, w.baseline) {
+		w.created = true
 		return nil
 	}
 	if beforeConfigSave != nil {

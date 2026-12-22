@@ -58,7 +58,7 @@ With options (`-Version`, `-BinDir`, `-BaseUrl`, `-RequireSignature`, `-AddToPat
 - On Windows, delete `%LOCALAPPDATA%\Programs\ccshelf`. If you used `-AddToPath`, also delete its entry in your user `PATH`.
 - Optionally, delete ccshelf's own cache (`~/.cache/ccshelf`, or `%LOCALAPPDATA%\ccshelf` on Windows) and its configuration directory.
 
-ccshelf never writes to `~/.claude`.
+ccshelf itself writes nothing to `~/.claude`. If you used [`run --install-missing`](#missing-plugins), Claude Code installed those plugins there (or in the account's directory). Remove them with `/plugin` inside Claude Code.
 
 A reusable GitHub Action is also available ([action/](action/README.md)).
 
@@ -96,7 +96,7 @@ ccshelf run --install-missing --yes sre-night                    # the same, wit
 ccshelf run --install-missing=sre-kit@acme --yes sre-night       # only the plugins that you name (each must be in the profile)
 ```
 
-ccshelf runs `claude plugin install --scope user <id>` for each plugin. It installs only from a marketplace that you already added. It runs after the trust check, and not for a profile from a project source. Managed policy applies, because Claude Code does the install. A plugin that Claude Code refuses stays missing, and ccshelf starts as it does without the flag. `dry-run` never installs. The decision is D-65 in [docs/DECISIONS.md](docs/DECISIONS.md).
+ccshelf runs `claude plugin install --scope user <id>` for each plugin. It installs only from a marketplace that you already added. It runs after the trust check, and not for a profile from a project source. This changes your Claude Code settings and plugin cache. It is the one way that ccshelf changes them. Managed policy applies, because Claude Code does the install. A plugin that Claude Code refuses stays missing, and ccshelf starts as it does without the flag. `dry-run` never installs. The decision is D-65 in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 Every command works with flags alone. On a terminal, ccshelf asks for missing values and prints the equivalent command. You must trust profiles from a shared source (a git repo of your organization) first. `ccshelf trust <profile>` shows what the profile does. Nothing is ever accepted automatically (`--yes` does not accept trust). Exit codes: 0 ok, 1 failure, 2 usage, 3 policy, 4 trust required, 130 interrupted.
 

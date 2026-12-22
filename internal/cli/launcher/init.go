@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"sort"
 	"strings"
@@ -62,7 +63,7 @@ The full wizard asks once.`,
 	c.Flags().StringVar(&f.accountDir, "account-dir", "", "directory of that account (default ~/.claude-<name>)")
 	c.Flags().StringVar(&f.updateMode, "update-mode", "", "automatic update mode: off, notify or install (default: asked in the full wizard, otherwise off)")
 	c.Flags().BoolVar(&f.force, "force", false, "replace an existing configuration file (the previous file is kept as config.toml.bak)")
-	c.Flags().BoolVar(&f.yes, "yes", false, "confirm writing in the full wizard (never accepts trust)")
+	c.Flags().BoolVar(&f.yes, "yes", false, "confirm the write in the full wizard, and with --force a change that can drop protected plugins (never accepts trust)")
 	c.RunE = l.do(func(ctx context.Context, cc *clicore.Context, cmd *cobra.Command, _ []string) error {
 		return l.initConfig(ctx, cc, &f, cmd.Flags().Changed("path"))
 	})
@@ -192,15 +193,29 @@ func (l *launcher) initConfig(ctx context.Context, cc *clicore.Context, f *initF
 			warnf(cc, "this replaces the whole file and drops: %s", strings.Join(lost, ", "))
 		}
 	}
+	if exists {
+		var lost []string
+		if old == nil {
+			lost = []string{invalidConfigReason(path)}
+		} else if lost, err = l.lostProtection(ctx, cc, old, cfg); err != nil {
+			return err
+		}
+		if len(lost) > 0 && !f.yes && !canPrompt(cc) {
+			return ui.Usage(weakeningNeedsYes(lost))
+		}
+		warnWeakening(cc, lost)
+		if len(lost) > 0 && !f.yes && !asked {
+			// The wizard asks its own confirmation below.
+			if err := confirmConfigWrite(ctx, cc); err != nil {
+				return err
+			}
+		}
+	}
 	if asked {
 		printInitSummary(cc, path, dir, accountDir, cfg, f)
 		if !f.yes {
-			write, err := cc.Prompt.Confirm(ctx, "Write this configuration?", false)
-			if err != nil {
+			if err := confirmConfigWrite(ctx, cc); err != nil {
 				return err
-			}
-			if !write {
-				return ui.Failure(errors.New("configuration not written"))
 			}
 		}
 	}
@@ -211,17 +226,40 @@ func (l *launcher) initConfig(ctx context.Context, cc *clicore.Context, f *initF
 	}
 	backup := ""
 	save := func(c *config.Config) error {
-		if !exists {
-			return config.Save(path, c)
+		changed := func() error {
+			return withHint(fmt.Errorf("%s changed since it was read, nothing written", path), "run the command again to start from the current file")
 		}
 		// An identical file is not written, so that a repeated command does not
 		// replace the backup of the original file.
-		if data, err := config.Encode(c); err == nil && bytes.Equal(data, oldRaw) {
+		if exists {
+			if data, err := config.Encode(c); err == nil && bytes.Equal(data, oldRaw) {
+				return nil
+			}
+		}
+		release, err := lockConfig(ctx, path)
+		if err != nil {
+			return err
+		}
+		defer release()
+		if beforeConfigSave != nil {
+			beforeConfigSave()
+		}
+		if !exists {
+			data, err := config.Encode(c)
+			if err != nil {
+				return err
+			}
+			if err := config.CreateNew(path, data); err != nil {
+				if errors.Is(err, fs.ErrExist) {
+					return changed()
+				}
+				return err
+			}
 			return nil
 		}
 		b, err := config.SaveChecked(path, c, oldRaw)
 		if errors.Is(err, config.ErrChangedWhileEditing) {
-			return withHint(fmt.Errorf("%s changed since it was read, nothing written", path), "run the command again to start from the current file")
+			return changed()
 		}
 		backup = b
 		return err

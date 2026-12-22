@@ -159,8 +159,9 @@ ccshelf new [name] [flags]
 **Examples**
 
 ```text
-ccshelf new sre-night --from base --plugin sre-kit@acme
+ccshelf new sre-night --plugin sre-kit@acme
 ccshelf new notes --description "Writing and notes" --skill-off legacy-helper
+ccshelf new sre-deep --from sre-night --plugin design-kit@acme
 ```
 
 **Flags**
@@ -201,9 +202,11 @@ ccshelf run [profile] [-- claude args]
 **Examples**
 
 ```text
-ccshelf run sre
-ccshelf run sre -- -p "summarize this repo"
-ccshelf run --account personal sre --resume
+ccshelf run sre-night
+ccshelf run sre-night -- -p "summarize this repo"
+ccshelf run sre-night --resume
+# After "ccshelf account add personal":
+ccshelf run --account personal sre-night
 ```
 
 **Flags**
@@ -239,7 +242,7 @@ Show what a profile's closure runs (MCP servers, prompts, plugins, environment n
 ccshelf trust <profile> --accept <closure-hash>
 ```
 
-"ccshelf trust <profile>" and "ccshelf show <profile>" print the hash. --yes does not exist here: trust is never accepted by default.
+"ccshelf trust <profile>" and "ccshelf show <profile>" print the hash. You can give it with or without the "sha256:" prefix. --yes does not exist here: trust is never accepted by default.
 
 --project reviews the repository's .ccshelf folder (loaded only when trust.trust_project_profiles is true). With --project, --accept takes the folder hash. --revoke removes the records of a profile (or of the project folder). It reads no source and does not use the network.
 
@@ -253,14 +256,14 @@ ccshelf trust [profile] [flags]
 
 | Flag | Value | Description |
 |---|---|---|
-| `--accept` | `string` | closure hash (or, with --project, folder hash) you accept |
+| `--accept` | `string` | closure hash (or, with --project, folder hash) you accept, with or without the sha256: prefix |
 | `-h`, `--help` |  | help for trust |
 | `--project` |  | act on the repository's .ccshelf folder |
 | `--revoke` |  | remove the trust records instead |
 
 ## ccshelf doctor
 
-Analyze the org data repo (--root, default the current directory): overlapping plugins, plugins in no profile, deprecated plugins in use, stale or missing review dates and owners, protected plugins that a profile masks, and plugins that need platform review.
+Analyze the org data repo (--root, default the current directory): overlapping plugins, plugins in no profile, deprecated plugins in use, stale or missing review dates and owners, protected plugins that a profile masks or that the marketplace does not list, and plugins that need platform review.
 
 The command skips the checks that need more input and lists them as skipped. It never passes them silently. These flags give the input:
 
@@ -528,7 +531,7 @@ ccshelf compile [flags]
 
 ## ccshelf lint
 
-Check the org data repo (--root, default the current directory) against its ccshelf.toml: marketplace entries, catalog sidecars, taxonomy, review dates, CODEOWNERS coverage of hooks and MCP servers, profile manifests and their profile-* bundle entries.
+Check the org data repo (--root, default the current directory) against its ccshelf.toml: marketplace entries, catalog sidecars, taxonomy, review dates, CODEOWNERS coverage of hooks and MCP servers, protected plugin ids, profile manifests and their profile-* bundle entries.
 
 Formats: text (default), json (same as the global --json: the common {"version","kind":"lint","data":{"summary","findings"}} envelope) and github (workflow annotations, one ::error/::warning/::notice line per finding). The exit code is 1 when there is any error finding (with --strict, also any warning).
 
@@ -662,10 +665,12 @@ The command writes a change by encoding the file again. Comments and layout are 
 - installing updates automatically
 - adding a source that tracks a branch, is not pinned or has a path that
   contains a variable
+- removing, replacing or re-pinning a source, when plugins or MCP servers
+  that it protects can lose that protection
 - changing claude.path or the update source
 ```
 
-Nothing here fetches a source or records trust. Only "ccshelf init" creates the file.
+Nothing here fetches a source or records trust. Nothing here creates the file: "ccshelf init" and "ccshelf account add" do.
 
 Settings you can change with "config set": trust.on_change, trust.require_pin, trust.trust_project_profiles, trust.branch_check_interval, update.mode, update.interval, catalog.remote_url, default_account, ui.color, ui.interactive. Anything else (accounts, claude.path, the update source) has its own command or needs "ccshelf config edit".
 
@@ -782,7 +787,7 @@ ccshelf config set trust.on_change fail
 
 ## ccshelf config show
 
-Print the sources (numbered from 1, with the numbers that config source pin and rm take), trust, update, catalog, accounts and ui settings. The command marks a value that the file does not set with (default). A missing file shows the defaults.
+Print the sources (numbered from 1, with the numbers that config source pin and rm take), trust, update, catalog, accounts and ui settings. The command marks a value that the file does not set with (default). A missing default file shows the defaults. A missing --config file is an error.
 
 **Usage**
 
@@ -890,6 +895,8 @@ ccshelf config source ls [flags]
 
 Change the tag or full commit id that git source number n (see config source ls) is pinned to, or make it track a branch with --branch. Give --ref or --branch, not both. A source can switch between a tag or commit and a branch. A branch can move, so a switch to a branch weakens a setting and needs --yes without a terminal. The next run that needs a profile from that source fetches the new ref. When its commit differs from the one you trusted, the profile needs your trust again. This command never records trust. Pinning to something that is not a tag or full commit is possible only while trust.require_pin is off, and it needs --yes without a terminal.
 
+The new ref can protect fewer plugins and MCP servers. The command compares the lists when both commits are cached, because it fetches nothing. When protection is lost, or when the command cannot compare the lists, the change needs --yes without a terminal. A source that is known to protect nothing needs no --yes for this.
+
 **Usage**
 
 ```text
@@ -916,6 +923,8 @@ ccshelf config source pin 1 --branch main --yes
 
 Remove the source with number n (see config source ls). Profiles from it no longer appear. The command keeps the trust records already made for its profiles as they are, and does not delete them.
 
+The plugins and MCP servers that the source protects lose that protection. The command names them, and this change needs --yes without a terminal. The same applies when the command cannot read what the source protects, because it fetches nothing.
+
 **Usage**
 
 ```text
@@ -935,7 +944,7 @@ ccshelf config source rm 2
 | Flag | Value | Description |
 |---|---|---|
 | `-h`, `--help` |  | help for rm |
-| `--yes` |  | confirm the write, but never accept trust |
+| `--yes` |  | confirm the write (and a weakening change), but never accept trust |
 
 ## ccshelf config unset
 
@@ -1003,7 +1012,7 @@ ccshelf init --account-name work
 | `--path` | `string` | folder inside the repo that holds the profiles (default "profiles") |
 | `--ref` | `string` | tag or full commit id the git source is pinned to |
 | `--update-mode` | `string` | automatic update mode: off, notify or install (default: asked in the full wizard, otherwise off) |
-| `--yes` |  | confirm writing in the full wizard (never accepts trust) |
+| `--yes` |  | confirm the write in the full wizard, and with --force a change that can drop protected plugins (never accepts trust) |
 
 ## ccshelf shell-init
 

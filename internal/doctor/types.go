@@ -115,12 +115,12 @@ func (in *Input) maxAge() int {
 // Report is the result of Run.
 type Report struct {
 	Findings []Finding `json:"findings"`
-	// Skipped names the checks that did not run for lack of input, with the
-	// reason.
+	// Skipped names the checks that did not run, or ran only in part, for lack
+	// of input, with the reason.
 	Skipped []Skip `json:"skipped"`
 }
 
-// Skip is a check that did not run.
+// Skip is a check that did not run, or ran only in part.
 type Skip struct {
 	Code   string `json:"code"`
 	Check  string `json:"check"`

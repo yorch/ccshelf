@@ -131,7 +131,9 @@ func TestInitForceKeepsBackupAndNamesWhatIsDropped(t *testing.T) {
 
 	// An invalid old file is still backed up.
 	h.writeConfig("not = [valid")
-	h.mustRun("init", "--force", "--update-mode", "notify")
+	h.wantCode(2, "init", "--force", "--update-mode", "notify")
+	h.stderrHas("cannot check which plugins", "--yes")
+	h.mustRun("init", "--force", "--update-mode", "notify", "--yes")
 	h.stderrHas("is invalid")
 	if got := h.readFile(h.configFile() + ".bak"); got != "not = [valid" {
 		t.Errorf("backup of an invalid file: %q", got)
@@ -319,25 +321,67 @@ func TestEquivalentCommandKeepsConfigFlag(t *testing.T) {
 	h.stderrHas("Equivalent: ccshelf config set update.mode notify --config other.toml")
 }
 
-func TestMissingExplicitConfigWarns(t *testing.T) {
+func TestMissingExplicitConfigIsRefused(t *testing.T) {
 	h := newHarness(t)
 	h.writeProfile("mine", personalMine)
 	missing := filepath.Join(h.dirs["WORK"], "nope.toml")
-	for _, args := range [][]string{{"ls"}, {"run", "mine"}, {"account", "ls"}, {"config", "source", "ls"}} {
-		h.mustRun(append([]string{"--config", missing}, args...)...)
-		if n := strings.Count(h.errb.String(), "nope.toml does not exist"); n != 1 {
-			t.Errorf("%v: %d warnings\n%s", args, n, h.errb)
+	for _, args := range [][]string{
+		{"ls"},
+		{"run", "mine"},
+		{"dry-run", "mine"},
+		{"show", "mine"},
+		{"trust", "mine"},
+		{"shell-init", "bash"},
+		{"account", "ls"},
+		{"account", "rm", "x"},
+		{"config", "show"},
+		{"config", "source", "ls"},
+	} {
+		h.wantCode(1, append([]string{"--config", missing}, args...)...)
+		h.wantErr("nope.toml does not exist", "ccshelf init")
+		if h.startArgs != nil {
+			t.Fatalf("%v started claude", args)
 		}
 	}
-	for _, args := range [][]string{{"config", "path"}, {"init"}} {
+	h.wantCode(1, "--config", missing, "config", "set", "ui.color", "never")
+	if left, _ := filepath.Glob(missing + "*"); len(left) != 0 {
+		t.Fatalf("a refused command wrote %v", left)
+	}
+	for _, args := range [][]string{{"config", "path"}, {"version"}, {"completion", "bash"}, {"init"}} {
 		h.mustRun(append([]string{"--config", missing}, args...)...)
 		if strings.Contains(h.errb.String(), "does not exist") {
 			t.Errorf("%v: %s", args, h.errb)
 		}
 	}
+	h.mustRun("--config", filepath.Join(h.dirs["WORK"], "new.toml"), "account", "add", "work")
 	h.g.ConfigPath = ""
 	h.mustRun("ls")
 	if strings.Contains(h.errb.String(), "does not exist") {
 		t.Errorf("the default path must not warn: %s", h.errb)
 	}
+}
+
+// "show" prints "sha256:<hash>", so --accept takes that form too. It still
+// compares the whole hash.
+func TestTrustAcceptsThePrefixedHash(t *testing.T) {
+	h := newHarness(t)
+	h.useFakeGit(newRemote(h))
+	hash := orgHash(t, h, "seo")
+	h.mustRun("show", "seo")
+	if !strings.Contains(h.out.String(), "sha256:"+hash) {
+		t.Fatalf("show does not print the prefixed hash:\n%s", h.out)
+	}
+	bad := []string{
+		"sha256:", "sha256:" + hash[:63], "sha256:" + hash[:12], "sha256:" + hash + "0", "sha256:sha256:" + hash,
+		"SHA256:" + hash, "sha256:" + strings.Repeat("0", 64), " sha256:" + hash, "sha256:" + hash + "\n",
+	}
+	for _, b := range bad {
+		if code := h.run("trust", "seo", "--accept", b); code != ui.ExitTrust {
+			t.Errorf("--accept %q: code %d, want %d\n%s", b, code, ui.ExitTrust, h.errb)
+		}
+	}
+	h.mustRun("trust", "seo", "--accept", "sha256:"+hash)
+	// The already trusted path compares too.
+	h.mustRun("trust", "seo", "--accept", "sha256:"+hash)
+	h.mustRun("run", "seo")
 }

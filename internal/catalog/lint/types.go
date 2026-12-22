@@ -154,4 +154,5 @@ var rules = []Rule{
 	{"CAT060", Error, "A file the lint needs cannot be read safely (outside the repo, too large, not a regular file)."},
 	{"CAT061", Warning, "A marketplace file or bundles/ exists although [catalog] enabled = false. The lint ignores it."},
 	{"CAT062", Warning, "[catalog] sets keys other than enabled although enabled = false. These keys have no effect."},
+	{"CAT063", Error, "A plugin in protect.plugins is not in the marketplace it names (error), or it names a marketplace this repo does not hold, so the lint cannot check it (info)."},
 }

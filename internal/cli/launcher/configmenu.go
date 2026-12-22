@@ -17,7 +17,7 @@ import (
 // flag form, then prints the equivalent flag command.
 func (l *launcher) configMenu(ctx context.Context, cc *clicore.Context) error {
 	// Fail before asking anything when there is nothing to change.
-	if _, err := openConfigFile(cc); err != nil {
+	if _, err := openConfigFile(ctx, cc, false); err != nil {
 		return err
 	}
 	opts := []ui.Option{

@@ -166,6 +166,8 @@ func mutations() []mutation {
       "version": "1.0.0",`)},
 		{"stray marketplace", "CAT061", Warning, "", mkt, nil, rep("ccshelf.toml", "[catalog]\n", "[catalog]\nenabled = false\n")},
 		{"ignored catalog keys", "CAT062", Warning, "", "ccshelf.toml", nil, rep("ccshelf.toml", "[catalog]\n", "[catalog]\nenabled = false\n")},
+		{"protected plugin typo", "CAT063", Error, "", "ccshelf.toml", nil, rep("ccshelf.toml", "[protect]\nplugins = []", "[protect]\nplugins = [\"sre-kitt@acme-tools\"]")},
+		{"protected plugin elsewhere", "CAT063", Info, "", "ccshelf.toml", nil, rep("ccshelf.toml", "[protect]\nplugins = []", "[protect]\nplugins = [\"guard@other-tools\"]")},
 		{"oversized CODEOWNERS", "CAT060", Error, "", co, nil, write(co, strings.Repeat("#", 3<<20+1))},
 	}
 }
@@ -203,6 +205,41 @@ func TestRulesEachTriggered(t *testing.T) {
 		if !covered[rule.Code] {
 			t.Errorf("rule %s has no test case", rule.Code)
 		}
+	}
+}
+
+func TestProtectedPlugins(t *testing.T) {
+	for _, tc := range []struct {
+		name, id string
+		sev      Severity // "" for no finding
+		contain  string
+	}{
+		{"listed", "sre-kit@acme-tools", "", ""},
+		{"listed bundle", "profile-sre@acme-tools", "", ""},
+		{"plugin typo", "sre-kitt@acme-tools", Error, `has no plugin "sre-kitt"`},
+		{"other marketplace", "guard@other-tools", Info, "cannot check the id"},
+		{"marketplace typo", "sre-kit@acme-tool", Info, `write "sre-kit@acme-tools"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := catalogtest.CopyFixture(t)
+			// The id is there twice: one finding is enough.
+			catalogtest.Replace(t, root, "ccshelf.toml", "[protect]\nplugins = []", "[protect]\nplugins = [\""+tc.id+"\", \""+tc.id+"\"]")
+			r := run(t, root, nil)
+			fs := codes(r)["CAT063"]
+			if tc.sev == "" {
+				if len(fs) != 0 {
+					t.Errorf("findings = %+v", fs)
+				}
+				return
+			}
+			if len(fs) != 1 || fs[0].Severity != tc.sev || !strings.Contains(fs[0].Message+fs[0].Hint, tc.contain) {
+				t.Errorf("findings = %+v", fs)
+			}
+			// An id that the lint cannot check must not fail --strict.
+			if c := r.Counts(); tc.sev == Info && c.Errors+c.Warnings != 0 {
+				t.Errorf("not clean under --strict:\n%s", FormatText(r))
+			}
+		})
 	}
 }
 

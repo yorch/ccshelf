@@ -30,7 +30,10 @@ type fakeRemote struct {
 	cachedErr  error    // returned by PrepareCached; nil means cached
 	cachedList []string // returned by CachedCommits (newest first)
 	calls      []string
-	useCfg     bool // answer OrgConfig from the source instead of the disk
+	// orgs, when set, are the cached commits and their trees. PrepareCached
+	// then selects one, and any other commit is not cached.
+	orgs   map[string]string
+	useCfg bool // answer OrgConfig from the source instead of the disk
 }
 
 // fakeGit is a git source backed by a directory.
@@ -62,6 +65,13 @@ func (g *fakeGit) Prepare(context.Context) error {
 
 func (g *fakeGit) PrepareCached(_ context.Context, commit string) error {
 	g.rem.calls = append(g.rem.calls, "cached:"+commit)
+	if g.rem.orgs != nil {
+		org, ok := g.rem.orgs[commit]
+		if !ok {
+			return gitsource.ErrNotCached
+		}
+		g.inner = dirSourceFor(org)
+	}
 	return g.rem.cachedErr
 }
 

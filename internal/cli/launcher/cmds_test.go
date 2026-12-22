@@ -453,6 +453,10 @@ func TestTrustProject(t *testing.T) {
 	if len(hash) != 64 {
 		t.Fatalf("folder hash not printed: %q", h.out)
 	}
+	if code := h.run("trust", "--project", "--accept", "sha256:"+hash[:63]); code != ui.ExitTrust {
+		t.Errorf("short prefixed hash: %d", code)
+	}
+	h.mustRun("trust", "--project", "--accept", "sha256:"+hash)
 	h.mustRun("trust", "--project", "--accept", hash)
 	// A trusted folder is not enough: the closure needs its own lockfile entry.
 	if code := h.run("run", "proj"); code != ui.ExitTrust {
@@ -589,7 +593,7 @@ func TestInitForceKeepsUpdateOfAnInvalidFile(t *testing.T) {
 	h := newHarness(t)
 	const upd = "[update]\nbase_url = \"https://ghe.example.com\"\ncosign_identity_repo = \"acme/ccshelf\"\nrequire_signature = true\n"
 	h.writeConfig(upd + "[launch]\nbogus = 1\n")
-	h.mustRun("init", "--force")
+	h.mustRun("init", "--force", "--yes")
 	cfg, err := config.Load(filepath.Join(h.configDir(), "config.toml"))
 	if err != nil {
 		t.Fatal(err)
@@ -601,7 +605,7 @@ func TestInitForceKeepsUpdateOfAnInvalidFile(t *testing.T) {
 		t.Errorf("stderr: %s", h.errb)
 	}
 	h.writeConfig(upd + "bogus = 1\n")
-	h.mustRun("init", "--force")
+	h.mustRun("init", "--force", "--yes")
 	if !strings.Contains(h.errb.String(), "It cannot read the [update] section, so this drops that section too") {
 		t.Errorf("stderr: %s", h.errb)
 	}

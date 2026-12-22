@@ -21,6 +21,7 @@ import (
 	toml "github.com/pelletier/go-toml/v2"
 
 	"github.com/yorch/ccshelf/internal/config/tomlkeys"
+	"github.com/yorch/ccshelf/internal/filelock"
 	"github.com/yorch/ccshelf/internal/names"
 )
 
@@ -912,7 +913,7 @@ func writeAtomic(path string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	if err := os.Rename(tmpName, path); err != nil {
+	if err := filelock.Rename(tmpName, path); err != nil {
 		_ = os.Remove(tmpName)
 		return fmt.Errorf("replacing %s: %w", path, err)
 	}

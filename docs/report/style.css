@@ -29,6 +29,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 var(--sans);-w
 .lg.gv{color:var(--v)}.lg.gr{color:var(--r)}.lg.gu{color:var(--u)}
 .themebtn{all:unset;cursor:pointer;color:var(--muted);font-size:.85rem;padding:4px 0;border-bottom:1px solid var(--rule)}
 .themebtn:hover{color:var(--ink)}
+.themebtn:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 main{padding:36px clamp(16px,4vw,48px) 80px;max-width:60rem;width:100%}
 section{display:none}section.on{display:block}
 h2{margin:0 0 6px;font:720 clamp(1.6rem,3.2vw,2.2rem)/1.15 var(--sans);letter-spacing:-.025em}
@@ -90,7 +91,15 @@ ul,ol{padding-left:22px}
 .sw::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:var(--bg);transition:transform .2s;transition-delay:var(--d,0s)}
 .plug.on .sw{background:var(--accent)}
 .plug.on .sw::after{transform:translateX(12px)}
-.plug .lock{margin-left:auto;font-family:var(--sans);font-size:.74rem;color:var(--muted);border:1px solid var(--rule);border-radius:3px;padding:0 6px}
+.plug .pstate{margin-left:auto;font-family:var(--sans);font-size:.74rem}
+.plug .lock{font-family:var(--sans);font-size:.74rem;color:var(--muted);border:1px solid var(--rule);border-radius:3px;padding:0 6px}
+@media (forced-colors:active){
+  .sw{forced-color-adjust:none;box-sizing:border-box;border:1px solid CanvasText;background:Canvas}
+  .sw::after{top:1px;left:1px;background:CanvasText}
+  .plug.on .sw{border-color:Highlight;background:Highlight}
+  .plug.on .sw::after{background:HighlightText}
+  .seg button[aria-checked="true"],#tabs button[aria-selected="true"]{forced-color-adjust:none;background:Highlight;color:HighlightText}
+}
 .count{font-size:1rem;color:var(--ink);margin:10px 0}
 .count b{font-variant-numeric:tabular-nums}
 @media (max-width:860px){

@@ -469,3 +469,35 @@ func TestPolicyHelpers(t *testing.T) {
 		t.Errorf("needs: %v", got)
 	}
 }
+
+// A typo in protect.plugins must not pass: the launcher would then mask the
+// plugin that the org meant to protect.
+func TestProtectedPluginTypoIsReported(t *testing.T) {
+	root := copyExample(t)
+	cfg := read(t, root, "ccshelf.toml")
+	set := func(id string) {
+		write(t, root, "ccshelf.toml", strings.Replace(cfg, "audit-logger@acme", id, 1))
+	}
+	h := newHarness(t, root)
+
+	set("audit-loger@acme")
+	if r := h.run("lint"); r.code != ui.ExitFailure || !strings.Contains(r.out, "CAT063") {
+		t.Errorf("lint: code %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	if r := h.run("doctor"); !strings.Contains(r.out, "DOC013 warning protected-unknown") {
+		t.Errorf("doctor: code %d\n%s\n%s", r.code, r.out, r.err)
+	}
+
+	set("audit-logger")
+	if r := h.run("lint"); r.code == 0 || !strings.Contains(r.err, "protect.plugins") {
+		t.Errorf("lint, malformed id: code %d\n%s\n%s", r.code, r.out, r.err)
+	}
+
+	set("guard@other-tools")
+	if r := h.run("lint", "--strict"); r.code != 0 || !strings.Contains(r.out, "CAT063") {
+		t.Errorf("lint --strict, other marketplace: code %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	if r := h.run("doctor"); strings.Contains(r.out, "DOC013 warning") || !strings.Contains(r.out, "skipped DOC013") {
+		t.Errorf("doctor, other marketplace: code %d\n%s\n%s", r.code, r.out, r.err)
+	}
+}

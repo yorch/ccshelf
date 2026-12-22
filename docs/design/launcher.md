@@ -46,7 +46,7 @@ The launcher is a compiler plus a process starter. It is never in the data path:
 
    The generated settings file hides plugins, skills, connectors and other MCP servers (`enabledPlugins`, `skillOverrides`, `disableClaudeAiConnectors`, `deniedMcpServers` with full server names). So the core path uses no sideload flags. The launcher **validates the generated JSON before every launch**, because Claude Code ignores an invalid settings file silently (exit 0, no message). With `inherit_user_settings = false` it adds `--setting-sources project,local` (this drops the user layer, and the launcher re-adds only what the profile sets). If policy blocks a flag or key, behavior follows `[policy] on_blocked` (`warn` drops that part, `fail` refuses).
 5. **Start `claude` and step aside**: `exec` on Unix, spawn and wait on Windows (see [platform.md](platform.md), "Starting `claude`"). Passthrough works for non-interactive use: `ccshelf run sre -- -p "summarize this repo"`.
-6. **Write nothing shared**: it never touches `~/.claude/settings.json`, `~/.claude.json` or the plugin cache (Claude Code rewrites its own state as usual).
+6. **Write nothing shared**: it does not write `~/.claude/settings.json`, `~/.claude.json` or the plugin cache (Claude Code rewrites its own state as usual). The one exception is the opt-in `run --install-missing` flag (step 2). It has Claude Code install plugins at user scope, which changes the settings and plugin cache of the account.
 
 Concurrency: two terminals produce two command lines pointing at two immutable files, so neither reads anything the other wrote (tested on macOS with three parallel sessions).
 

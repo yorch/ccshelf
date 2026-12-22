@@ -22,7 +22,7 @@ func TestConfigCommandLifecycle(t *testing.T) {
 	s.mustRun("config", "source", "add", "--dir", filepath.Join(s.root, "team"))
 	r := s.mustRun("config", "source", "ls")
 	contains(t, "source ls", r.Stdout, "example.com/acme/data.git", "v1.0.0", "team")
-	s.mustRun("config", "source", "pin", "1", "--ref", "v1.1.0")
+	s.mustRun("config", "source", "pin", "1", "--ref", "v1.1.0", "--yes")
 	s.mustRun("config", "set", "update.mode", "notify")
 	s.mustRun("config", "set", "update.interval", "48h")
 	s.mustRun("config", "unset", "update.interval")
@@ -67,7 +67,7 @@ func TestConfigCommandLifecycle(t *testing.T) {
 		t.Errorf("config alone: exit %d\n%s", r.Code, r.Stderr)
 	}
 
-	s.mustRun("config", "source", "rm", "2")
+	s.mustRun("config", "source", "rm", "2", "--yes")
 	if r := s.run("config", "source", "rm", "2"); r.Code != 2 {
 		t.Errorf("rm of a missing number: exit %d", r.Code)
 	}
