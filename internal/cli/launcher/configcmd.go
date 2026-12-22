@@ -36,6 +36,7 @@ These changes weaken a security setting:
   - installing updates automatically
   - adding a source that tracks a branch, is not pinned or has a path that
     contains a variable
+  - removing or replacing a source that protects plugins or MCP servers
   - changing claude.path or the update source
 Nothing here fetches a source or records trust. Only "ccshelf init" creates
 the file.
@@ -686,11 +687,16 @@ func (l *launcher) configSourceRmCmd() *cobra.Command {
 		Short:   "Remove source number n",
 		Long: `Remove the source with number n (see config source ls). Profiles from it no
 longer appear. The command keeps the trust records already made for its
-profiles as they are, and does not delete them.`,
+profiles as they are, and does not delete them.
+
+The plugins and MCP servers that the source protects lose that protection. The
+command names them, and this change needs --yes without a terminal. The same
+applies when the command cannot read what the source protects, because it
+fetches nothing.`,
 		Example: "  ccshelf config source rm 2",
 		Args:    cobra.MaximumNArgs(1),
 	}
-	c.Flags().BoolVar(&yes, "yes", false, "confirm the write, but never accept trust")
+	c.Flags().BoolVar(&yes, "yes", false, "confirm the write (and a weakening change), but never accept trust")
 	c.RunE = l.do(func(ctx context.Context, cc *clicore.Context, _ *cobra.Command, args []string) error {
 		return l.sourceRm(ctx, cc, args, yes)
 	})

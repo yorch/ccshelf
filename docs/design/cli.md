@@ -90,7 +90,7 @@ Every equivalent command repeats `--config` when it was given.
 A partial-flag run prints no equivalent command because it asked nothing.
 
 ### `config`: change the configuration after `init` (D-50)
-`init` stays the only command that creates `config.toml` (and the only one that replaces a whole file, with `--force`). `init --force` keeps the previous file as `config.toml.bak`, also when that file is invalid. It keeps the `[update]` section and names the other settings that it drops. When the file is invalid, it cannot name them, and it keeps `[update]` only if it can read that section. `init` checks the sources and the account before it writes anything. Everything after setup goes through `ccshelf config`, which works with flags alone:
+`init` stays the only command that creates `config.toml` (and the only one that replaces a whole file, with `--force`). `init --force` keeps the previous file as `config.toml.bak`, also when that file is invalid. It keeps the `[update]` section and names the other settings that it drops. When it drops a source that protects plugins or MCP servers, it needs the same confirmation as `config source rm` (see "Lost protection" below). When the file is invalid, it cannot name them, and it keeps `[update]` only if it can read that section. `init` checks the sources and the account before it writes anything. Everything after setup goes through `ccshelf config`, which works with flags alone:
 - `config path`
 - `config show` (sources numbered from 1, `--json` kind `config`)
 - `config source ls|add|pin|rm`
@@ -122,10 +122,17 @@ In a terminal, bare `ccshelf config` is a menu (add a source, change a pin, remo
   - the URL of an existing git source (compared by position when the number of sources is unchanged, so a removal is not flagged, but a one-step swap of sources is flagged, conservatively)
   - any new `dir` source whose path contains a variable, anywhere in the path (ccshelf reads the variable at every run).
 
+  Lost protection also weakens (SR3): a source goes, or moves to another repository, folder or plugin, and a plugin or MCP server that its org config protects is then not protected by another source.
+  - This applies to `source rm`, `config edit` and `init --force`. The message names the plugins and MCP servers. In `init --force`, `--yes` confirms it too.
+  - The check reads local files only. A `git` source is read from its verified cache, at the trusted commit or at the full commit id in `ref`. Otherwise the names come from the newest cached commit, and the message says so.
+  - When ccshelf cannot read the org config (nothing is cached, the folder does not exist, the file is invalid), the message says that it cannot check, and the change needs the same confirmation. This is always so for a `plugin` source, because only `claude` can locate the installed plugin. The plugin itself is protected and is named.
+  - A new ref or branch of the same source (`source pin`) does not count: the source stays, and its org config still applies.
+  - When the existing file is invalid, `init --force` cannot list its sources. It only warns.
+
   These changes are not weakening:
   - going back to a stricter or default value
   - changing `trust.on_change`
-  - removing a source
+  - removing a source that is known to protect nothing
   - adding a pinned source (a new source still needs trust before any of its profiles run).
 - **Unavailable `dir` sources.** `config source add` and `init` accept a `dir` source whose variable is not set or whose folder does not exist, and print a warning. In a later command such a source is unavailable, like a git source that cannot be fetched: the command prints a warning and the other sources still work.
 - **Missing `--config` file.** A command that uses the configuration stops when `--config` names a file that does not exist (exit 1, with a hint). The defaults have none of the sources, accounts and protected plugins of the intended file, so a typo would drop them. `init` and `account add` still create the file, `config path` prints its name, and commands that do not use the configuration (`version`, `completion`, `--help`) still work. A missing default file gives the defaults.

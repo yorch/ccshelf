@@ -167,13 +167,17 @@ func (l *launcher) commitConfig(ctx context.Context, cc *clicore.Context, w *wri
 	}
 	res.Changed = true
 	res.Weakening = append(res.Weakening, config.Weakening(f.cfg, next)...)
+	lost, err := l.lostProtection(ctx, cc, f.cfg, next)
+	if err != nil {
+		return err
+	}
+	res.Weakening = append(res.Weakening, lost...)
 	res.CommentsLost = w.nextRaw == nil && config.HasComment(f.raw)
 	weak := len(res.Weakening) > 0
 	interactive := canPrompt(cc)
 
 	if weak && !interactive && !w.yes {
-		return ui.Usage(withHint(fmt.Errorf("this change weakens a security setting and needs --yes: %s", ui.SanitizeLine(strings.Join(res.Weakening, ", and "))),
-			"re-run with --yes to confirm it, or leave it as it is"))
+		return ui.Usage(weakeningNeedsYes(res.Weakening))
 	}
 	if interactive || weak {
 		out := cc.Streams.Err
@@ -190,19 +194,13 @@ func (l *launcher) commitConfig(ctx context.Context, cc *clicore.Context, w *wri
 			fmt.Fprintf(out, "  %s\n", ui.SanitizeLine(w.note))
 		}
 	}
-	for _, reason := range res.Weakening {
-		warnf(cc, "this weakens a security setting: %s", ui.SanitizeLine(reason))
-	}
+	warnWeakening(cc, res.Weakening)
 	if res.CommentsLost {
 		warnCommentsDropped(cc, f.path)
 	}
 	if interactive && !w.yes {
-		write, err := cc.Prompt.Confirm(ctx, "Write this configuration?", false)
-		if err != nil {
+		if err := confirmConfigWrite(ctx, cc); err != nil {
 			return err
-		}
-		if !write {
-			return ui.Failure(errors.New("configuration not written"))
 		}
 	}
 	// A cancellation must be seen after the last prompt and before the write,
@@ -220,7 +218,6 @@ func (l *launcher) commitConfig(ctx context.Context, cc *clicore.Context, w *wri
 	if beforeConfigSave != nil {
 		beforeConfigSave()
 	}
-	var err error
 	res.Backup, err = config.SaveRawChecked(f.path, data, f.raw)
 	switch {
 	case errors.Is(err, config.ErrChangedWhileEditing):
@@ -239,6 +236,31 @@ func (l *launcher) commitConfig(ctx context.Context, cc *clicore.Context, w *wri
 	}
 	if w.rec != nil {
 		printEquivalent(cc, w.rec)
+	}
+	return nil
+}
+
+// weakeningNeedsYes is the refusal of a weakening change without a terminal and
+// without --yes.
+func weakeningNeedsYes(reasons []string) error {
+	return withHint(fmt.Errorf("this change weakens a security setting and needs --yes: %s", ui.SanitizeLine(strings.Join(reasons, ", and "))),
+		"re-run with --yes to confirm it, or leave it as it is")
+}
+
+func warnWeakening(cc *clicore.Context, reasons []string) {
+	for _, reason := range reasons {
+		warnf(cc, "this weakens a security setting: %s", ui.SanitizeLine(reason))
+	}
+}
+
+// confirmConfigWrite asks the default-no question before a write.
+func confirmConfigWrite(ctx context.Context, cc *clicore.Context) error {
+	write, err := cc.Prompt.Confirm(ctx, "Write this configuration?", false)
+	if err != nil {
+		return err
+	}
+	if !write {
+		return ui.Failure(errors.New("configuration not written"))
 	}
 	return nil
 }
