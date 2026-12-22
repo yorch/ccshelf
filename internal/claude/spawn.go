@@ -111,7 +111,8 @@ func runForeground(bin string, args, env []string, sigs <-chan os.Signal, grace 
 		return -1, fmt.Errorf("start %s: %w", bin, err)
 	}
 	release := adoptChild(cmd.Process)
-	defer release()
+	killed := false
+	defer func() { release(killed) }()
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 	var killTimer <-chan time.Time
@@ -126,7 +127,7 @@ func runForeground(bin string, args, env []string, sigs <-chan os.Signal, grace 
 			}
 		case <-killTimer:
 			_ = cmd.Process.Kill()
-			killTimer = nil
+			killed, killTimer = true, nil
 		case err := <-done:
 			if err == nil {
 				return 0, nil
