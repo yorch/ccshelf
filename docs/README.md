@@ -59,10 +59,10 @@ Every document and the report use these terms the same way.
 | **Tool repo** | This public repo: the Go source, schemas, docs, releases, the reusable Action and a starter template. Never holds org data. |
 | **Org data repo** | An adopting org's private repo (GHE Cloud or Server) holding its marketplace, plugins, profiles, sidecars, org config and CI. Also called the "profile catalog repo" in conversation. |
 | **Account** | A Claude Code identity and data directory (a separate `CLAUDE_CONFIG_DIR`). An independent axis from profiles: a profile chooses what is active, an account chooses who you are. |
-| **Profile source** | Where profile files come from: `dir` (the MVP), then `git` (after SR2), then `plugin`. Config key `[[sources]]` in the user's `config.toml`. |
+| **Profile source** | Where profile files come from: `dir`, `git` or `plugin`. Config key `[[sources]]` in the user's `config.toml`. |
 | **Masking** | Setting `enabledPlugins: false` (per plugin) in a generated `--settings` file for every installed plugin the profile doesn't list. |
 | **Capability** | One thing the launcher needs from Claude Code (settings masking, strict MCP config, `--plugin-dir`, ...). It probes each one and degrades per feature when managed policy blocks it. |
-| **Launcher, `core`, catalog (modules)** | The three Go packages in the tool repo: `profiles/` (launcher), `core/` (shared parsing and resolution) and `catalog/`. |
+| **Launcher, `core`, catalog (modules)** | The parts of the tool: the launcher, the catalog and the code they share. They are not three directories. All are packages under `internal/` (see [design/architecture.md](design/architecture.md)). `core` is the design name for the shared code. |
 
 ## How to read the confidence labels
 Claims about Claude Code behavior carry a marker:

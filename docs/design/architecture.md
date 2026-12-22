@@ -3,13 +3,14 @@
 Code layout of the tool repo, design principles and the Go stack. For the org data repo see [catalog-and-org-repo.md](catalog-and-org-repo.md).
 
 ## Code layout and principles
-One Go module builds one binary. The module has three packages, and none depends on another except on `core`:
+One Go module builds one binary. The `main` package is `cmd/ccshelf`, and all logic is in packages under `internal/`. The module has no public API. The packages, by part:
 
-- `core/`: read `marketplace.json` and installed state (`claude plugin list --json` for installed plugins, `--available` when the catalog needs uninstalled ones), resolve sets. Pure, no side effects.
-- `profiles/`: local per-terminal launcher. Depends on `core`.
-- `catalog/`: metadata lint + static catalog site, runs in CI. Depends on `core`.
+- **Command line:** `cli` (command tree and help), with `cli/clicore`, `cli/launcher`, `cli/orgcmd` and `cli/updatecmd`. `ui` handles prompts, output and exit codes.
+- **Launcher:** `profile`, `settings`, `envpolicy`, `cache`, `trust`, `policy`, `claude`, `config`, `account` and `shellinit`.
+- **Catalog and org data repo:** `catalog`, `marketplace`, `orgconfig`, `bundles`, `doctor`, `recommend`, `analytics` and `scaffold`.
+- **Other:** `update`, `version`, and the test-only `e2e` and `testutil`.
 
-Separate releases. Git plus CI is the registry. There is no server or database. `internal/update` (with `internal/cli/updatecmd`) implements the verified self-update. See [update.md](update.md).
+Git plus CI is the registry. There is no server or database. `internal/update` (with `internal/cli/updatecmd`) implements the verified self-update. See [update.md](update.md).
 
 ### Design principles
 1. **Never write shared state** (`~/.claude/settings.json`, `~/.claude.json`, plugin cache). The launcher writes only its own generated files (content-addressed, in its own cache dir, see [platform.md](platform.md)) and starts `claude`. This is what makes concurrent terminals safe and what mcpick-style tools probably lack {U}.
@@ -19,15 +20,16 @@ Separate releases. Git plus CI is the registry. There is no server or database. 
 5. **Catalog is derived**, never a second source of truth: `marketplace.json` + per-plugin sidecar files + git data.
 6. **Lead the pitch with routing quality and clutter**, not token cost.
 
-## Go stack choices (proposed)
-- One `ccshelf` binary with subcommands (project and command name `ccshelf`, see [project.md](project.md)). Cobra or a small stdlib-based CLI parser. Stdlib `os/exec`, `encoding/json`, `html/template`, `embed`.
-- TOML: a maintained library (`pelletier/go-toml/v2` or `BurntSushi/toml`). Pick one that preserves useful error positions.
-- JSON Schema validation for manifests: a Go validator library, with schemas in `schema/` shared with editors.
+## Go stack
+- One `ccshelf` binary with subcommands (project and command name `ccshelf`, see [project.md](project.md)). The command tree uses `cobra` (with `pflag`). `golang.org/x/term` and `golang.org/x/sys` handle the terminal and the platform calls. The rest is the standard library.
+- TOML: `github.com/pelletier/go-toml/v2`.
+- The JSON Schemas in `schema/` are for editors. ccshelf validates files with its own Go code, and tests compare the two.
 - Git access for `git` sources: shell out to the user's `git` (inherits credential helper/SSH config, important for GHE) rather than embedding a git library.
-- Catalog frontend: generated static HTML plus one small vanilla JS file for filtering. Data in `catalog.json`.
-- Release: `goreleaser`. CI matrix on `macos-latest`, `ubuntu-latest`, `windows-latest` (see [platform.md](platform.md)).
-- Tests: golden files for generated settings, a fake `claude` binary built from `testdata/`, opt-in real-`claude` integration test.
+- Catalog frontend: generated static HTML. Data in `catalog.json`.
+- Release: `goreleaser`. CI runs the tests on macOS, Linux and Windows runners (see [platform.md](platform.md)).
+- Tests: golden files for generated settings, a fake `claude` binary (`internal/testutil/fakeclaude`), opt-in real-`claude` integration test.
+- [CONTRIBUTING.md](../../CONTRIBUTING.md) lists the dependencies and the rules for them.
 
 ## Repo layout
-Tool repo (this one): `core/ profiles/ catalog/ schema/ action/ site/ examples/ docs/`.
+Tool repo (this one): `cmd/ internal/ schema/ action/ scripts/ site/ examples/ docs/`.
 Org data repo: see [catalog-and-org-repo.md](catalog-and-org-repo.md), "Layout".
