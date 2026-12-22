@@ -67,7 +67,7 @@ func TestConfigCommandLifecycle(t *testing.T) {
 		t.Errorf("config alone: exit %d\n%s", r.Code, r.Stderr)
 	}
 
-	s.mustRun("config", "source", "rm", "2")
+	s.mustRun("config", "source", "rm", "2", "--yes")
 	if r := s.run("config", "source", "rm", "2"); r.Code != 2 {
 		t.Errorf("rm of a missing number: exit %d", r.Code)
 	}

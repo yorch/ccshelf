@@ -1,0 +1,152 @@
+package launcher
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/yorch/ccshelf/internal/profile/gitsource"
+	"github.com/yorch/ccshelf/internal/testutil"
+	"github.com/yorch/ccshelf/internal/ui"
+)
+
+const protectOrg = "[protect]\nplugins = [\"audit-logger@acme\"]\nmcp = [\"plugin:audit:audit\"]\n"
+
+func (h *harness) protectingOrg() string {
+	org := h.exampleOrg()
+	testutil.WriteFile(h.t, filepath.Join(org, "ccshelf.toml"), protectOrg)
+	return org
+}
+
+func TestSourceRemovalNamesLostProtection(t *testing.T) {
+	h := newHarness(t)
+	org := h.protectingOrg()
+	h.useOrg(org)
+	before := h.readConfig()
+	h.wantCode(2, "config", "source", "remove", "1")
+	h.wantErr("needs --yes", "source 1 (dir ", "audit-logger@acme", "plugin:audit:audit")
+	if h.readConfig() != before {
+		t.Fatal("the refused removal wrote the file")
+	}
+	// On a terminal the question is asked, and no is the default.
+	h.prompt = ui.NewScripted(false)
+	h.wantCode(1, "config", "source", "rm", "1")
+	h.wantErr("weakens a security setting", "audit-logger@acme", "not written")
+	h.prompt = nil
+	h.mustRun("--json", "config", "source", "rm", "1", "--yes")
+	if !strings.Contains(h.out.String(), "audit-logger@acme") || len(h.loadConfig().Sources) != 0 {
+		t.Errorf("json: %s", h.out)
+	}
+
+	// Another source that still protects the names keeps them.
+	other := filepath.Join(t.TempDir(), "other")
+	testutil.WriteFile(t, filepath.Join(other, "ccshelf.toml"), protectOrg)
+	testutil.WriteFile(t, filepath.Join(other, "profiles", "x.toml"), "name = \"x\"\n")
+	h.useOrg(org)
+	h.mustRun("config", "source", "add", "--dir", filepath.Join(other, "profiles"))
+	h.mustRun("config", "source", "rm", "1")
+
+	// A source that is known to protect nothing goes without a question.
+	testutil.WriteFile(t, filepath.Join(other, "ccshelf.toml"), "")
+	h.mustRun("config", "source", "rm", "1")
+}
+
+func TestSourceRemovalReadsTheGitCacheOffline(t *testing.T) {
+	setup := func(t *testing.T) (*harness, *fakeRemote) {
+		h := newHarness(t)
+		rem := newRemote(h)
+		h.useFakeGit(rem)
+		return h, rem
+	}
+	rm := []string{"config", "source", "rm", "1"}
+	t.Run("trusted commit", func(t *testing.T) {
+		h, rem := setup(t)
+		trustSeo(t, h)
+		rem.calls = nil
+		h.wantCode(2, rm...)
+		h.wantErr("audit-logger@acme")
+		if strings.Contains(h.errb.String(), "cannot check") {
+			t.Errorf("the trusted commit is exact:\n%s", h.errb)
+		}
+		for _, c := range rem.calls {
+			if c == "prepare" {
+				t.Error("the check used the network")
+			}
+		}
+		testutil.WriteFile(t, filepath.Join(rem.org, "ccshelf.toml"), "")
+		h.mustRun(rm...)
+	})
+	t.Run("newest cached", func(t *testing.T) {
+		h, rem := setup(t)
+		rem.cachedList = []string{fakeSHA}
+		h.wantCode(2, rm...)
+		h.wantErr("audit-logger@acme", "cannot check everything", "newest cached commit")
+	})
+	t.Run("not cached", func(t *testing.T) {
+		h, rem := setup(t)
+		rem.cachedErr = gitsource.ErrNotCached
+		h.wantCode(2, rm...)
+		h.wantErr("cannot check everything", "fetches nothing", "--yes")
+		if len(rem.calls) != 0 {
+			t.Errorf("calls %v", rem.calls)
+		}
+		h.mustRun(append(rm, "--yes")...)
+	})
+}
+
+func TestPluginSourceRemovalNamesThePlugin(t *testing.T) {
+	h := newHarness(t)
+	h.writeConfig("[[sources]]\ntype = \"plugin\"\nplugin = \"org-profiles@acme\"\n")
+	h.wantCode(2, "config", "source", "rm", "1")
+	h.wantErr("lose their protection: org-profiles@acme", "cannot check everything")
+}
+
+// An edit that moves a source elsewhere drops its lists as a removal does.
+func TestConfigEditThatMovesASourceNamesLostProtection(t *testing.T) {
+	t.Setenv("EDITOR", "myedit")
+	t.Setenv("VISUAL", "")
+	h := newHarness(t)
+	h.useOrg(h.protectingOrg())
+	plain := filepath.Join(t.TempDir(), "profiles")
+	if err := os.MkdirAll(plain, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	editWith(h, func(string) string { return "[[sources]]\ntype = \"dir\"\npath = " + tomlString(plain) + "\n" })
+	h.prompt = ui.NewScripted(false)
+	h.wantCode(1, "config", "edit")
+	h.wantErr("weakens a security setting", "audit-logger@acme")
+}
+
+func TestInitForceNamesLostProtection(t *testing.T) {
+	h := newHarness(t)
+	org := h.protectingOrg()
+	h.useOrg(org)
+	before := h.readConfig()
+	h.wantCode(2, "init", "--force", "--update-mode", "off")
+	h.wantErr("needs --yes", "audit-logger@acme")
+	h.prompt = ui.NewScripted(false)
+	h.wantCode(1, "init", "--force", "--update-mode", "off")
+	h.prompt = nil
+	if h.readConfig() != before {
+		t.Fatal("the refused init wrote the file")
+	}
+	// The same source stays, so nothing is lost.
+	h.mustRun("init", "--force", "--dir", filepath.Join(org, "profiles"))
+	h.mustRun("init", "--force", "--update-mode", "off", "--yes")
+	if len(h.loadConfig().Sources) != 0 {
+		t.Error("not replaced")
+	}
+}
+
+// init must not replace a file that another command created meanwhile.
+func TestInitRefusesAFileThatAppeared(t *testing.T) {
+	h := newHarness(t)
+	beforeConfigSave = func() { h.writeConfig(baseConfig) }
+	t.Cleanup(func() { beforeConfigSave = nil })
+	h.wantCode(1, "init", "--update-mode", "off")
+	h.wantErr("nothing written")
+	if h.readConfig() != baseConfig {
+		t.Error("the other file was replaced")
+	}
+}

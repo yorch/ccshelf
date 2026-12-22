@@ -36,6 +36,7 @@ These changes weaken a security setting:
   - installing updates automatically
   - adding a source that tracks a branch, is not pinned or has a path that
     contains a variable
+  - removing or replacing a source that protects plugins or MCP servers
   - changing claude.path or the update source
 Nothing here fetches a source or records trust. Only "ccshelf init" creates
 the file.
@@ -207,21 +208,17 @@ func configData(path string, exists bool, cfg *config.Config) configDoc {
 	return d
 }
 
-// loadForShow loads the configuration for a read-only command: a missing file
-// shows the defaults.
+// loadForShow loads the configuration for a read-only command: a missing
+// default file shows the defaults, and a missing --config file is an error.
 func loadForShow(cc *clicore.Context) (cfg *config.Config, path string, exists bool, err error) {
-	path, err = configPath(cc)
+	raw, path, exists, err := cc.ReadConfig()
 	if err != nil {
-		return nil, "", false, err
+		return nil, "", false, ui.Failure(err)
 	}
-	if _, serr := os.Stat(path); serr != nil {
-		if errors.Is(serr, fs.ErrNotExist) {
-			cc.WarnMissingConfig()
-			return config.Default(), path, false, nil
-		}
-		return nil, "", false, ui.Failure(fmt.Errorf("checking %s: %w", ui.SanitizeLine(path), serr))
+	if !exists {
+		return config.Default(), path, false, nil
 	}
-	cfg, err = config.Load(path)
+	cfg, err = config.Parse(raw, path)
 	if err != nil {
 		return nil, "", false, ui.Failure(withHint(err, "fix it with: ccshelf config edit"))
 	}
@@ -234,8 +231,8 @@ func (l *launcher) configShowCmd() *cobra.Command {
 		Short: "Print the effective configuration",
 		Long: `Print the sources (numbered from 1, with the numbers that config source pin
 and rm take), trust, update, catalog, accounts and ui settings. The command
-marks a value that the file does not set with (default). A missing file shows
-the defaults.`,
+marks a value that the file does not set with (default). A missing default file
+shows the defaults. A missing --config file is an error.`,
 		Args: cobra.NoArgs,
 	}
 	c.RunE = l.do(func(_ context.Context, cc *clicore.Context, _ *cobra.Command, _ []string) error {
@@ -473,10 +470,11 @@ func (l *launcher) sourceAdd(ctx context.Context, cc *clicore.Context, cmd *cobr
 	case !canPrompt(cc):
 		return ui.Usage(ui.MissingFlags("give exactly one of --git-url (with --ref or --branch), --dir or --plugin", "--git-url|--dir|--plugin"))
 	}
-	file, err := openConfigFile(cc)
+	file, err := openConfigFile(ctx, cc, asksNothing(cc, f.yes, kinds == 1))
 	if err != nil {
 		return err
 	}
+	defer file.close()
 	cfg := file.clone()
 	var rec *ui.Recorder
 	if kinds == 0 {
@@ -600,10 +598,11 @@ func (l *launcher) sourcePin(ctx context.Context, cc *clicore.Context, args []st
 	if ref != "" && branch != "" {
 		return ui.Usage(errors.New("give --ref or --branch, not both"))
 	}
-	file, err := openConfigFile(cc)
+	file, err := openConfigFile(ctx, cc, asksNothing(cc, yes, len(args) == 1 && ref+branch != ""))
 	if err != nil {
 		return err
 	}
+	defer file.close()
 	cfg := file.clone()
 	asked := false
 	var idx int
@@ -688,11 +687,16 @@ func (l *launcher) configSourceRmCmd() *cobra.Command {
 		Short:   "Remove source number n",
 		Long: `Remove the source with number n (see config source ls). Profiles from it no
 longer appear. The command keeps the trust records already made for its
-profiles as they are, and does not delete them.`,
+profiles as they are, and does not delete them.
+
+The plugins and MCP servers that the source protects lose that protection. The
+command names them, and this change needs --yes without a terminal. The same
+applies when the command cannot read what the source protects, because it
+fetches nothing.`,
 		Example: "  ccshelf config source rm 2",
 		Args:    cobra.MaximumNArgs(1),
 	}
-	c.Flags().BoolVar(&yes, "yes", false, "confirm the write, but never accept trust")
+	c.Flags().BoolVar(&yes, "yes", false, "confirm the write (and a weakening change), but never accept trust")
 	c.RunE = l.do(func(ctx context.Context, cc *clicore.Context, _ *cobra.Command, args []string) error {
 		return l.sourceRm(ctx, cc, args, yes)
 	})
@@ -701,10 +705,11 @@ profiles as they are, and does not delete them.`,
 
 // sourceRm is "config source rm"; without an argument it asks.
 func (l *launcher) sourceRm(ctx context.Context, cc *clicore.Context, args []string, yes bool) error {
-	file, err := openConfigFile(cc)
+	file, err := openConfigFile(ctx, cc, asksNothing(cc, yes, len(args) == 1))
 	if err != nil {
 		return err
 	}
+	defer file.close()
 	cfg := file.clone()
 	var rec *ui.Recorder
 	var idx int
@@ -804,10 +809,11 @@ func (l *launcher) setOrUnset(ctx context.Context, cc *clicore.Context, args []s
 			return refuseKey(key)
 		}
 	}
-	file, err := openConfigFile(cc)
+	file, err := openConfigFile(ctx, cc, asksNothing(cc, yes, key != "" && (unset || len(args) == 2)))
 	if err != nil {
 		return err
 	}
+	defer file.close()
 	cfg := file.clone()
 	var rec *ui.Recorder
 	if key == "" || (!unset && len(args) < 2) {

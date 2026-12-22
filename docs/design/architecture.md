@@ -8,7 +8,7 @@ One Go module builds one binary. The `main` package is `cmd/ccshelf`, and all lo
 - **Command line:** `cli` (command tree and help), with `cli/clicore`, `cli/launcher`, `cli/orgcmd` and `cli/updatecmd`. `ui` handles prompts, output and exit codes.
 - **Launcher:** `profile`, `settings`, `envpolicy`, `cache`, `trust`, `policy`, `claude`, `config`, `account` and `shellinit`.
 - **Catalog and org data repo:** `catalog`, `marketplace`, `orgconfig`, `bundles`, `doctor`, `recommend`, `analytics` and `scaffold`.
-- **Other:** `update`, `version`, and the test-only `e2e` and `testutil`.
+- **Other:** `update`, `filelock` (the lock between ccshelf processes, used by `config` and `update`), `version`, and the test-only `e2e` and `testutil`.
 
 Git plus CI is the registry. There is no server or database. `internal/update` (with `internal/cli/updatecmd`) implements the verified self-update. See [update.md](update.md).
 
