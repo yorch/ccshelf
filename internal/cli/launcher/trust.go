@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -26,6 +28,7 @@ what it shows. For scripts, name exactly what you accept:
   ccshelf trust <profile> --accept <closure-hash>
 
 "ccshelf trust <profile>" and "ccshelf show <profile>" print the hash.
+You can give it with or without the "sha256:" prefix.
 --yes does not exist here: trust is never accepted by default.
 
 --project reviews the repository's .ccshelf folder (loaded only when
@@ -35,10 +38,11 @@ folder hash.
 no source and does not use the network.`,
 		Args: cobra.MaximumNArgs(1),
 	}
-	c.Flags().StringVar(&accept, "accept", "", "closure hash (or, with --project, folder hash) you accept")
+	c.Flags().StringVar(&accept, "accept", "", "closure hash (or, with --project, folder hash) you accept, with or without the sha256: prefix")
 	c.Flags().BoolVar(&revoke, "revoke", false, "remove the trust records instead")
 	c.Flags().BoolVar(&project, "project", false, "act on the repository's .ccshelf folder")
 	c.RunE = l.do(func(ctx context.Context, cc *clicore.Context, _ *cobra.Command, args []string) error {
+		accept = bareHash(accept)
 		if revoke && accept != "" {
 			return ui.Usage(errors.New("give --accept or --revoke, not both"))
 		}
@@ -55,6 +59,18 @@ no source and does not use the network.`,
 		return l.trustProfile(ctx, cc, first(args), accept)
 	})
 	return c
+}
+
+var prefixedHash = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+
+// bareHash removes the "sha256:" that "ccshelf show" prints before a full
+// hash. It returns any other value unchanged, so the exact comparison later
+// refuses it.
+func bareHash(s string) string {
+	if prefixedHash.MatchString(s) {
+		return strings.TrimPrefix(s, "sha256:")
+	}
+	return s
 }
 
 func (l *launcher) trustProfile(ctx context.Context, cc *clicore.Context, name, accept string) error {

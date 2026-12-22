@@ -341,3 +341,28 @@ func TestMissingExplicitConfigWarns(t *testing.T) {
 		t.Errorf("the default path must not warn: %s", h.errb)
 	}
 }
+
+// "show" prints "sha256:<hash>", so --accept takes that form too. It still
+// compares the whole hash.
+func TestTrustAcceptsThePrefixedHash(t *testing.T) {
+	h := newHarness(t)
+	h.useFakeGit(newRemote(h))
+	hash := orgHash(t, h, "seo")
+	h.mustRun("show", "seo")
+	if !strings.Contains(h.out.String(), "sha256:"+hash) {
+		t.Fatalf("show does not print the prefixed hash:\n%s", h.out)
+	}
+	bad := []string{
+		"sha256:", "sha256:" + hash[:63], "sha256:" + hash[:12], "sha256:" + hash + "0", "sha256:sha256:" + hash,
+		"SHA256:" + hash, "sha256:" + strings.Repeat("0", 64), " sha256:" + hash, "sha256:" + hash + "\n",
+	}
+	for _, b := range bad {
+		if code := h.run("trust", "seo", "--accept", b); code != ui.ExitTrust {
+			t.Errorf("--accept %q: code %d, want %d\n%s", b, code, ui.ExitTrust, h.errb)
+		}
+	}
+	h.mustRun("trust", "seo", "--accept", "sha256:"+hash)
+	// The already trusted path compares too.
+	h.mustRun("trust", "seo", "--accept", "sha256:"+hash)
+	h.mustRun("run", "seo")
+}

@@ -453,6 +453,10 @@ func TestTrustProject(t *testing.T) {
 	if len(hash) != 64 {
 		t.Fatalf("folder hash not printed: %q", h.out)
 	}
+	if code := h.run("trust", "--project", "--accept", "sha256:"+hash[:63]); code != ui.ExitTrust {
+		t.Errorf("short prefixed hash: %d", code)
+	}
+	h.mustRun("trust", "--project", "--accept", "sha256:"+hash)
 	h.mustRun("trust", "--project", "--accept", hash)
 	// A trusted folder is not enough: the closure needs its own lockfile entry.
 	if code := h.run("run", "proj"); code != ui.ExitTrust {
