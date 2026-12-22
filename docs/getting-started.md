@@ -108,6 +108,14 @@ An organization keeps its profiles in a git repository, the org data repo. Add i
 ccshelf init --git-url git@ghe.example.com:acme/claude-marketplace.git --ref v2026.10.1
 ```
 
+`init` creates the configuration file. If you already have one, add the source to it:
+
+```sh
+ccshelf config source add --git-url git@ghe.example.com:acme/claude-marketplace.git --ref v2026.10.1
+```
+
+`ccshelf init --force` replaces the whole file instead. It drops your accounts and other sources, and keeps the previous file as `config.toml.bak`.
+
 Then list the profiles and trust the one you want to use:
 
 ```sh

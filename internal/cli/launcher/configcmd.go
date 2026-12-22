@@ -34,8 +34,8 @@ These changes weaken a security setting:
   - turning off pinning
   - trusting project profiles
   - installing updates automatically
-  - adding a source that tracks a branch, is not pinned or has a path that is
-    a variable
+  - adding a source that tracks a branch, is not pinned or has a path that
+    contains a variable
   - changing claude.path or the update source
 Nothing here fetches a source or records trust. Only "ccshelf init" creates
 the file.
@@ -215,6 +215,7 @@ func loadForShow(cc *clicore.Context) (cfg *config.Config, path string, exists b
 	}
 	if _, serr := os.Stat(path); serr != nil {
 		if errors.Is(serr, fs.ErrNotExist) {
+			cc.WarnMissingConfig()
 			return config.Default(), path, false, nil
 		}
 		return nil, "", false, ui.Failure(fmt.Errorf("checking %s: %w", ui.SanitizeLine(path), serr))
@@ -460,6 +461,12 @@ func (l *launcher) sourceAdd(ctx context.Context, cc *clicore.Context, cmd *cobr
 		if src, err = sourceFromFlags(cmd, f); err != nil {
 			return err
 		}
+	case f.ref != "" || f.branch != "":
+		return ui.Usage(errors.New("--ref and --branch need --git-url"))
+	case f.marketplace != "":
+		return ui.Usage(errors.New("--marketplace needs --plugin"))
+	case f.path != "":
+		return ui.Usage(errors.New("--path needs --git-url or --plugin"))
 	case !canPrompt(cc):
 		return ui.Usage(ui.MissingFlags("give exactly one of --git-url (with --ref or --branch), --dir or --plugin", "--git-url|--dir|--plugin"))
 	}
@@ -474,8 +481,8 @@ func (l *launcher) sourceAdd(ctx context.Context, cc *clicore.Context, cmd *cobr
 			return err
 		}
 	}
-	if err := cfg.ValidateSource(src); err != nil {
-		return ui.Usage(withHint(fmt.Errorf("source: %s", strings.ReplaceAll(err.Error(), "sources[0]", fmt.Sprintf("source %d", len(cfg.Sources)+1))), "%s", sourceHint(src)))
+	if err := checkSource(cfg, src, len(cfg.Sources)+1); err != nil {
+		return err
 	}
 	for i, ex := range cfg.Sources {
 		if config.SameSource(ex, src) {
@@ -484,10 +491,21 @@ func (l *launcher) sourceAdd(ctx context.Context, cc *clicore.Context, cmd *cobr
 		}
 	}
 	cfg.Sources = append(cfg.Sources, src)
+	warnDirSource(cc, len(cfg.Sources), src)
 	return l.commitConfig(ctx, cc, &writePlan{
 		file: file, next: cfg, yes: f.yes, rec: rec,
 		note: "Nothing is fetched or trusted here. ccshelf fetches profiles from a shared source when you first use them, and they need your trust then.",
 	})
+}
+
+// checkSource checks source number n with the rules of the configuration file.
+// The usage error has the hint for that kind of source.
+func checkSource(cfg *config.Config, src config.SourceConfig, n int) error {
+	err := cfg.ValidateSource(src)
+	if err == nil {
+		return nil
+	}
+	return ui.Usage(withHint(fmt.Errorf("source: %s", strings.ReplaceAll(err.Error(), "sources[0]", fmt.Sprintf("source %d", n))), "%s", sourceHint(src)))
 }
 
 func sourceHint(src config.SourceConfig) string {

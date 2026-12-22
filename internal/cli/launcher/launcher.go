@@ -156,8 +156,12 @@ func warnf(cc *clicore.Context, format string, a ...any) { printStatus(cc, ui.Le
 func okf(cc *clicore.Context, format string, a ...any) { printStatus(cc, ui.LevelOK, format, a...) }
 
 // printEquivalent prints the equivalent flag command (R6 rule 4). A failure to
-// quote (control characters) is reported as a warning, never fatal.
+// quote (control characters) is reported as a warning, never fatal. It adds
+// --config, so that the replay uses the same configuration file.
 func printEquivalent(cc *clicore.Context, rec *ui.Recorder) {
+	if cc.G.ConfigPath != "" {
+		rec.Flag("--config", cc.G.ConfigPath)
+	}
 	if err := rec.Print(cc.Streams.Err, cc.GOOS); err != nil {
 		warnf(cc, "cannot print the equivalent command: %v", err)
 	}

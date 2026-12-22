@@ -42,7 +42,7 @@ Command set and the interactive and flag-based interaction model (R6).
 6. **No prompts after `claude` starts.** The launcher prompts only before it starts `claude`. It restores the terminal to its original state before it starts or replaces itself with `claude`, so Claude Code's own terminal handling is untouched.
 7. **Machine-readable output.**
    - Read commands (`ls`, `show`, `search`, `doctor`, `diff`) support `--json` (stable schema, versioned) and a plain text format.
-   - `show --json` and `diff` use the effective value of a field that a profile does not set. In `mcp`, `claudeai_connectors` is `keep` and `strict` is `false`, and the `defaults` array lists the fields that fell back to these values. A profile that leaves a field unset and a profile that sets the default value give the same `diff` result.
+   - `show --json` and `diff` use the effective value of a field that a profile does not set. In `mcp`, `claudeai_connectors` is `keep` and `strict` is `false`, and the `defaults` array lists the fields that fell back to these values. A profile that leaves a field unset and a profile that sets the default value give the same `diff` result. `diff` also compares the definition of each MCP server and the value of each environment variable that both profiles have. It prints only the name of an entry that differs (`changed` in `--json`), never the value.
    - The CLI honors `NO_COLOR` and `--no-color`.
    - Color is never the only carrier of meaning.
    - `--plain` gives a line-oriented prompt mode for screen readers and dumb terminals.
@@ -77,13 +77,15 @@ A picker answers with the highlighted row on Enter, including a question that ha
 The full `init` and `new` wizards gather only what flags did not provide. Then they print a sanitized summary of exactly what they will write and ask a **default-no** confirmation (`Write this configuration?`, `Create this profile? (does not grant trust)`). The command-local `--yes` answers only that write question. It never accepts trust, and on its own it neither starts nor suppresses the wizard. Declining, aborting or cancelling before the gate writes nothing (the wizard re-checks a canceled read immediately before the first write). A declined confirmation is a failure with the command's own message (`canceled: nothing was written` for `new`, `configuration not written` for `init`). An abort or cancel keeps the interrupted code.
 
 The equivalent command replays the run prompt-free:
-- `init` records `--update-mode <effective> --yes` (plus `--force` and `--config` when used).
+- `init` records `--update-mode <effective> --yes` (plus `--force` when used).
 - `new` records `--scope`, `--yes` and `--no-interactive` with its content flags.
+
+Every equivalent command repeats `--config` when it was given.
 
 A partial-flag run prints no equivalent command because it asked nothing.
 
 ### `config`: change the configuration after `init` (D-50)
-`init` stays the only command that creates `config.toml` (and the only one that replaces a whole file, with `--force`). Everything after setup goes through `ccshelf config`, which works with flags alone:
+`init` stays the only command that creates `config.toml` (and the only one that replaces a whole file, with `--force`). `init --force` keeps the previous file as `config.toml.bak`, also when that file is invalid. It keeps the `[update]` section and names the other settings that it drops. `init` checks the sources and the account before it writes anything. Everything after setup goes through `ccshelf config`, which works with flags alone:
 - `config path`
 - `config show` (sources numbered from 1, `--json` kind `config`)
 - `config source ls|add|pin|rm`
@@ -112,13 +114,15 @@ In a terminal, bare `ccshelf config` is a menu (add a source, change a pin, remo
   - a new `update.asset_hosts` entry
   - the `marketplace` of an existing plugin source
   - the URL of an existing git source (compared by position when the number of sources is unchanged, so a removal is not flagged, but a one-step swap of sources is flagged, conservatively)
-  - any new `dir` source whose path starts with `$` (the variable is read at every run).
+  - any new `dir` source whose path contains a variable, anywhere in the path (ccshelf reads the variable at every run).
 
   These changes are not weakening:
   - going back to a stricter or default value
   - changing `trust.on_change`
   - removing a source
   - adding a pinned source (a new source still needs trust before any of its profiles run).
+- **Unavailable `dir` sources.** `config source add` and `init` accept a `dir` source whose variable is not set or whose folder does not exist, and print a warning. In a later command such a source is unavailable, like a git source that cannot be fetched: the command prints a warning and the other sources still work.
+- **Missing `--config` file.** A command that only reads the configuration uses the defaults when the file does not exist. It prints a warning when `--config` names that file. The exit code does not change.
 - **Branches (D-55).** `init --git-url`, `config source add --git-url` and `config source pin` take `--branch <name>` instead of `--ref`. Giving both is a usage error (exit 2). `pin` can switch a source between a tag or commit and a branch, and it clears the other key. In a wizard, the question for a tag or commit also accepts `branch:NAME`, and the printed equivalent command uses `--branch`. `init` also prints the weakening warning for a branch. It never asks for `--yes` because of it, because `init` keeps its meaning for `--yes` (the write in the full wizard). `run` and `dry-run` take `--refresh` (see [profiles.md](profiles.md), "Tracking a branch"). `trust.branch_check_interval` takes a duration from 1h to 8760h and is not a weakening change.
 - **Files.**
   - The file must already exist (exit 1 with a hint to run `init`).

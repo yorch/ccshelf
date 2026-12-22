@@ -30,7 +30,8 @@ func (l *launcher) lsCmd() *cobra.Command {
 		Short:   "List the profiles of all sources",
 		Long: `List the profiles of every source: your personal directory, the configured
 sources and, only when trusted, the repository's .ccshelf folder. Invalid
-profiles are listed with their error. Use --json for a stable machine-readable form.`,
+profiles, and profiles that do not resolve (for example because a parent is
+missing), are listed with their error. Use --json for a stable machine-readable form.`,
 		Args: cobra.NoArgs,
 	}
 	var refresh bool
@@ -64,6 +65,11 @@ profiles are listed with their error. Use --json for a stable machine-readable f
 			conflict := make([]string, 0, len(p.Conflict))
 			for _, x := range p.Conflict {
 				conflict = append(conflict, labelOr(labels, x))
+			}
+			if p.Err == "" && len(p.Conflict) == 0 {
+				if _, err := profile.Resolve(p.Name, s.sources, profile.ResolveOptions{AllowProject: s.proj.Allowed}); err != nil {
+					p.Err, p.Status = err.Error(), ""
+				}
 			}
 			rows = append(rows, lsRow{
 				Name: p.Name, Description: ui.Sanitize(p.Description), Owner: ui.Sanitize(p.Owner), Status: p.Status,
