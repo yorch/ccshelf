@@ -207,21 +207,17 @@ func configData(path string, exists bool, cfg *config.Config) configDoc {
 	return d
 }
 
-// loadForShow loads the configuration for a read-only command: a missing file
-// shows the defaults.
+// loadForShow loads the configuration for a read-only command: a missing
+// default file shows the defaults, and a missing --config file is an error.
 func loadForShow(cc *clicore.Context) (cfg *config.Config, path string, exists bool, err error) {
-	path, err = configPath(cc)
+	raw, path, exists, err := cc.ReadConfig()
 	if err != nil {
-		return nil, "", false, err
+		return nil, "", false, ui.Failure(err)
 	}
-	if _, serr := os.Stat(path); serr != nil {
-		if errors.Is(serr, fs.ErrNotExist) {
-			cc.WarnMissingConfig()
-			return config.Default(), path, false, nil
-		}
-		return nil, "", false, ui.Failure(fmt.Errorf("checking %s: %w", ui.SanitizeLine(path), serr))
+	if !exists {
+		return config.Default(), path, false, nil
 	}
-	cfg, err = config.Load(path)
+	cfg, err = config.Parse(raw, path)
 	if err != nil {
 		return nil, "", false, ui.Failure(withHint(err, "fix it with: ccshelf config edit"))
 	}
@@ -234,8 +230,8 @@ func (l *launcher) configShowCmd() *cobra.Command {
 		Short: "Print the effective configuration",
 		Long: `Print the sources (numbered from 1, with the numbers that config source pin
 and rm take), trust, update, catalog, accounts and ui settings. The command
-marks a value that the file does not set with (default). A missing file shows
-the defaults.`,
+marks a value that the file does not set with (default). A missing default file
+shows the defaults. A missing --config file is an error.`,
 		Args: cobra.NoArgs,
 	}
 	c.RunE = l.do(func(_ context.Context, cc *clicore.Context, _ *cobra.Command, _ []string) error {

@@ -54,19 +54,6 @@ func TestGroup(t *testing.T) {
 	}
 }
 
-func TestLoadConfigWarnsOnceForMissingFlagFile(t *testing.T) {
-	e := testEnv()
-	c := e.Context(&Globals{ConfigPath: filepath.Join(t.TempDir(), "typo.toml")}, "", "")
-	for range 2 {
-		if _, _, err := c.LoadConfig(); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if got := strings.Count(e.Streams.Err.(*bytes.Buffer).String(), "does not exist"); got != 1 {
-		t.Errorf("%d warnings, want 1", got)
-	}
-}
-
 func TestInvalidConfigHintAndPrefs(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "config.toml")
 	write := func(s string) {

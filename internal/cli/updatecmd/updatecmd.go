@@ -138,19 +138,12 @@ these, and prints the correct command instead:
 // --config names. The defaults must not replace either silently, because the
 // section can name the download source and the signer.
 func loadConfig(cc *clicore.Context) (cfg *config.Config, warn string, err error) {
-	path, err := cc.ConfigPath()
+	raw, path, exists, err := cc.ReadConfig()
 	if err != nil {
 		return nil, "", err
 	}
-	raw, err := config.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		if cc.G.ConfigPath != "" {
-			return nil, "", fmt.Errorf("the --config file %s does not exist", path)
-		}
+	if !exists {
 		return config.Default(), "", nil
-	}
-	if err != nil {
-		return nil, "", err
 	}
 	cfg, perr := config.Parse(raw, path)
 	if perr == nil {

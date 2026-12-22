@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"strings"
 
 	"github.com/yorch/ccshelf/internal/account"
@@ -25,36 +24,51 @@ func (c *Context) ConfigPath() (string, error) {
 	return p, nil
 }
 
-// WarnMissingConfig warns, once per invocation, when --config names a file that
-// does not exist. Commands that only read the configuration then use the
-// defaults, and a typo would hide every source and account without a word.
-func (c *Context) WarnMissingConfig() {
-	if c.G.ConfigPath == "" || c.missingConfigWarned {
-		return
-	}
-	if _, err := os.Stat(c.G.ConfigPath); !errors.Is(err, fs.ErrNotExist) {
-		return
-	}
-	c.missingConfigWarned = true
-	fmt.Fprintln(c.Streams.Err, ui.Status(c.Mode, ui.LevelWarn,
-		ui.SanitizeLine(fmt.Sprintf("the --config file %s does not exist, so ccshelf uses the defaults", c.G.ConfigPath))))
+// missingConfig says that --config names a file that does not exist.
+type missingConfig struct{ path string }
+
+// Error implements error.
+func (e missingConfig) Error() string {
+	return fmt.Sprintf("the --config file %s does not exist", ui.SanitizeLine(e.path))
 }
 
-// LoadConfig reads the user configuration file. A missing file gives the
-// defaults, with a warning when --config names it.
-func (c *Context) LoadConfig() (*config.Config, string, error) {
-	p, err := c.ConfigPath()
+// Hint says how to go on.
+func (missingConfig) Hint() string {
+	return "correct the --config path, or create the file with: ccshelf init (give the same --config)"
+}
+
+// ReadConfig reads the user configuration file for a command that uses its
+// settings. A missing default file gives exists false, and the caller uses the
+// defaults. A missing file that --config names is an error: the defaults have
+// none of its sources, accounts and protected plugins, so a typo would drop
+// them without a word.
+func (c *Context) ReadConfig() (raw []byte, path string, exists bool, err error) {
+	path, err = c.ConfigPath()
 	if err != nil {
-		return nil, "", err
+		return nil, "", false, err
 	}
 	// The errors of the config package already name the file.
-	raw, err := config.ReadFile(p)
-	if errors.Is(err, fs.ErrNotExist) {
-		c.WarnMissingConfig()
-		return config.Default(), p, nil
+	raw, err = config.ReadFile(path)
+	switch {
+	case err == nil:
+		return raw, path, true, nil
+	case !errors.Is(err, fs.ErrNotExist):
+		return nil, "", false, err
+	case c.G.ConfigPath != "":
+		return nil, "", false, missingConfig{path}
 	}
+	return nil, path, false, nil
+}
+
+// LoadConfig reads the user configuration file. A missing default file gives
+// the defaults. See ReadConfig for a missing --config file.
+func (c *Context) LoadConfig() (*config.Config, string, error) {
+	raw, p, exists, err := c.ReadConfig()
 	if err != nil {
 		return nil, "", err
+	}
+	if !exists {
+		return config.Default(), p, nil
 	}
 	cfg, err := config.Parse(raw, p)
 	if err != nil {
