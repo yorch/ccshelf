@@ -455,6 +455,7 @@ func TestWeakeningTrustWidening(t *testing.T) {
 		"no marketplace": mod(func(c *Config) { c.Sources[1].Marketplace = "" }),
 		"git url":        mod(func(c *Config) { c.Sources[0].URL = "https://e.com/evil/b.git" }),
 		"dollar dir":     mod(func(c *Config) { c.Sources = append(c.Sources, SourceConfig{Type: SourceDir, Path: "$HOME/p"}) }),
+		"inner dollar":   mod(func(c *Config) { c.Sources = append(c.Sources, SourceConfig{Type: SourceDir, Path: "~/$TEAM/p"}) }),
 	} {
 		if got := Weakening(base, after); len(got) != 1 {
 			t.Errorf("%s: %v", name, got)

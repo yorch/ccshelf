@@ -301,8 +301,8 @@ func (s SourceConfig) SourceLocation() string {
 //   - adds a git source that tracks a branch, or switches one to a branch (or
 //     to another branch). The branch can move without notice, but every new
 //     commit still needs trust before it runs (D-55)
-//   - adds a dir source whose path starts with $ (ccshelf reads the variable
-//     at every run, so what it names can change without a config change)
+//   - adds a dir source whose path contains $ (ccshelf reads the variable at
+//     every run, so what it names can change without a config change)
 //   - changes what is trusted to supply code or releases: claude.path,
 //     update.base_url, update.cosign_identity_repo, a new update.asset_hosts
 //     entry, the marketplace of an existing plugin source, or the URL of an
@@ -347,8 +347,8 @@ func Weakening(before, after *Config) []string {
 				}
 			}
 		}
-		if s.Type == SourceDir && strings.HasPrefix(s.Path, "$") && !containsSource(before.Sources, s) {
-			out = append(out, fmt.Sprintf("dir source %s starts with a variable, which is read at every run", s.Path))
+		if s.Type == SourceDir && strings.Contains(s.Path, "$") && !containsSource(before.Sources, s) {
+			out = append(out, fmt.Sprintf("the path of dir source %s contains a variable, which is read at every run", s.Path))
 		}
 	}
 	if len(before.Sources) == len(after.Sources) {
