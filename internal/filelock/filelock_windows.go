@@ -1,6 +1,6 @@
 //go:build windows
 
-package update
+package filelock
 
 import (
 	"errors"
@@ -17,9 +17,9 @@ import (
 var errWouldBlock = errors.New("lock held")
 
 // openLockFile opens (creating it if needed) the lock file. Windows has no
-// O_NOFOLLOW; AcquireLock has already refused a link at this name.
+// O_NOFOLLOW; TryAcquire has already refused a link at this name.
 func openLockFile(path string) (*os.File, error) {
-	return os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600) //nolint:gosec // a fixed name in the private cache directory
+	return os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600) //nolint:gosec // the caller names its own lock file
 }
 
 func lockFile(f *os.File) error {
@@ -34,4 +34,10 @@ func lockFile(f *os.File) error {
 func unlockFile(f *os.File) error {
 	ol := new(windows.Overlapped)
 	return windows.UnlockFileEx(windows.Handle(f.Fd()), 0, 1, 0, ol) //nolint:gosec // a handle
+}
+
+// renameBusy reports whether a rename failed because another process has the
+// file open.
+func renameBusy(err error) bool {
+	return errors.Is(err, windows.ERROR_ACCESS_DENIED) || errors.Is(err, windows.ERROR_SHARING_VIOLATION)
 }
