@@ -469,10 +469,11 @@ func (l *launcher) sourceAdd(ctx context.Context, cc *clicore.Context, cmd *cobr
 	case !canPrompt(cc):
 		return ui.Usage(ui.MissingFlags("give exactly one of --git-url (with --ref or --branch), --dir or --plugin", "--git-url|--dir|--plugin"))
 	}
-	file, err := openConfigFile(cc)
+	file, err := openConfigFile(ctx, cc, asksNothing(cc, f.yes, kinds == 1))
 	if err != nil {
 		return err
 	}
+	defer file.close()
 	cfg := file.clone()
 	var rec *ui.Recorder
 	if kinds == 0 {
@@ -596,10 +597,11 @@ func (l *launcher) sourcePin(ctx context.Context, cc *clicore.Context, args []st
 	if ref != "" && branch != "" {
 		return ui.Usage(errors.New("give --ref or --branch, not both"))
 	}
-	file, err := openConfigFile(cc)
+	file, err := openConfigFile(ctx, cc, asksNothing(cc, yes, len(args) == 1 && ref+branch != ""))
 	if err != nil {
 		return err
 	}
+	defer file.close()
 	cfg := file.clone()
 	asked := false
 	var idx int
@@ -697,10 +699,11 @@ profiles as they are, and does not delete them.`,
 
 // sourceRm is "config source rm"; without an argument it asks.
 func (l *launcher) sourceRm(ctx context.Context, cc *clicore.Context, args []string, yes bool) error {
-	file, err := openConfigFile(cc)
+	file, err := openConfigFile(ctx, cc, asksNothing(cc, yes, len(args) == 1))
 	if err != nil {
 		return err
 	}
+	defer file.close()
 	cfg := file.clone()
 	var rec *ui.Recorder
 	var idx int
@@ -800,10 +803,11 @@ func (l *launcher) setOrUnset(ctx context.Context, cc *clicore.Context, args []s
 			return refuseKey(key)
 		}
 	}
-	file, err := openConfigFile(cc)
+	file, err := openConfigFile(ctx, cc, asksNothing(cc, yes, key != "" && (unset || len(args) == 2)))
 	if err != nil {
 		return err
 	}
+	defer file.close()
 	cfg := file.clone()
 	var rec *ui.Recorder
 	if key == "" || (!unset && len(args) < 2) {

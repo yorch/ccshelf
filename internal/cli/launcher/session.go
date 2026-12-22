@@ -168,6 +168,8 @@ type writableConfig struct {
 	baseline []byte
 	// wrote is true after a save replaced an existing file.
 	wrote bool
+	// unlock releases the configuration lock.
+	unlock func()
 }
 
 // commentsDropped reports whether a save replaced a file that had comments.
@@ -189,13 +191,36 @@ func (w *writableConfig) warnCommentsDropped(cc *clicore.Context) {
 var beforeConfigSave func()
 
 // loadConfigForWrite reads the configuration for "account add" and "account
-// rm". A missing file gives the defaults, and save then creates the file.
-func loadConfigForWrite(cc *clicore.Context) (*writableConfig, error) {
+// rm", which prompt for nothing after this. It holds the configuration lock
+// until the caller calls unlock, so parallel commands build on each other.
+//
+// With create, a missing file gives the defaults, and save then creates the
+// file. Without create, a missing --config file is an error, and a missing
+// default file gives the defaults without a lock, because there is nothing to
+// change.
+func loadConfigForWrite(ctx context.Context, cc *clicore.Context, create bool) (*writableConfig, error) {
 	p, err := configPath(cc)
 	if err != nil {
 		return nil, err
 	}
-	return readConfigForWrite(p)
+	if !create {
+		if _, _, exists, err := cc.ReadConfig(); err != nil {
+			return nil, err
+		} else if !exists {
+			return &writableConfig{cfg: config.Default(), path: p, unlock: func() {}}, nil
+		}
+	}
+	unlock, err := lockConfig(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	w, err := readConfigForWrite(p)
+	if err != nil {
+		unlock()
+		return nil, err
+	}
+	w.unlock = unlock
+	return w, nil
 }
 
 func readConfigForWrite(p string) (*writableConfig, error) {

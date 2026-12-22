@@ -21,12 +21,43 @@ type cfgFile struct {
 	path string
 	raw  []byte
 	cfg  *config.Config
+	// unlock releases the configuration lock. It is nil when the command did
+	// not take the lock before it read the file.
+	unlock func()
 }
 
-// openConfigFile reads the configuration for a command that changes or shows
-// it. A missing file is a failure with a hint: ccshelf init is the only command
-// that creates the file.
-func openConfigFile(cc *clicore.Context) (*cfgFile, error) {
+// close releases the lock that openConfigFile took, if any.
+func (f *cfgFile) close() {
+	if f.unlock != nil {
+		f.unlock()
+	}
+}
+
+// asksNothing reports whether a "config" subcommand runs without a prompt:
+// there is no terminal, or --yes is given and complete says that no value is
+// missing. Only then can it hold the configuration lock from the read to the
+// write.
+func asksNothing(cc *clicore.Context, yes, complete bool) bool {
+	return !canPrompt(cc) || (yes && complete)
+}
+
+// lockConfig takes the lock of the configuration file (see config.Lock).
+func lockConfig(ctx context.Context, path string) (func(), error) {
+	release, err := config.Lock(ctx, path)
+	switch {
+	case errors.Is(err, config.ErrLocked):
+		return nil, ui.Failure(withHint(fmt.Errorf("%w, nothing written", err), "run the command again when the other command is done"))
+	case err != nil:
+		return nil, fmt.Errorf("locking the configuration: %w", err)
+	}
+	return release, nil
+}
+
+// openConfigFile reads the configuration for a command that changes it. With
+// lock, it takes the configuration lock first, and the caller must close the
+// result. A missing file is a failure with a hint: only ccshelf init and
+// ccshelf account add create the file.
+func openConfigFile(ctx context.Context, cc *clicore.Context, lock bool) (*cfgFile, error) {
 	path, err := configPath(cc)
 	if err != nil {
 		return nil, err
@@ -44,15 +75,21 @@ func openConfigFile(cc *clicore.Context) (*cfgFile, error) {
 	case !fi.Mode().IsRegular():
 		return nil, ui.Failure(fmt.Errorf("%s is not a regular file", ui.SanitizeLine(path)))
 	}
-	raw, err := config.ReadFile(path)
-	if err != nil {
+	f := &cfgFile{path: path}
+	if lock {
+		if f.unlock, err = lockConfig(ctx, path); err != nil {
+			return nil, err
+		}
+	}
+	if f.raw, err = config.ReadFile(path); err != nil {
+		f.close()
 		return nil, ui.Failure(err)
 	}
-	cfg, err := config.ParseUnexpanded(raw, path)
-	if err != nil {
+	if f.cfg, err = config.ParseUnexpanded(f.raw, path); err != nil {
+		f.close()
 		return nil, ui.Failure(withHint(err, "fix it with: ccshelf config edit"))
 	}
-	return &cfgFile{path: path, raw: raw, cfg: cfg}, nil
+	return f, nil
 }
 
 // clone returns a deep copy of the configuration, safe to change.
@@ -173,12 +210,18 @@ func (l *launcher) commitConfig(ctx context.Context, cc *clicore.Context, w *wri
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	var err error
-	if w.nextRaw != nil {
-		res.Backup, err = config.SaveRawChecked(f.path, w.nextRaw, f.raw)
-	} else {
-		res.Backup, err = config.SaveRawChecked(f.path, data, f.raw)
+	if f.unlock == nil {
+		release, err := lockConfig(ctx, f.path)
+		if err != nil {
+			return err
+		}
+		defer release()
 	}
+	if beforeConfigSave != nil {
+		beforeConfigSave()
+	}
+	var err error
+	res.Backup, err = config.SaveRawChecked(f.path, data, f.raw)
 	switch {
 	case errors.Is(err, config.ErrChangedWhileEditing):
 		return ui.Failure(withHint(fmt.Errorf("%s changed while editing, nothing written", ui.SanitizeLine(f.path)),

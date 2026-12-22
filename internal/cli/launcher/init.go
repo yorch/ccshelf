@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"sort"
 	"strings"
@@ -211,8 +212,29 @@ func (l *launcher) initConfig(ctx context.Context, cc *clicore.Context, f *initF
 	}
 	backup := ""
 	save := func(c *config.Config) error {
+		changed := func() error {
+			return withHint(fmt.Errorf("%s changed since it was read, nothing written", path), "run the command again to start from the current file")
+		}
+		release, err := lockConfig(ctx, path)
+		if err != nil {
+			return err
+		}
+		defer release()
+		if beforeConfigSave != nil {
+			beforeConfigSave()
+		}
 		if !exists {
-			return config.Save(path, c)
+			data, err := config.Encode(c)
+			if err != nil {
+				return err
+			}
+			if err := config.CreateNew(path, data); err != nil {
+				if errors.Is(err, fs.ErrExist) {
+					return changed()
+				}
+				return err
+			}
+			return nil
 		}
 		// An identical file is not written, so that a repeated command does not
 		// replace the backup of the original file.
@@ -221,7 +243,7 @@ func (l *launcher) initConfig(ctx context.Context, cc *clicore.Context, f *initF
 		}
 		b, err := config.SaveChecked(path, c, oldRaw)
 		if errors.Is(err, config.ErrChangedWhileEditing) {
-			return withHint(fmt.Errorf("%s changed since it was read, nothing written", path), "run the command again to start from the current file")
+			return changed()
 		}
 		backup = b
 		return err
