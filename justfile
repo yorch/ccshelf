@@ -137,6 +137,7 @@ action-test:
 
 # Fail if a workflow `uses:` is not pinned by full SHA
 pins-check:
+    python3 -I -m unittest discover -s scripts -p 'test_check_pins.py'
     scripts/check-pins.sh
 
 # Check relative Markdown links
