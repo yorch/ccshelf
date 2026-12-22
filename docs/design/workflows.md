@@ -23,7 +23,7 @@ claude> ...
 ## 2. See exactly what will happen before running
 ```
 $ ccshelf dry-run frontend
-claude --settings ~/.cache/ccshelf/settings-9f3a1c27.json --mcp-config ~/.cache/ccshelf/mcp-5be02d41.json
+claude --mcp-config ~/.cache/ccshelf/mcp-5be02d41.json --settings ~/.cache/ccshelf/settings-9f3a1c27.json
 
 $ ccshelf show frontend
 resolved from: base -> frontend

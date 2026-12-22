@@ -3,7 +3,7 @@
 Command set and the interactive and flag-based interaction model (R6).
 
 ## CLI sketch
-- `run <profile> [--refresh] [-- claude args]` (`--refresh` checks tracked branches for a new commit now)
+- `run [--refresh] <profile> [-- claude args]` (`--refresh` checks tracked branches for a new commit now). Flags of ccshelf go before the profile name
 - `ls`
 - `show <p>` (resolved closure, overrides, token estimate)
 - `diff <a> <b>`

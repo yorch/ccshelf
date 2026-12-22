@@ -39,7 +39,7 @@
 // protected plugins and MCP servers pinned in all trust lockfile entries stay
 // enforced, plus those of the failed source's own verified org config when it
 // has one.
-// When nothing is known, a LOUD WARNING says that none are enforced. Pruning
+// When nothing is known, a warning says that none are enforced. Pruning
 // never touches the git checkouts when the launcher cannot read the lockfile.
 //
 // For personal profiles, the launcher takes a moved tag's protect list without

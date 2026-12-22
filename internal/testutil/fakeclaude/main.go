@@ -52,6 +52,9 @@
 // ignored with exit 0 and empty stderr, as real Claude Code does; a missing
 // file exits 1 with "Settings file not found". Unknown options exit 1 with
 // "error: unknown option '<x>'" (an explicit allowlist, see knownFlags), and
+// --mcp-config and --add-dir are variadic, as in real Claude Code: they take
+// every argument up to the next option, a prompt included. The fake then exits
+// 1 because the prompt is not a config file or a directory. Also,
 // a missing or invalid --mcp-config or --append-system-prompt-file exits 1.
 // The init event always lists the three harness plugins cc-plugin-agents-md,
 // cc-plugin-plugin-authoring and cc-plugin-telemetry. The fake is meant to be
@@ -95,6 +98,9 @@ type invocation struct {
 	Cwd        string            `json:"cwd"`
 	Env        map[string]string `json:"env"`
 	StdinPiped bool              `json:"stdin_piped"`
+	// Prompt holds the positional arguments of a generic invocation: what
+	// claude takes as the prompt once options have consumed their values.
+	Prompt []string `json:"prompt,omitempty"`
 }
 
 var loggedEnv = []string{"CCSHELF_PROFILE", "CLAUDE_CONFIG_DIR", "HOME", "USERPROFILE", "ANTHROPIC_BASE_URL", "FAKE_CLAUDE_EXIT", "FAKE_CLAUDE_SLEEP"}
@@ -106,6 +112,9 @@ func record(args []string, getenv func(string) string) {
 	}
 	cwd, _ := os.Getwd()
 	inv := invocation{Argv: append([]string{}, args...), Cwd: cwd, Env: map[string]string{}}
+	if o, perr := parseArgs(args); perr == "" {
+		inv.Prompt = o.positional
+	}
 	for _, k := range loggedEnv {
 		if v := getenv(k); v != "" {
 			inv.Env[k] = v
@@ -358,6 +367,7 @@ type options struct {
 	model          string
 	sideload       []string
 	promptFiles    []string
+	positional     []string
 }
 
 type flagKind int
@@ -366,19 +376,20 @@ const (
 	noValue  flagKind = iota // a switch
 	reqValue                 // takes a value, which may start with "-"
 	optValue                 // takes an optional value that does not start with "-"
+	variadic                 // takes a value, then every following argument that does not start with "-"
 )
 
 // knownFlags is the explicit allowlist of every option the launcher is
 // expected to pass. Anything else is an unknown option and exits 1, as in real
 // Claude Code, so a typo in the launcher cannot pass a test.
 var knownFlags = map[string]flagKind{
-	"--settings": reqValue, "--setting-sources": reqValue, "--mcp-config": reqValue,
+	"--settings": reqValue, "--setting-sources": reqValue, "--mcp-config": variadic,
 	"--strict-mcp-config": noValue, "--model": reqValue, "--effort": reqValue,
 	"--append-system-prompt": reqValue, "--append-system-prompt-file": reqValue,
 	"--resume": optValue, "-r": optValue, "--continue": noValue, "-c": noValue,
 	"-p": noValue, "--print": noValue, "--output-format": reqValue, "--input-format": reqValue,
 	"--verbose": noValue, "--max-turns": reqValue, "--version": noValue, "--help": noValue,
-	"--add-dir": reqValue, "--plugin-dir": reqValue, "--plugin-url": reqValue, "--agents": reqValue,
+	"--add-dir": variadic, "--plugin-dir": reqValue, "--plugin-url": reqValue, "--agents": reqValue,
 	"--permission-mode": reqValue, "--session-id": reqValue, "--name": reqValue, "-n": reqValue,
 	"--debug": optValue, "--json": noValue, "--available": noValue,
 }
@@ -397,7 +408,8 @@ func parseArgs(args []string) (options, string) {
 			}
 		}
 		if !strings.HasPrefix(a, "-") || a == "-" {
-			continue // a positional argument (a prompt or session id)
+			o.positional = append(o.positional, a) // the prompt
+			continue
 		}
 		kind, known := knownFlags[name]
 		if !known {
@@ -409,7 +421,7 @@ func parseArgs(args []string) (options, string) {
 				return val
 			}
 			switch kind {
-			case reqValue:
+			case reqValue, variadic:
 				if i+1 < len(args) {
 					i++
 					return args[i]
@@ -426,10 +438,7 @@ func parseArgs(args []string) (options, string) {
 		}
 		switch name {
 		case "-p", "--print":
-			o.print = true
-			if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
-				i++ // the prompt
-			}
+			o.print = true // a switch: the prompt is a positional argument
 		case "--output-format":
 			o.outputFormat = next()
 		case "--settings":
@@ -455,8 +464,31 @@ func parseArgs(args []string) (options, string) {
 		if missing {
 			return o, fmt.Sprintf("option '%s' argument missing", name)
 		}
+		// A variadic option goes on taking arguments until the next option,
+		// unless its value was written as --flag=value. A prompt that ends up
+		// here is lost, and real claude (2.1.354) exits 1 with this message.
+		for kind == variadic && !hasVal && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+			i++
+			if !variadicValue(name, args[i]) {
+				return o, fmt.Sprintf("%q was read as a value of %s, not as a prompt", args[i], name)
+			}
+			if name == "--mcp-config" {
+				o.mcpConfig = append(o.mcpConfig, args[i])
+			}
+		}
 	}
 	return o, ""
+}
+
+// variadicValue reports whether v can be a further value of the variadic
+// option name: a file or inline JSON for --mcp-config, else a directory.
+func variadicValue(name, v string) bool {
+	if name == "--mcp-config" {
+		_, err := readJSONSource(v)
+		return err == nil
+	}
+	fi, err := os.Stat(v)
+	return err == nil && fi.IsDir()
 }
 
 // layer is a parsed settings object.

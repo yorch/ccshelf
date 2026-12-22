@@ -524,7 +524,7 @@ func (s *session) failSource(label string, err error, src profile.Source) {
 			mcp = append(mcp, oc.Protect.MCP...)
 		}
 	}
-	msg := "LOUD WARNING: nothing is known about the plugins and MCP servers it protects, so none are enforced for it. A profile may mask a plugin or MCP server that it protects"
+	msg := "No protection applies for this source: nothing is known about the plugins and MCP servers it protects. A profile may mask a plugin or MCP server that it protects"
 	if len(plugins)+len(mcp) > 0 {
 		s.assumedPlugins = append(s.assumedPlugins, plugins...)
 		s.assumedMCP = append(s.assumedMCP, mcp...)

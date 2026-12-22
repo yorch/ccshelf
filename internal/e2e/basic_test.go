@@ -1,6 +1,10 @@
 package e2e
 
 import (
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -69,4 +73,27 @@ func TestShellInit(t *testing.T) {
 	contains(t, "shell-init bash", r.Stdout, "cs-mine", "ccshelf run")
 	r = s.mustRun("shell-init", "pwsh")
 	contains(t, "shell-init pwsh", r.Stdout, "cs-mine")
+}
+
+// The generated function passes a prompt on, also when the profile adds the
+// variadic options --mcp-config and --add-dir.
+func TestShellFunctionKeepsThePrompt(t *testing.T) {
+	sh, err := exec.LookPath("bash")
+	if err != nil || runtime.GOOS == "windows" {
+		t.Skip("needs bash")
+	}
+	s := newSandbox(t)
+	write(t, filepath.Join(s.ConfigDir(), "prompts", "i.md"), "Text.\n")
+	write(t, filepath.Join(s.ConfigDir(), "mcp", "registry.toml"), "[servers.docs]\ntype = \"stdio\"\ncommand = \"docs-server\"\n")
+	s.writeProfile("mine", "name = \"mine\"\n[mcp]\nservers = [\"docs\"]\n[instructions]\nfiles = [\"prompts/i.md\"]\n")
+	script := s.mustRun("shell-init", "bash").Stdout + "\ncs-mine 'fix the bug'\n"
+	cmd := exec.Command(sh, "--noprofile", "--norc", "-c", script)
+	cmd.Dir, cmd.Env = s.Work, s.env()
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	inv := s.launches()
+	if len(inv) != 1 || !hasArg(inv[0].Argv, "--mcp-config") || !hasArg(inv[0].Argv, "--add-dir") || !slices.Equal(inv[0].Prompt, []string{"fix the bug"}) {
+		t.Fatalf("%+v", inv)
+	}
 }
