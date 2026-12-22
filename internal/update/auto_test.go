@@ -271,6 +271,46 @@ func TestAutoHardTimeout(t *testing.T) {
 	}
 }
 
+// [update] require_signature applies to the automatic install too: without
+// cosign it says why and installs nothing.
+func TestAutoInstallRequireSignature(t *testing.T) {
+	ctx := context.Background()
+	t.Run("without cosign", func(t *testing.T) {
+		fx := newFixture(t, "0.1.0")
+		fx.u.RequireSignature = true
+		fx.release("v0.1.1", false)
+		var s said
+		fx.u.Auto(ctx, install(true), s.say)
+		if readFile(t, fx.exe) != string(fakeBinary("0.1.0")) {
+			t.Fatal("installed without a signature check")
+		}
+		if !strings.Contains(s.String(), "did not install 0.1.1") || !strings.Contains(s.String(), "require_signature needs cosign") || strings.Contains(s.String(), "updating") {
+			t.Errorf("output = %q", s.String())
+		}
+		fx.noLeftovers()
+	})
+	t.Run("with cosign", func(t *testing.T) {
+		fx := newFixture(t, "0.1.0")
+		fx.u.RequireSignature = true
+		r := fx.release("v0.1.1", false)
+		r.assets[SignatureName] = []byte("{}")
+		fx.u.LookCosign = func() (string, bool) { return "/fake/cosign", true }
+		verr := ErrSignature
+		fx.u.VerifyCosign = func(context.Context, string, []string, string, string, string, string) error { return verr }
+		var s said
+		fx.u.Auto(ctx, install(true), s.say)
+		if readFile(t, fx.exe) != string(fakeBinary("0.1.0")) || !strings.Contains(s.String(), "automatic update failed") {
+			t.Fatalf("a bad signature: exe %q, output %q", readFile(t, fx.exe), s.String())
+		}
+		verr, s = nil, said{}
+		fx.now = fx.now.Add(48 * time.Hour)
+		fx.u.Auto(ctx, install(true), s.say)
+		if readFile(t, fx.exe) != string(fakeBinary("0.1.1")) || !strings.Contains(s.String(), "SHA-256 and signature") {
+			t.Errorf("a good signature: exe %q, output %q", readFile(t, fx.exe), s.String())
+		}
+	})
+}
+
 func TestAutoInstall(t *testing.T) {
 	ctx := context.Background()
 	t.Run("same minor: installs, takes effect next time", func(t *testing.T) {
@@ -283,6 +323,9 @@ func TestAutoInstall(t *testing.T) {
 		}
 		if !strings.Contains(s.String(), "updating 0.1.0 -> 0.1.1") || !strings.Contains(s.String(), "ccshelf updated to 0.1.1") || !strings.Contains(s.String(), "next time") {
 			t.Errorf("output = %q", s.String())
+		}
+		if !strings.Contains(s.String(), "SHA-256 only") || !strings.Contains(s.String(), "cosign") {
+			t.Errorf("the result line does not say that the signature was not checked: %q", s.String())
 		}
 		if fx.u.Current != "0.1.0" {
 			t.Error("the running process keeps its own version")

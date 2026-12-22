@@ -1075,6 +1075,37 @@ expect_not_installed "--require-signature without cosign installs nothing"
 inst -- --version "$TAG" --require-signature --dry-run
 expect_fail "--require-signature without cosign fails a dry run too" "cosign is not on PATH"
 
+# ---- a cut-off download (`curl | sh` runs what arrived) ------------------------------------------------
+# Every prefix must fail and install nothing: the whole script is one brace group.
+PIPE="$ROOT/piped"
+piped() { # name bytes-to-keep: pipes the first bytes of the installer into the shell; sets OUT and RC
+  mkdir -p "$PIPE/$1/home" "$PIPE/$1/tmpdir"
+  OUT="$(head -c "$2" "$INSTALL" | env -i HOME="$PIPE/$1/home" TMPDIR="$PIPE/$1/tmpdir" PATH="$TOOLS" \
+    "$TEST_SH" -s -- --base-url "$BASE" --bin-dir "$PIPE/$1/bin" --version "$TAG" 2>&1)"
+  RC=$?
+}
+SIZE="$(wc -c <"$INSTALL" | tr -d ' ')"
+END_LINE="$(tail -n 1 "$INSTALL" | wc -c | tr -d ' ')"
+bad=""
+cuts="100 $((SIZE - END_LINE))"
+c=1000
+while [ "$c" -lt "$((SIZE - END_LINE))" ]; do
+  cuts="$cuts $c"
+  c=$((c + 1000))
+done
+for c in $cuts; do
+  piped cut "$c"
+  if [ "$RC" -eq 0 ] || [ -e "$PIPE/cut/bin" ] || [ -n "$(ls -A "$PIPE/cut/tmpdir")" ]; then bad="$bad $c"; fi
+done
+[ -z "$bad" ] && pass "a cut-off installer fails and does nothing, wherever the cut is" ||
+  fail "a cut-off installer fails and does nothing, wherever the cut is" "ran or exited 0 when cut at byte:$bad"
+piped whole "$SIZE"
+if [ "$RC" -eq 0 ] && [ "$("$PIPE/whole/bin/ccshelf" version 2>/dev/null)" = "ccshelf v$BARE fake build" ]; then
+  pass "the whole installer works when piped into sh"
+else
+  fail "the whole installer works when piped into sh" "exit $RC"
+fi
+
 # ---- the https code path (fake curl) ---------------------------------------------------------------
 # curl_problems LOG: checks every recorded curl call as flag/value PAIRS, not just tokens: -q is the
 # very first argument, --proto and --proto-redir are followed by =https, --fail and --location are

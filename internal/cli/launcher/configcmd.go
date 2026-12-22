@@ -160,6 +160,7 @@ type configUpdate struct {
 	BaseURL            string   `json:"base_url,omitempty"`
 	CosignIdentityRepo string   `json:"cosign_identity_repo,omitempty"`
 	AssetHosts         []string `json:"asset_hosts"`
+	RequireSignature   bool     `json:"require_signature"`
 }
 
 type configCatalog struct {
@@ -187,7 +188,7 @@ func configData(path string, exists bool, cfg *config.Config) configDoc {
 		Update: configUpdate{
 			Mode: cfg.Update.EffectiveMode(), Interval: config.FormatInterval(cfg.Update.EffectiveInterval()),
 			BaseURL: cfg.Update.BaseURL, CosignIdentityRepo: cfg.Update.CosignIdentityRepo,
-			AssetHosts: append([]string{}, cfg.Update.AssetHosts...),
+			AssetHosts: append([]string{}, cfg.Update.AssetHosts...), RequireSignature: cfg.Update.RequireSignature,
 		},
 		Catalog:        configCatalog{cfg.Catalog.RemoteURL},
 		Accounts:       []configAccount{},
@@ -313,6 +314,9 @@ func printConfig(cc *clicore.Context, path string, exists bool, cfg *config.Conf
 		if kv[1] != "" {
 			p("  %s: %s", kv[0], s(kv[1]))
 		}
+	}
+	if cfg.Update.RequireSignature {
+		p("  require_signature: true")
 	}
 	p("Accounts:")
 	if len(cfg.Accounts) == 0 {

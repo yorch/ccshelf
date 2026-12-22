@@ -5,7 +5,8 @@
 # docker:// references must be pinned by digest (@sha256:...).
 #
 # Block style (`- uses: a/b@sha # v1.2.3`) and flow style (`- { uses: a/b@sha, with: {} }`)
-# are both handled.
+# are both handled. Other spellings of the key that YAML accepts (`"uses": x`, `uses : x`)
+# and a value on the next line are refused: this line-based check cannot read them.
 #
 # The comment-to-SHA check asks the GitHub API through `gh` (GH_HOST selects a GHES
 # instance). It is skipped with a notice when `gh` is missing, the network is
@@ -32,6 +33,8 @@ if [ ${#files[@]} -eq 0 ]; then
 fi
 
 ZERO_SHA=0000000000000000000000000000000000000000
+# A `uses` key in quotes or with whitespace before the colon.
+ODD_USES="(^|[^A-Za-z0-9_-])([\"']uses[\"'][[:space:]]*|uses[[:space:]]+):"
 status=0
 checked=0
 verified=0
@@ -95,18 +98,27 @@ for f in "${files[@]}"; do
     lineno=$((lineno + 1))
     # Match `uses:` anywhere in the line (block or flow style), ignoring comment-only lines.
     case "$line" in
-      *uses:*) ;;
+      *uses*) ;;
       *) continue ;;
     esac
     stripped="${line#"${line%%[![:space:]]*}"}"
     case "$stripped" in '#'*) continue ;; esac
     code="${line%%#*}" # drop the trailing comment
+    if [[ "$code" =~ $ODD_USES ]]; then
+      echo "$f:$lineno: write the key as plain 'uses:', without quotes or a space before the colon: $stripped" >&2
+      status=1
+      continue
+    fi
     case "$code" in *uses:*) ;; *) continue ;; esac
     ref="${code#*uses:}"
     ref="${ref%%,*}" # flow style: stop at the next key
     ref="${ref%%\}*}"
     ref="$(printf '%s' "$ref" | tr -d '"'"'"' ' | tr -d '[:space:]')"
-    [ -n "$ref" ] || continue
+    if [ -z "$ref" ]; then
+      echo "$f:$lineno: 'uses:' has no value on its own line" >&2
+      status=1
+      continue
+    fi
     checked=$((checked + 1))
     case "$ref" in
       ./*) continue ;;

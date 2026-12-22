@@ -159,6 +159,13 @@ func (u *Updater) autoInstall(ctx context.Context, o AutoOptions, rel Release, s
 	}
 	ictx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	// Decided before the "updating" line: nothing is going to be updated.
+	if err := u.CheckSignatureRequirement(Request{}); err != nil {
+		if o.TTY {
+			say("ccshelf: did not install " + rel.Version.String() + " (" + shortReason(err) + ")")
+		}
+		return false
+	}
 	if o.TTY {
 		say(fmt.Sprintf("ccshelf: updating %s -> %s ...", plan.Current, rel.Version))
 	}
@@ -170,7 +177,11 @@ func (u *Updater) autoInstall(ctx context.Context, o AutoOptions, rel Release, s
 		return false
 	}
 	if o.TTY {
-		say(fmt.Sprintf("ccshelf updated to %s (the previous version is kept as %s). The new version takes effect the next time you run ccshelf", res.To, res.Backup))
+		checked := "verified: SHA-256 and signature"
+		if res.Signature != "cosign" {
+			checked = "verified: SHA-256 only, because ccshelf did not find cosign to check the signature"
+		}
+		say(fmt.Sprintf("ccshelf updated to %s (%s). The previous version is kept as %s. The new version takes effect the next time you run ccshelf", res.To, checked, res.Backup))
 	}
 	return true
 }

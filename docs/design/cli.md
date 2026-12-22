@@ -109,6 +109,7 @@ In a terminal, bare `ccshelf config` is a menu (add a source, change a pin, remo
   - `trust.require_pin` turned off
   - `trust.trust_project_profiles` turned on
   - `update.mode` set to `install`
+  - `update.require_signature` turned off
   - a new or re-pinned git source whose ref is not a tag or full commit id (possible only while `require_pin` is off)
   - a git source that is added with `--branch`, or switched to a branch or to another branch (D-55). The branch can move, but every new commit still needs trust.
 

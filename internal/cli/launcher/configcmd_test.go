@@ -104,14 +104,17 @@ func TestConfigPathShowAndLs(t *testing.T) {
 		t.Errorf("ls: %s", h.out)
 	}
 
-	h.writeConfig(baseConfig + "\n[update]\nmode = \"notify\"\n")
+	h.writeConfig(baseConfig + "\n[update]\nmode = \"notify\"\nrequire_signature = true\n")
 	h.mustRun("config", "show")
-	for _, want := range []string{"1. git https://example.com/acme/data.git", "ref: v1.0.0", "mode: notify", "interval: 24h (default)"} {
+	for _, want := range []string{"require_signature: true", "1. git https://example.com/acme/data.git", "ref: v1.0.0", "mode: notify", "interval: 24h (default)"} {
 		if !strings.Contains(h.out.String(), want) {
 			t.Errorf("show lacks %q:\n%s", want, h.out)
 		}
 	}
 	h.mustRun("config", "show", "--json")
+	if !strings.Contains(h.out.String(), `"require_signature": true`) && !strings.Contains(h.out.String(), `"require_signature":true`) {
+		t.Errorf("show --json lacks require_signature: %s", h.out)
+	}
 	var env struct {
 		Kind string
 		Data struct {

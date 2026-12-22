@@ -198,6 +198,7 @@ extract() { # archive dir
     elif command -v 7z >/dev/null 2>&1; then
       7z x -y "-o$dir" "$archive" "$BIN" >/dev/null || die "cannot extract $BIN from $ARCHIVE"
     elif command -v powershell.exe >/dev/null 2>&1; then
+      # shellcheck disable=SC2016 # PowerShell expands these variables, not the shell
       ARCHIVE_PATH="$archive" DEST_PATH="$dir" powershell.exe -NoProfile -Command \
         'Expand-Archive -LiteralPath $env:ARCHIVE_PATH -DestinationPath $env:DEST_PATH -Force' ||
         die "cannot extract $ARCHIVE"

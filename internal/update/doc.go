@@ -19,7 +19,8 @@
 //     (checksums.txt.sigstore.json) must also verify against the identity
 //     https://<host>/<repo>/.github/workflows/release.yml@refs/tags/<tag> and
 //     the GitHub Actions OIDC issuer. A failure aborts the update. With
-//     RequireSignature a missing cosign is an error too.
+//     RequireSignature (--require-signature, or [update] require_signature) a
+//     missing cosign is an error too.
 //   - Only the ccshelf (ccshelf.exe) entry of the archive is extracted, with
 //     traversal, links, unknown entries and oversize rejected, into a file next
 //     to the running binary. The file must report the expected version before

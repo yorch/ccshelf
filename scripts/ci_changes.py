@@ -116,6 +116,7 @@ RULES = [
     ("exact", "scripts/test_ci_changes.py", _DOCS),
     # Action pin tooling.
     ("exact", "scripts/check-pins.sh", ("workflows",)),
+    ("exact", "scripts/test_check_pins.py", ("workflows",)),
     ("exact", "scripts/pin-actions.sh", ("workflows",)),
     # Repository-wide text conventions touch the EOL check, the Go golden files and the
     # starter template.

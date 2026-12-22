@@ -27,7 +27,8 @@ const (
 	KindNotWritable
 	// KindSignatureRequired is --require-signature without a usable cosign.
 	KindSignatureRequired
-	// KindLocked is another update in progress.
+	// KindLocked is another update in progress, or one that replaced the
+	// binary after this update was planned.
 	KindLocked
 	// KindNoBackup is a rollback without a previous binary.
 	KindNoBackup

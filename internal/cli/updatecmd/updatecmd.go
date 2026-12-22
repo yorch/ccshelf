@@ -89,8 +89,9 @@ The archive's SHA-256 must match checksums.txt of the same release. The
 command gets checksums.txt over HTTPS without credentials. If cosign is on
 PATH, the command also verifies the keyless signature of checksums.txt against
 the project's release workflow. A mismatch stops the update. With
---require-signature, a missing cosign is an error. The command keeps the
-previous binary as <name>.old. --rollback restores it.
+--require-signature, or require_signature = true in [update] of config.toml, a
+missing cosign is an error. The command keeps the previous binary as
+<name>.old. --rollback restores it.
 
 Nothing contacts the network unless you run this command or set [update] mode
 in config.toml (off by default). Without --force, the command does not replace
@@ -112,7 +113,7 @@ these, and prints the correct command instead:
 	fl.BoolVar(&f.rollback, "rollback", false, "restore the previous binary kept by the last update")
 	fl.BoolVar(&f.yes, "yes", false, "do not ask for confirmation")
 	fl.BoolVar(&f.force, "force", false, "also replace a package-managed or development build, or reinstall the same version (never installs an older release)")
-	fl.BoolVar(&f.allowDowngrade, "allow-downgrade", false, "allow --version to install an older release")
+	fl.BoolVar(&f.allowDowngrade, "allow-downgrade", false, "allow an older release, named with --version or offered as the latest")
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
 		cc, err := c.get()
 		if err != nil {
@@ -131,23 +132,33 @@ these, and prints the correct command instead:
 // ---- wiring ------------------------------------------------------------
 
 // loadConfig reads the user's configuration for the [update] section. A
-// configuration that cannot be read is reported as a warning and replaced by
-// the defaults: "ccshelf update" is how a broken installation gets fixed, so
-// it must not depend on the file being valid.
-func loadConfig(cc *clicore.Context) (*config.Config, string) {
-	path := cc.G.ConfigPath
-	if path == "" {
-		p, err := config.Path()
-		if err != nil {
-			return config.Default(), ""
-		}
-		path = p
-	}
-	cfg, err := config.Load(path)
+// problem elsewhere in the file is only a warning, because "ccshelf update" is
+// how a broken installation gets fixed: ccshelf then reads [update] on its
+// own. A section that cannot be read is an error. The defaults must not
+// replace it silently, because it can name the download source and the signer.
+func loadConfig(cc *clicore.Context) (cfg *config.Config, warn string, err error) {
+	path, err := cc.ConfigPath()
 	if err != nil {
-		return config.Default(), err.Error()
+		return nil, "", err
 	}
-	return cfg, ""
+	raw, err := config.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return config.Default(), "", nil
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	cfg, perr := config.Parse(raw, path)
+	if perr == nil {
+		return cfg, "", nil
+	}
+	upd, err := config.ParseUpdate(raw, path)
+	if err != nil {
+		return nil, "", err
+	}
+	cfg = config.Default()
+	cfg.Update = upd
+	return cfg, perr.Error(), nil
 }
 
 func (c *command) current() string {
@@ -169,20 +180,24 @@ func (c *command) newUpdater(cc *clicore.Context, cfg *config.Config) (*update.U
 	loop := c.opt.AllowLoopbackHTTP || config.LoopbackHTTPAllowed
 	src, err := update.NewSource(c.repo(), cfg.Update.BaseURL, loop)
 	if err != nil {
-		return nil, err
+		return nil, withHint(err, "check [update] base_url in config.toml")
 	}
 	// The signer identity is the compiled-in repository unless the user named
 	// another one; base_url only moves bytes and never changes who signs.
 	if src, err = src.WithSigner(cfg.Update.CosignIdentityRepo); err != nil {
-		return nil, err
+		return nil, withHint(err, "check [update] cosign_identity_repo in config.toml")
 	}
 	if src, err = src.WithAssetHosts(cfg.Update.AssetHosts); err != nil {
-		return nil, err
+		return nil, withHint(err, "check [update] asset_hosts in config.toml")
 	}
 	stateDir := c.opt.StateDir
 	if stateDir == "" {
 		if stateDir, err = cache.Dir(); err != nil {
-			return nil, fmt.Errorf("preparing the cache directory: %w", err)
+			err = fmt.Errorf("preparing the cache directory: %w", err)
+			if os.Geteuid() == 0 { // sudo can keep the HOME of the calling user
+				err = withHint(err, "if you used sudo, use sudo -H")
+			}
+			return nil, err
 		}
 	}
 	goos, goarch := c.opt.GOOS, c.opt.GOARCH
@@ -222,7 +237,10 @@ func (c *command) newUpdater(cc *clicore.Context, cfg *config.Config) (*update.U
 			GOPATH:      cc.Getenv("GOPATH"),
 			InContainer: inContainer(cc),
 		},
-		LookCosign:   look,
+		LookCosign: look,
+
+		RequireSignature: cfg.Update.RequireSignature,
+
 		Environ:      cc.Environ,
 		StateDir:     stateDir,
 		Now:          cc.Now,
@@ -294,13 +312,21 @@ func (c *command) run(ctx context.Context, cc *clicore.Context, f *flags) error 
 	if err := checkFlags(f); err != nil {
 		return err
 	}
-	cfg, cfgWarn := loadConfig(cc)
+	cfg, cfgWarn, err := loadConfig(cc)
+	if err != nil {
+		if !f.rollback {
+			return ui.Failure(withHint(fmt.Errorf("cannot read the [update] settings, which can name the download source and the signer: %w", err),
+				"correct the file. To ignore it and use the default download source and signer, add: --config %s", os.DevNull))
+		}
+		// A rollback downloads nothing, so it needs none of these settings.
+		cfg, cfgWarn = config.Default(), err.Error()
+	}
 	if cfgWarn != "" {
-		status(cc, ui.LevelWarn, "ignoring the configuration file: %s", cfgWarn)
+		status(cc, ui.LevelWarn, "the configuration file is not valid, and this command uses only its [update] section: %s", cfgWarn)
 	}
 	u, err := c.newUpdater(cc, cfg)
 	if err != nil {
-		return ui.Failure(withHint(err, "check [update] base_url in config.toml"))
+		return ui.Failure(err)
 	}
 	if f.rollback {
 		return c.rollback(ctx, cc, u, f)
@@ -328,7 +354,9 @@ func (c *command) run(ctx context.Context, cc *clicore.Context, f *flags) error 
 		rep.Action = "check"
 		return c.printCheck(cc, plan, rep)
 	}
-	if plan.UpToDate && !f.force {
+	// A withdrawn release leaves an older one as the latest. PlanFor calls that
+	// up to date, but --allow-downgrade asks for it.
+	if plan.UpToDate && !f.force && !(plan.Downgrade && f.allowDowngrade) {
 		rep.Action = "up-to-date"
 		if cc.Mode.JSON {
 			return ui.WriteJSON(cc.Streams.Out, "update", rep)
@@ -517,6 +545,9 @@ func (c *command) confirm(ctx context.Context, cc *clicore.Context, p *update.Pl
 			rec.Bool(w)
 		}
 		rec.Bool("--yes")
+		if cc.G.ConfigPath != "" {
+			rec.Flag("--config", cc.G.ConfigPath)
+		}
 		if err := rec.Print(cc.Streams.Err, cc.GOOS); err != nil {
 			status(cc, ui.LevelWarn, "cannot print the equivalent command: %v", err)
 		}
@@ -572,6 +603,9 @@ func (c *command) rollback(ctx context.Context, cc *clicore.Context, u *update.U
 			rec.Bool("--force") // an unchecked backup is only restored with --force
 		}
 		rec.Bool("--yes")
+		if cc.G.ConfigPath != "" {
+			rec.Flag("--config", cc.G.ConfigPath)
+		}
 		_ = rec.Print(cc.Streams.Err, cc.GOOS)
 	}
 	if err := u.Rollback(rp); err != nil {
@@ -630,6 +664,27 @@ func mapError(cc *clicore.Context, err error, f *flags, p *update.Plan) error {
 	return ui.Failure(err)
 }
 
+// elevatedConfig is the --config value of the elevated command, or "". The
+// elevated process can have another home directory, where it would miss the
+// user's [update] settings (the download source and the signer).
+func elevatedConfig(cc *clicore.Context) string {
+	path := cc.G.ConfigPath
+	if path == "" {
+		p, err := config.Path()
+		if err != nil {
+			return ""
+		}
+		if _, err := os.Stat(p); err != nil {
+			return ""
+		}
+		path = p
+	}
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	return path
+}
+
 // elevatedAdvice is the exact command to run with higher privileges.
 func elevatedAdvice(cc *clicore.Context, dir string, f *flags, p *update.Plan) string {
 	exe := filepath.Join(dir, "ccshelf")
@@ -653,6 +708,9 @@ func elevatedAdvice(cc *clicore.Context, dir string, f *flags, p *update.Plan) s
 	default:
 		words = append(words, f.consentFlags()...)
 	}
+	if p := elevatedConfig(cc); p != "" {
+		words = append(words, "--config", p)
+	}
 	cmdline, err := ui.Join(sh, words)
 	if err != nil {
 		cmdline = strings.Join(words, " ")
@@ -660,5 +718,5 @@ func elevatedAdvice(cc *clicore.Context, dir string, f *flags, p *update.Plan) s
 	if cc.GOOS == "windows" {
 		return fmt.Sprintf("you cannot write to %s, so run this in a terminal started as Administrator: %s", dir, cmdline)
 	}
-	return fmt.Sprintf("you cannot write to %s, so run: sudo %s", dir, cmdline)
+	return fmt.Sprintf("you cannot write to %s, so run: sudo -H %s", dir, cmdline)
 }

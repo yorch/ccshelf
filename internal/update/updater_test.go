@@ -392,7 +392,12 @@ func TestNewBinaryMustReportTheExpectedVersion(t *testing.T) {
 	} {
 		fx := newFixture(t, "0.1.0")
 		fx.release("v0.2.0", false)
-		fx.u.RunVersion = run
+		fx.u.RunVersion = func(ctx context.Context, path string, env []string) (string, error) {
+			if path == fx.exe { // the installed binary still answers
+				return runVersionFromContent(ctx, path, env)
+			}
+			return run(ctx, path, env)
+		}
 		_, err := fx.apply(Request{})
 		mustKind(t, err, KindVerify)
 		if readFile(t, fx.exe) != string(fakeBinary("0.1.0")) {
@@ -400,6 +405,61 @@ func TestNewBinaryMustReportTheExpectedVersion(t *testing.T) {
 		}
 		fx.noLeftovers()
 	}
+}
+
+// Two updates can both be planned before either takes the lock. The second one
+// must not act on its stale plan: it would install an older version without
+// --allow-downgrade, or replace the rollback copy with the version just
+// installed.
+func TestApplyRefusesAPlanMadeBeforeAnotherUpdate(t *testing.T) {
+	ctx := context.Background()
+	for name, second := range map[string]string{"newer installed meanwhile": "v0.3.0", "same version installed meanwhile": "v0.2.0"} {
+		t.Run(name, func(t *testing.T) {
+			fx := newFixture(t, "0.1.0")
+			fx.release("v0.2.0", false)
+			if second != "v0.2.0" {
+				fx.release(second, false)
+			}
+			waiting, err := fx.u.Discover(ctx, Request{Version: "v0.2.0"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			other, err := fx.u.Discover(ctx, Request{Version: second})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := fx.u.Apply(ctx, other, Request{}, nil); err != nil {
+				t.Fatal(err)
+			}
+			_, err = fx.u.Apply(ctx, waiting, Request{}, nil)
+			e := mustKind(t, err, KindLocked)
+			if !strings.Contains(e.Msg, "changed from version 0.1.0") {
+				t.Errorf("message = %q", e.Msg)
+			}
+			if got := readFile(t, fx.exe); got != string(fakeBinary(strings.TrimPrefix(second, "v"))) {
+				t.Errorf("exe = %q: the stale plan was applied", got)
+			}
+			if got := readFile(t, fx.exe+BackupSuffix); got != string(fakeBinary("0.1.0")) {
+				t.Errorf("backup = %q: the rollback copy was lost", got)
+			}
+		})
+	}
+	t.Run("a binary that does not run", func(t *testing.T) {
+		fx := newFixture(t, "0.1.0")
+		fx.release("v0.2.0", false)
+		p, err := fx.u.Discover(ctx, Request{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(fx.exe, []byte("something else"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		_, err = fx.u.Apply(ctx, p, Request{}, nil)
+		mustKind(t, err, KindFailure)
+		if readFile(t, fx.exe) != "something else" {
+			t.Error("replaced a file that is not the running ccshelf")
+		}
+	})
 }
 
 func TestReleaseWithoutAnAssetForThisPlatform(t *testing.T) {
@@ -487,8 +547,7 @@ func TestPackageManagedAndDevBuilds(t *testing.T) {
 	})
 	t.Run("dev build", func(t *testing.T) {
 		for _, cur := range []string{"dev", "0.1.0+dirty", "v0.0.0-20260101120000-abcdef123456", ""} {
-			fx := newFixture(t, "0.1.0")
-			fx.u.Current = cur
+			fx := newFixture(t, cur)
 			fx.release("v0.2.0", false)
 			p, err := fx.u.Discover(context.Background(), Request{})
 			if err != nil || !p.Dev || p.UpToDate {
@@ -496,7 +555,7 @@ func TestPackageManagedAndDevBuilds(t *testing.T) {
 			}
 			_, err = fx.u.Apply(context.Background(), p, Request{}, nil)
 			mustKind(t, err, KindManaged)
-			if readFile(t, fx.exe) != string(fakeBinary("0.1.0")) {
+			if readFile(t, fx.exe) != string(fakeBinary(cur)) {
 				t.Errorf("%q: the binary changed", cur)
 			}
 			if _, err := fx.u.Apply(context.Background(), p, Request{Force: true}, nil); err != nil {

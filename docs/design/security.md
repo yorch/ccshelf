@@ -85,7 +85,7 @@ The catalog site renders sidecar and marketplace text with `textContent` and a s
 **Updates (D-40).** The tool never contacts the network on its own. `ccshelf update` is explicit, and the automatic check (`[update] mode`) is off by default and opt-in. An update:
 - Is downloaded over HTTPS without credentials.
 - Must match the SHA-256 in `checksums.txt` of the same release.
-- Must also pass `cosign verify-blob` against the release workflow's exact identity when cosign is installed (`--require-signature` makes cosign mandatory).
+- Must also pass `cosign verify-blob` against the release workflow's exact identity when cosign is installed (`--require-signature` or `[update] require_signature = true` makes cosign mandatory).
 - Is extracted as the single expected entry into a private file next to the binary.
 - Is run once with `version --json` before it replaces anything.
 - Never replaces a binary a package manager owns.

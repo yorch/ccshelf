@@ -65,8 +65,8 @@ func (c *command) auto(cmd *cobra.Command, cachedOnly bool) {
 	if err != nil {
 		return
 	}
-	cfg, warn := loadConfig(cc)
-	if warn != "" || cfg.Update.EffectiveMode() == config.UpdateOff {
+	cfg, warn, err := loadConfig(cc)
+	if err != nil || warn != "" || cfg.Update.EffectiveMode() == config.UpdateOff {
 		return
 	}
 	o := update.AutoOptions{
