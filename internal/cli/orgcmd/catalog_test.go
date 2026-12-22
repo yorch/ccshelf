@@ -220,3 +220,20 @@ func TestSearchHostileText(t *testing.T) {
 		t.Errorf("escape sequence reached the terminal: %q", r.out)
 	}
 }
+
+func TestNoSiteKeepsFilesItDidNotGenerate(t *testing.T) {
+	h := newHarness(t, copyExample(t))
+	dest := t.TempDir()
+	if r := h.run("catalog", "build", "--out", dest); r.code != 0 {
+		t.Fatal(r.err)
+	}
+	const own = "<!doctype html>\n<script src=\"app.js\"></script>\n"
+	write(t, dest, "index.html", own)
+	r := h.run("catalog", "build", "--out", dest, "--no-site")
+	if r.code != 0 || !strings.Contains(r.out, "kept index.html") || !strings.Contains(r.out, "removed the stale app.js") {
+		t.Errorf("%d\n%s\n%s", r.code, r.out, r.err)
+	}
+	if got := read(t, dest, "index.html"); got != own {
+		t.Errorf("index.html = %q", got)
+	}
+}

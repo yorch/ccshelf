@@ -337,3 +337,22 @@ func TestWriteForBrowser(t *testing.T) {
 	}
 	t.Logf("wrote %s", out)
 }
+
+func TestIsGenerated(t *testing.T) {
+	for name, data := range fileMap(t, fixtureCatalog(t)) {
+		want := name != "catalog.json"
+		if got := IsGenerated(name, []byte(data)); got != want {
+			t.Errorf("IsGenerated(%s) = %v, want %v", name, got, want)
+		}
+		if got := IsGenerated(name, []byte(strings.ReplaceAll(data, "\n", "\r\n"))); got != want {
+			t.Errorf("CRLF: IsGenerated(%s) = %v, want %v", name, got, want)
+		}
+	}
+	for name, data := range map[string]string{
+		"index.html": "<!doctype html><script src=\"app.js\"></script>", "app.js": "alert(1)\n", "style.css": ":root {}\n", "other": "",
+	} {
+		if IsGenerated(name, []byte(data)) {
+			t.Errorf("hand-written %s counts as generated", name)
+		}
+	}
+}
