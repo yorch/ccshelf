@@ -96,6 +96,9 @@ type Context struct {
 	// Config holds the user's ui preferences read from config.toml, filled
 	// by the root command.
 	ConfigColor, ConfigInteractive string
+
+	// missingConfigWarned is true after WarnMissingConfig printed its warning.
+	missingConfigWarned bool
 }
 
 // UIPrefs reads the [ui] section of the configuration file (--config or the

@@ -451,7 +451,7 @@ func (s *session) newNamespaces(ctx context.Context, prepared bool, destination 
 		for i, sc := range s.cfg.Sources {
 			switch sc.Type {
 			case config.SourceGit:
-				label := fmt.Sprintf("sources[%d] (git %s)", i, ui.Sanitize(sc.URL))
+				label := fmt.Sprintf("source %d (git %s)", i+1, ui.Sanitize(sc.URL))
 				g, err := factory(gitOptions(sc, s.cfg.Trust.RequirePin))
 				if err == nil {
 					err = s.prepareNewCached(ctx, g, sc)
@@ -462,7 +462,7 @@ func (s *session) newNamespaces(ctx context.Context, prepared bool, destination 
 				}
 				s.addShared(label, g)
 			case config.SourcePlugin:
-				s.failSource(fmt.Sprintf("sources[%d] (plugin %s)", i, ui.Sanitize(sc.Plugin)), errors.New("plugin namespaces have no verified offline cache, so use the full terminal new wizard or --from <parent> to prepare sources as part of content gathering"), nil)
+				s.failSource(fmt.Sprintf("source %d (plugin %s)", i+1, ui.Sanitize(sc.Plugin)), errors.New("plugin namespaces have no verified offline cache, so use the full terminal new wizard or --from <parent> to prepare sources as part of content gathering"), nil)
 			}
 		}
 	}

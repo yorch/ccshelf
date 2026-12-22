@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"strings"
 
 	"github.com/yorch/ccshelf/internal/account"
@@ -24,8 +25,23 @@ func (c *Context) ConfigPath() (string, error) {
 	return p, nil
 }
 
+// WarnMissingConfig warns, once per invocation, when --config names a file that
+// does not exist. Commands that only read the configuration then use the
+// defaults, and a typo would hide every source and account without a word.
+func (c *Context) WarnMissingConfig() {
+	if c.G.ConfigPath == "" || c.missingConfigWarned {
+		return
+	}
+	if _, err := os.Stat(c.G.ConfigPath); !errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	c.missingConfigWarned = true
+	fmt.Fprintln(c.Streams.Err, ui.Status(c.Mode, ui.LevelWarn,
+		ui.SanitizeLine(fmt.Sprintf("the --config file %s does not exist, so ccshelf uses the defaults", c.G.ConfigPath))))
+}
+
 // LoadConfig reads the user configuration file. A missing file gives the
-// defaults.
+// defaults, with a warning when --config names it.
 func (c *Context) LoadConfig() (*config.Config, string, error) {
 	p, err := c.ConfigPath()
 	if err != nil {
@@ -34,6 +50,7 @@ func (c *Context) LoadConfig() (*config.Config, string, error) {
 	// The errors of the config package already name the file.
 	raw, err := config.ReadFile(p)
 	if errors.Is(err, fs.ErrNotExist) {
+		c.WarnMissingConfig()
 		return config.Default(), p, nil
 	}
 	if err != nil {

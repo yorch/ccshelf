@@ -138,14 +138,20 @@ The directory defaults to ~/.claude-<name>.`,
 				Persisted: plan.Persisted, Default: makeDefault, Steps: lines, CommentsLost: wc.commentsDropped(),
 			})
 		}
-		okf(cc, "account %s uses %s", name, plan.Dir)
-		fmt.Fprintln(cc.Streams.Out, "One-time steps for you to run (ccshelf never touches credentials):")
-		for _, ln := range lines {
-			fmt.Fprintf(cc.Streams.Out, "  %s\n", ui.Sanitize(ln))
-		}
+		printAccountSteps(cc, plan, lines)
 		return nil
 	})
 	return c
+}
+
+// printAccountSteps prints the outcome of an account add and the steps the
+// user runs. lines is plan.Lines, whose first line repeats the outcome.
+func printAccountSteps(cc *clicore.Context, plan *account.Plan, lines []string) {
+	okf(cc, "account %s uses %s", plan.Name, plan.Dir)
+	fmt.Fprintln(cc.Streams.Out, "One-time steps for you to run (ccshelf never touches credentials):")
+	for _, ln := range lines[1:] {
+		fmt.Fprintf(cc.Streams.Out, "  %s\n", ui.Sanitize(ln))
+	}
 }
 
 func (l *launcher) accountLsCmd() *cobra.Command {
