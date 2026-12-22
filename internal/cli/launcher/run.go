@@ -326,34 +326,10 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 					"name only plugins of plugins.include of the profile"))
 			}
 		}
-		have := map[string]bool{}
-		for _, p := range installed {
-			have[p.ID] = true
-		}
-		var missing []string
-		for _, id := range m.Plugins.Include {
-			if have[id] || (!s.install.All && !slices.Contains(s.install.IDs, id)) {
-				continue
-			}
-			missing = append(missing, id)
-		}
-		if len(missing) > 0 {
-			for _, f := range r.Chain {
-				if f.Source.Kind() == profile.KindProject {
-					return nil, ui.Usage(errors.New("--install-missing does not work with a profile from a project source, because a project can name plugins that run code"))
-				}
-			}
-			fresh, err := s.installMissing(ctx, bin, missing, yes)
-			if err != nil {
-				return nil, err
-			}
-			if fresh != nil {
-				installed = fresh
-			}
-		}
 	}
 
-	// Policy capability matrix.
+	// Policy capability matrix. It comes before --install-missing, so that a
+	// launch that policy stops, or a plugin that it blocks, installs nothing.
 	pol, err := policy.Detect(ctx, s.l.opt.Policy)
 	if err != nil {
 		return nil, fmt.Errorf("reading managed policy: %w", err)
@@ -385,13 +361,53 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 		DenyMCPServers:         denyRoute,
 		Plugins:                m.Plugins.Include,
 	}
-	applied, err := matrix.Plan(needs, m.Policy.OnBlocked)
-	if err != nil {
+	plan := func(matrix *policy.Matrix) (*policy.Applied, error) {
+		applied, err := matrix.Plan(needs, m.Policy.OnBlocked)
 		var be *policy.BlockedError
 		if errors.As(err, &be) {
 			return nil, ui.Policy(withHint(err, "the profile has policy.on_blocked = \"fail\". Set it to \"warn\" to drop the blocked part instead"))
 		}
-		return nil, ui.Failure(err)
+		if err != nil {
+			return nil, ui.Failure(err)
+		}
+		return applied, nil
+	}
+	applied, err := plan(matrix)
+	if err != nil {
+		return nil, err
+	}
+
+	if s.install.On {
+		have := map[string]bool{}
+		for _, p := range installed {
+			have[p.ID] = true
+		}
+		var missing []string
+		for _, id := range m.Plugins.Include {
+			if have[id] || slices.Contains(applied.BlockedPlugins, id) || (!s.install.All && !slices.Contains(s.install.IDs, id)) {
+				continue
+			}
+			missing = append(missing, id)
+		}
+		if len(missing) > 0 {
+			for _, f := range r.Chain {
+				if f.Source.Kind() == profile.KindProject {
+					return nil, ui.Usage(errors.New("--install-missing does not work with a profile from a project source, because a project can name plugins that run code"))
+				}
+			}
+			fresh, err := s.installMissing(ctx, bin, missing, yes)
+			if err != nil {
+				return nil, err
+			}
+			if fresh != nil {
+				installed = fresh
+				// The fresh list can mark more plugins as required by the org.
+				matrix = policy.Evaluate(pol, installed)
+				if applied, err = plan(matrix); err != nil {
+					return nil, err
+				}
+			}
+		}
 	}
 	for _, w := range matrix.Warnings {
 		warn("policy: %s", w)
