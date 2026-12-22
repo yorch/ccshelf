@@ -47,6 +47,10 @@ func FunctionName(profile string) string { return Prefix + profile }
 // looks like, and "cmd" requires "windows"). An empty profile list yields a
 // script with only the header.
 func Generate(shell, goos string, profiles []string, exe string) (string, error) {
+	// "completion" calls this shell "powershell", so shell-init accepts both.
+	if shell == "powershell" {
+		shell = Pwsh
+	}
 	names, err := checkInputs(shell, goos, profiles, exe)
 	if err != nil {
 		return "", err
@@ -75,7 +79,8 @@ func Generate(shell, goos string, profiles []string, exe string) (string, error)
 	case Pwsh:
 		q := psQuote(exe)
 		for _, n := range names {
-			fmt.Fprintf(&b, "function %s { & %s run %s @args }\n", FunctionName(n), q, n)
+			// A function does not pass pipeline input to a command by itself.
+			fmt.Fprintf(&b, "function %s { if ($MyInvocation.ExpectingInput) { $input | & %s run %s @args } else { & %s run %s @args } }\n", FunctionName(n), q, n, q, n)
 		}
 	case Cmd:
 		for _, n := range names {
@@ -211,6 +216,9 @@ func psQuote(s string) string {
 // shims are replaced atomically. A symlink at a target path is refused. exe is
 // validated with the rules for cmd.exe on Windows.
 func WriteCmdShims(dir string, profiles []string, exe string) ([]string, error) {
+	if strings.HasPrefix(exe, "/") {
+		return nil, errors.New("cmd shims need ccshelf to run on Windows: run this command there")
+	}
 	names, err := checkInputs(Cmd, "windows", profiles, exe)
 	if err != nil {
 		return nil, err
@@ -233,6 +241,9 @@ func WriteCmdShims(dir string, profiles []string, exe string) ([]string, error) 
 	return written, nil
 }
 
+// syncFile is a test hook. Production code never reassigns it.
+var syncFile = (*os.File).Sync
+
 func writeFileAtomic(path string, data []byte) error {
 	if fi, err := os.Lstat(path); err == nil && fi.Mode()&os.ModeSymlink != 0 {
 		return fmt.Errorf("refusing to replace symlink %s", path)
@@ -249,6 +260,10 @@ func writeFileAtomic(path string, data []byte) error {
 	}
 	if _, err := tmp.Write(data); err != nil {
 		return fail(fmt.Errorf("writing %s: %w", name, err))
+	}
+	// Without this, a crash after the rename can leave an empty shim.
+	if err := syncFile(tmp); err != nil {
+		return fail(fmt.Errorf("syncing %s: %w", name, err))
 	}
 	if err := tmp.Close(); err != nil {
 		_ = os.Remove(name)

@@ -2,6 +2,6 @@
 # Defines one function per profile: cs-<profile> runs `ccshelf run <profile>`
 # and passes the remaining arguments through to claude.
 # Load it with: ccshelf shell-init pwsh | Out-String | Invoke-Expression
-function cs-frontend { & '/opt/it''s/ccshelf' run frontend @args }
-function cs-seo-2 { & '/opt/it''s/ccshelf' run seo-2 @args }
-function cs-sre { & '/opt/it''s/ccshelf' run sre @args }
+function cs-frontend { if ($MyInvocation.ExpectingInput) { $input | & '/opt/it''s/ccshelf' run frontend @args } else { & '/opt/it''s/ccshelf' run frontend @args } }
+function cs-seo-2 { if ($MyInvocation.ExpectingInput) { $input | & '/opt/it''s/ccshelf' run seo-2 @args } else { & '/opt/it''s/ccshelf' run seo-2 @args } }
+function cs-sre { if ($MyInvocation.ExpectingInput) { $input | & '/opt/it''s/ccshelf' run sre @args } else { & '/opt/it''s/ccshelf' run sre @args } }
