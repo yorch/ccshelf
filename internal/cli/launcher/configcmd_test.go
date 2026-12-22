@@ -235,7 +235,7 @@ func TestConfigSourcePinAndRm(t *testing.T) {
 	h := newHarness(t)
 	dir := filepath.Join(h.dirs["WORK"], "team")
 	h.writeConfig(baseConfig + "\n[[sources]]\ntype = \"dir\"\npath = " + tomlString(dir) + "\n")
-	h.mustRun("config", "source", "pin", "1", "--ref", "v1.1.0")
+	h.mustRun("config", "source", "pin", "1", "--ref", "v1.1.0", "--yes")
 	if got := h.loadConfig().Sources[0].Ref; got != "v1.1.0" {
 		t.Errorf("ref = %q", got)
 	}

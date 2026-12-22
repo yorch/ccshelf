@@ -665,11 +665,12 @@ The command writes a change by encoding the file again. Comments and layout are 
 - installing updates automatically
 - adding a source that tracks a branch, is not pinned or has a path that
   contains a variable
-- removing or replacing a source that protects plugins or MCP servers
+- removing, replacing or re-pinning a source, when plugins or MCP servers
+  that it protects can lose that protection
 - changing claude.path or the update source
 ```
 
-Nothing here fetches a source or records trust. Only "ccshelf init" creates the file.
+Nothing here fetches a source or records trust. Nothing here creates the file: "ccshelf init" and "ccshelf account add" do.
 
 Settings you can change with "config set": trust.on_change, trust.require_pin, trust.trust_project_profiles, trust.branch_check_interval, update.mode, update.interval, catalog.remote_url, default_account, ui.color, ui.interactive. Anything else (accounts, claude.path, the update source) has its own command or needs "ccshelf config edit".
 
@@ -894,6 +895,8 @@ ccshelf config source ls [flags]
 
 Change the tag or full commit id that git source number n (see config source ls) is pinned to, or make it track a branch with --branch. Give --ref or --branch, not both. A source can switch between a tag or commit and a branch. A branch can move, so a switch to a branch weakens a setting and needs --yes without a terminal. The next run that needs a profile from that source fetches the new ref. When its commit differs from the one you trusted, the profile needs your trust again. This command never records trust. Pinning to something that is not a tag or full commit is possible only while trust.require_pin is off, and it needs --yes without a terminal.
 
+The new ref can protect fewer plugins and MCP servers. The command compares the lists when both commits are cached, because it fetches nothing. When protection is lost, or when the command cannot compare the lists, the change needs --yes without a terminal. A source that is known to protect nothing needs no --yes for this.
+
 **Usage**
 
 ```text
@@ -1009,7 +1012,7 @@ ccshelf init --account-name work
 | `--path` | `string` | folder inside the repo that holds the profiles (default "profiles") |
 | `--ref` | `string` | tag or full commit id the git source is pinned to |
 | `--update-mode` | `string` | automatic update mode: off, notify or install (default: asked in the full wizard, otherwise off) |
-| `--yes` |  | confirm the write in the full wizard, and with --force the loss of protected plugins (never accepts trust) |
+| `--yes` |  | confirm the write in the full wizard, and with --force a change that can drop protected plugins (never accepts trust) |
 
 ## ccshelf shell-init
 

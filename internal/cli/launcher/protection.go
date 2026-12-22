@@ -21,27 +21,35 @@ import (
 // [protect] lists are in the org config of each source.
 //
 // A source is gone when after has no source at the same place
-// (config.SameSource). A new ref or branch of the same source is not a loss:
-// the source stays, and its org config still applies. A name that a source in
-// after also protects is not lost. When ccshelf cannot read what a source
-// protects, the result says so, and the caller asks for the same confirmation.
-// Nothing here uses the network or starts claude.
+// (config.SameSource). A source is re-pinned when after has it with another ref
+// or branch. The org config at the new ref can protect less, and nobody reviews
+// it for a personal profile, so the lists are compared when both are cached. A
+// name that a source in after also protects is not lost. When ccshelf cannot
+// read what a source protects, the result says so, and the caller asks for the
+// same confirmation. A re-pinned source that is known to protect nothing needs
+// none. Nothing here uses the network or starts claude.
 func (l *launcher) lostProtection(ctx context.Context, cc *clicore.Context, before, after *config.Config) ([]string, error) {
-	var gone []int
+	// changed maps the index of a source to its index in after, or to -1 when
+	// the source is gone. A source with the same pin is not in it.
+	changed := map[int]int{}
 	for i, b := range before.Sources {
-		if !slices.ContainsFunc(after.Sources, func(a config.SourceConfig) bool { return config.SameSource(a, b) }) {
-			gone = append(gone, i)
+		same := func(a config.SourceConfig) bool { return config.SameSource(a, b) }
+		samePin := func(a config.SourceConfig) bool { return same(a) && a.Ref == b.Ref && a.Branch == b.Branch }
+		if !slices.ContainsFunc(after.Sources, samePin) {
+			changed[i] = slices.IndexFunc(after.Sources, same)
 		}
 	}
-	if len(gone) == 0 {
+	if len(changed) == 0 {
 		return nil, nil
 	}
 	old, next := l.offlineSession(cc, before), l.offlineSession(cc, after)
 	var kept orgconfig.Protect
+	exact := make([]bool, len(after.Sources))
 	for i, sc := range after.Sources {
 		// A list that is not exact counts as not protected. The plugin of a
 		// plugin source is always exact.
 		p, err := next.declaredProtection(ctx, i)
+		exact[i] = err == nil
 		if err != nil && sc.Type != config.SourcePlugin {
 			continue
 		}
@@ -49,24 +57,53 @@ func (l *launcher) lostProtection(ctx context.Context, cc *clicore.Context, befo
 		kept.MCP = append(kept.MCP, p.MCP...)
 	}
 	var out []string
-	for _, i := range gone {
-		sc := before.Sources[i]
+	for i, sc := range before.Sources {
+		to, ok := changed[i]
+		if !ok {
+			continue
+		}
 		label := fmt.Sprintf("source %d (%s %s)", i+1, sc.Type, sc.SourceLocation())
 		p, err := old.declaredProtection(ctx, i)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		if names := without(p.Plugins, kept.Plugins); len(names) > 0 {
-			out = append(out, fmt.Sprintf("without %s, these plugins lose their protection: %s", label, strings.Join(names, ", ")))
+		plugins, mcp := without(p.Plugins, kept.Plugins), without(p.MCP, kept.MCP)
+		cause := "without " + label
+		if to >= 0 {
+			pin := pinLabel(after.Sources[to])
+			if !exact[to] {
+				if err == nil && len(plugins)+len(mcp) == 0 {
+					continue
+				}
+				msg := fmt.Sprintf("ccshelf cannot check what %s protects at %s, because no trusted or pinned commit of it is cached", label, pin)
+				if len(plugins) > 0 {
+					msg += ". These plugins can lose their protection: " + strings.Join(plugins, ", ")
+				}
+				if len(mcp) > 0 {
+					msg += ". These MCP servers can lose their protection: " + strings.Join(mcp, ", ")
+				}
+				out = append(out, msg)
+				continue
+			}
+			cause = fmt.Sprintf("with %s at %s", label, pin)
 		}
-		if names := without(p.MCP, kept.MCP); len(names) > 0 {
-			out = append(out, fmt.Sprintf("without %s, these MCP servers lose their protection: %s", label, strings.Join(names, ", ")))
+		if len(plugins) > 0 {
+			out = append(out, fmt.Sprintf("%s, these plugins lose their protection: %s", cause, strings.Join(plugins, ", ")))
+		}
+		if len(mcp) > 0 {
+			out = append(out, fmt.Sprintf("%s, these MCP servers lose their protection: %s", cause, strings.Join(mcp, ", ")))
 		}
 		if err != nil {
 			out = append(out, fmt.Sprintf("ccshelf cannot check everything that %s protects: %v", label, err))
 		}
 	}
 	return out, nil
+}
+
+// invalidConfigReason is the weakening reason for a change that replaces a
+// configuration that does not parse: nobody can tell what its sources protect.
+func invalidConfigReason(path string) string {
+	return fmt.Sprintf("%s is invalid, so ccshelf cannot check which plugins and MCP servers its sources protect", path)
 }
 
 // without returns the sorted names of list that are not in drop.

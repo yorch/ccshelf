@@ -162,3 +162,22 @@ func TestAccountAddJSONReportsCommentsDropped(t *testing.T) {
 		t.Errorf("warning count = %d:\n%s", h.warnCount(), h.errb)
 	}
 }
+
+// A mistyped --config path creates a file, so account add names it.
+func TestAccountAddNamesTheFileItCreates(t *testing.T) {
+	h := newHarness(t)
+	typo := filepath.Join(h.dirs["WORK"], "typo.toml")
+	const created = "created the configuration file "
+	h.mustRun("--config", typo, "account", "add", "work")
+	h.wantErr(created + typo)
+	h.mustRun("--config", typo, "account", "add", "other")
+	if strings.Contains(h.errb.String(), created) {
+		t.Errorf("the file existed:\n%s", h.errb)
+	}
+	h.g.ConfigPath = ""
+	h.mustRun("--json", "account", "add", "third")
+	h.wantErr(created + h.configFile())
+	if strings.Contains(h.out.String(), "created the") {
+		t.Errorf("stdout changed:\n%s", h.out)
+	}
+}

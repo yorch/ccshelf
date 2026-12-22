@@ -79,10 +79,11 @@ func TestConfigSourcePinBranch(t *testing.T) {
 	if s := h.loadConfig().Sources[0]; s.Branch != "main" || s.Ref != "" {
 		t.Fatalf("source: %+v", s)
 	}
-	// Switching to another branch is a weakening again, back to a tag is not.
+	// Switching to another branch is a weakening again, back to a tag is not (--yes is
+	// for the protect lists, which are not cached here).
 	h.wantCode(2, "config", "source", "pin", "1", "--branch", "release")
-	h.mustRun("config", "source", "pin", "1", "--ref", "v2.0.0")
-	if strings.Contains(h.errb.String(), "weakens") {
+	h.mustRun("config", "source", "pin", "1", "--ref", "v2.0.0", "--yes")
+	if strings.Contains(h.errb.String(), "move without notice") {
 		t.Errorf("pinning a tag warned:\n%s", h.errb)
 	}
 	if s := h.loadConfig().Sources[0]; s.Branch != "" || s.Ref != "v2.0.0" {

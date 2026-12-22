@@ -131,7 +131,9 @@ func TestInitForceKeepsBackupAndNamesWhatIsDropped(t *testing.T) {
 
 	// An invalid old file is still backed up.
 	h.writeConfig("not = [valid")
-	h.mustRun("init", "--force", "--update-mode", "notify")
+	h.wantCode(2, "init", "--force", "--update-mode", "notify")
+	h.stderrHas("cannot check which plugins", "--yes")
+	h.mustRun("init", "--force", "--update-mode", "notify", "--yes")
 	h.stderrHas("is invalid")
 	if got := h.readFile(h.configFile() + ".bak"); got != "not = [valid" {
 		t.Errorf("backup of an invalid file: %q", got)

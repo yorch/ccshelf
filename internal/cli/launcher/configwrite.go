@@ -24,6 +24,11 @@ type cfgFile struct {
 	// unlock releases the configuration lock. It is nil when the command did
 	// not take the lock before it read the file.
 	unlock func()
+	// lockErr is why the lock could not be taken before the read. It matters
+	// only to a command that then has something to write.
+	lockErr error
+	// invalid is true when raw does not parse. cfg is then the defaults.
+	invalid bool
 }
 
 // close releases the lock that openConfigFile took, if any.
@@ -55,7 +60,8 @@ func lockConfig(ctx context.Context, path string) (func(), error) {
 
 // openConfigFile reads the configuration for a command that changes it. With
 // lock, it takes the configuration lock first, and the caller must close the
-// result. A missing file is a failure with a hint: only ccshelf init and
+// result. When it cannot take the lock, it still reads the file, so that a
+// usage error or a change without effect ends as usual. The write then fails. A missing file is a failure with a hint: only ccshelf init and
 // ccshelf account add create the file.
 func openConfigFile(ctx context.Context, cc *clicore.Context, lock bool) (*cfgFile, error) {
 	path, err := configPath(cc)
@@ -77,8 +83,10 @@ func openConfigFile(ctx context.Context, cc *clicore.Context, lock bool) (*cfgFi
 	}
 	f := &cfgFile{path: path}
 	if lock {
-		if f.unlock, err = lockConfig(ctx, path); err != nil {
-			return nil, err
+		f.unlock, f.lockErr = lockConfig(ctx, path)
+		if ctx.Err() != nil {
+			f.close()
+			return nil, ctx.Err()
 		}
 	}
 	if f.raw, err = config.ReadFile(path); err != nil {
@@ -172,6 +180,9 @@ func (l *launcher) commitConfig(ctx context.Context, cc *clicore.Context, w *wri
 		return err
 	}
 	res.Weakening = append(res.Weakening, lost...)
+	if f.invalid {
+		res.Weakening = append(res.Weakening, invalidConfigReason(f.path))
+	}
 	res.CommentsLost = w.nextRaw == nil && config.HasComment(f.raw)
 	weak := len(res.Weakening) > 0
 	interactive := canPrompt(cc)
@@ -207,6 +218,9 @@ func (l *launcher) commitConfig(ctx context.Context, cc *clicore.Context, w *wri
 	// even if a prompter answered after its context ended.
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if f.lockErr != nil {
+		return f.lockErr
 	}
 	if f.unlock == nil {
 		release, err := lockConfig(ctx, f.path)

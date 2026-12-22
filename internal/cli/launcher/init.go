@@ -63,7 +63,7 @@ The full wizard asks once.`,
 	c.Flags().StringVar(&f.accountDir, "account-dir", "", "directory of that account (default ~/.claude-<name>)")
 	c.Flags().StringVar(&f.updateMode, "update-mode", "", "automatic update mode: off, notify or install (default: asked in the full wizard, otherwise off)")
 	c.Flags().BoolVar(&f.force, "force", false, "replace an existing configuration file (the previous file is kept as config.toml.bak)")
-	c.Flags().BoolVar(&f.yes, "yes", false, "confirm the write in the full wizard, and with --force the loss of protected plugins (never accepts trust)")
+	c.Flags().BoolVar(&f.yes, "yes", false, "confirm the write in the full wizard, and with --force a change that can drop protected plugins (never accepts trust)")
 	c.RunE = l.do(func(ctx context.Context, cc *clicore.Context, cmd *cobra.Command, _ []string) error {
 		return l.initConfig(ctx, cc, &f, cmd.Flags().Changed("path"))
 	})
@@ -193,9 +193,11 @@ func (l *launcher) initConfig(ctx context.Context, cc *clicore.Context, f *initF
 			warnf(cc, "this replaces the whole file and drops: %s", strings.Join(lost, ", "))
 		}
 	}
-	if old != nil {
-		lost, err := l.lostProtection(ctx, cc, old, cfg)
-		if err != nil {
+	if exists {
+		var lost []string
+		if old == nil {
+			lost = []string{invalidConfigReason(path)}
+		} else if lost, err = l.lostProtection(ctx, cc, old, cfg); err != nil {
 			return err
 		}
 		if len(lost) > 0 && !f.yes && !canPrompt(cc) {
@@ -227,6 +229,13 @@ func (l *launcher) initConfig(ctx context.Context, cc *clicore.Context, f *initF
 		changed := func() error {
 			return withHint(fmt.Errorf("%s changed since it was read, nothing written", path), "run the command again to start from the current file")
 		}
+		// An identical file is not written, so that a repeated command does not
+		// replace the backup of the original file.
+		if exists {
+			if data, err := config.Encode(c); err == nil && bytes.Equal(data, oldRaw) {
+				return nil
+			}
+		}
 		release, err := lockConfig(ctx, path)
 		if err != nil {
 			return err
@@ -246,11 +255,6 @@ func (l *launcher) initConfig(ctx context.Context, cc *clicore.Context, f *initF
 				}
 				return err
 			}
-			return nil
-		}
-		// An identical file is not written, so that a repeated command does not
-		// replace the backup of the original file.
-		if data, err := config.Encode(c); err == nil && bytes.Equal(data, oldRaw) {
 			return nil
 		}
 		b, err := config.SaveChecked(path, c, oldRaw)
