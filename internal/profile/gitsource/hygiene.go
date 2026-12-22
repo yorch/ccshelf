@@ -12,6 +12,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -187,8 +188,15 @@ func parseLsTree(out string) ([]treeEntry, error) {
 	return res, nil
 }
 
+// shortGitName matches the 8.3 short names that Windows can give to ".git".
+var shortGitName = regexp.MustCompile(`(?i)^git~[0-9]+$`)
+
+// badComponent reports whether a path component must not be written. It also
+// refuses the other names of ".git" on Windows, on every system: a short name
+// ("git~1") and trailing dots or spaces, which Windows drops.
 func badComponent(c string) bool {
-	if c == "" || c == "." || c == ".." || strings.EqualFold(c, ".git") {
+	name := strings.TrimRight(c, ". ")
+	if name == "" || strings.EqualFold(name, ".git") || shortGitName.MatchString(name) {
 		return true
 	}
 	for _, r := range c {
