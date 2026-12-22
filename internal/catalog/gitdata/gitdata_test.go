@@ -398,3 +398,19 @@ func TestDefaultBranchPrefersOriginMain(t *testing.T) {
 		}
 	}
 }
+
+func TestChangedSinceInSubdirectory(t *testing.T) {
+	needGit(t)
+	top := t.TempDir()
+	ctx := context.Background()
+	git(t, top, nil, "init", "-q", "-b", "main")
+	commit(t, top, "org/plugins/a/x.txt", "1", "a@example.com", "2026-01-10T12:00:00Z")
+	commit(t, top, "org/plugins/b/x.txt", "1", "a@example.com", "2026-01-10T12:00:00Z")
+	git(t, top, nil, "tag", "v1.0.0")
+	commit(t, top, "org/plugins/a/x.txt", "2", "a@example.com", "2026-01-11T12:00:00Z")
+	commit(t, top, "plugins/b/x.txt", "2", "a@example.com", "2026-01-11T12:00:00Z") // outside the org data repo
+	got, err := ChangedSince(ctx, filepath.Join(top, "org"), "v1.0.0", []string{"plugins/a", "plugins/b"})
+	if err != nil || !reflect.DeepEqual(got, []string{"plugins/a"}) {
+		t.Errorf("changed = %v, %v", got, err)
+	}
+}

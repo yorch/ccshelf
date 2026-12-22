@@ -4,24 +4,29 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"unicode"
+
+	"github.com/yorch/ccshelf/internal/ui"
 )
 
 // JSONVersion is the version of the JSON report format.
 const JSONVersion = 1
 
-// cleanText makes untrusted text safe for a terminal: control characters,
-// DEL, C1 controls and bidirectional overrides are shown as escapes.
+// cleanText makes untrusted text safe for a terminal. It shows every character
+// that ui.Sanitize would replace (control, invisible, formatting and
+// bidirectional characters) as an escape, so the reader sees that the text
+// differs from what it looks like.
 func cleanText(s string) string {
 	var b strings.Builder
 	for _, r := range s {
 		switch {
 		case r == '\t':
 			b.WriteString(" ")
-		case r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) || (r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x2069) || r == 0x200e || r == 0x200f || r == 0xfeff:
-			fmt.Fprintf(&b, "\\u%04x", r)
-		case unicode.IsControl(r):
-			fmt.Fprintf(&b, "\\u%04x", r)
+		case ui.HasControl(string(r)):
+			if r > 0xffff {
+				fmt.Fprintf(&b, "\\U%08x", r)
+			} else {
+				fmt.Fprintf(&b, "\\u%04x", r)
+			}
 		default:
 			b.WriteRune(r)
 		}

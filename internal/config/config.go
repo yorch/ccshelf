@@ -757,8 +757,8 @@ func checkDirSourcePath(p string) error {
 }
 
 // cwdVariable returns PWD or OLDPWD when p refers to that variable anywhere
-// ($PWD, ${PWD}, ${PWD:-x}), and "" otherwise. It reads p with os.Expand, the
-// syntax that the expansion uses.
+// ($PWD, ${PWD}, ${PWD:-x}), and "" otherwise. os.Expand finds at least every
+// reference that ExpandPath expands.
 func cwdVariable(p string) string {
 	found := ""
 	os.Expand(p, func(name string) string {

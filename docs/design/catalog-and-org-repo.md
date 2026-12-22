@@ -180,14 +180,22 @@ mcp_registry = "mcp/registry.toml"
 /ccshelf.toml               @acme/platform
 /bundles/                          @acme/platform
 /.github/                          @acme/platform   # workflows and CODEOWNERS themselves; without this a plugin team can edit them
-/plugins/*/hooks/                  @acme/platform   # hooks and MCP in plugins are code on developer machines
-/plugins/*/.mcp.json               @acme/platform
 
 # each team owns its plugin source
 /plugins/design-kit/               @acme/web
 /plugins/sre-kit/                  @acme/sre
+
+# plugin content that is code on developer machines; last, because the last matching rule wins
+/plugins/*/hooks/                  @acme/platform
+/plugins/*/.mcp.json               @acme/platform
+/plugins/*/.lsp.json               @acme/platform
+/plugins/*/monitors/               @acme/platform
+/plugins/*/bin/                    @acme/platform   # Claude Code adds bin/ to the PATH of the Bash tool {V}
+/plugins/*/.claude-plugin/         @acme/platform   # a manifest can declare hooks and servers inline
 ```
 `ccshelf catalog init` writes this file for a new repo (see below). `ccshelf lint` can check that every `plugins/<name>/` folder has a `CODEOWNERS` line and that the sidecar `owner` matches it. Note that listing several owners on one `CODEOWNERS` line requires approval from any one of them. To require both teams, use branch-protection rules or rulesets.
+
+With `lint.platform_owners` set, CAT042 reports plugin files that run code and can miss platform review: hooks, MCP, LSP and monitor configuration (also when the marketplace entry names the file), the scripts they run, and `bin/`. GitHub documents that `docs/*` does not reach nested files {V}. It does not document this for a last segment such as `sre-*` {V}. For such a pattern, lint accepts a path only when both readings give it to a platform owner.
 
 ## CI workflows (thin wrappers around the pinned tool)
 | Workflow | Trigger | Steps |

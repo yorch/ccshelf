@@ -208,7 +208,8 @@ func (c *checker) source(ref *PluginRef) {
 		case errors.Is(err, fs.ErrNotExist):
 			c.add(Error, "CAT030", fmt.Sprintf("plugin %s: source directory %s does not exist", q(p.Name), q(p.Source.Declared)), ref, "", 0, "")
 		default:
-			c.add(Error, "CAT033", fmt.Sprintf("plugin %s: %v", q(p.Name), err), ref, "", 0, "")
+			// Inspect starts its errors with the plugin name too.
+			c.add(Error, "CAT033", fmt.Sprintf("plugin %s: %s", q(p.Name), strings.TrimPrefix(err.Error(), fmt.Sprintf("plugin %q: ", p.Name))), ref, "", 0, "")
 		}
 		return
 	}
@@ -218,14 +219,12 @@ func (c *checker) source(ref *PluginRef) {
 	if ref.Info.HasHooks {
 		c.add(Info, "CAT040", fmt.Sprintf("plugin %s ships hooks", q(p.Name)), ref, "", 0, "hooks run commands on developers' machines, so they need platform review")
 	}
-	if ref.Info.HasMCP || ref.Info.HasLSP {
-		what := "MCP servers"
-		if ref.Info.HasLSP {
-			what = "LSP servers"
-			if ref.Info.HasMCP {
-				what = "MCP and LSP servers"
-			}
-		}
+	kinds := ref.Info.ExecKinds()
+	if ref.Info.HasHooks {
+		kinds = kinds[1:] // CAT040
+	}
+	if len(kinds) > 0 {
+		what := marketplace.JoinAnd(kinds)
 		c.add(Info, "CAT041", fmt.Sprintf("plugin %s ships %s", q(p.Name), what), ref, "", 0, what+" run code on developers' machines, so they need platform review")
 	}
 }
@@ -252,7 +251,7 @@ func (c *checker) metadata(ref *PluginRef, names map[string]*PluginRef) {
 	}
 
 	if sc == nil {
-		if ref.IsBundle() {
+		if ref.IsBundle() || c.badMetadata(p.Name) {
 			return
 		}
 		if single {
@@ -324,6 +323,17 @@ func (c *checker) metadata(ref *PluginRef, names map[string]*PluginRef) {
 	if sc.Docs != "" && !IsHTTPURL(sc.Docs) {
 		addAt(Error, "CAT028", "docs", fmt.Sprintf("plugin %s: docs %s is not an http or https URL", q(p.Name), q(sc.Docs)), "the catalog renders only http and https links")
 	}
+}
+
+// badMetadata reports whether the plugin has catalog metadata that could not be
+// read. CAT012 reports that, so CAT010 must not say that there is none.
+func (c *checker) badMetadata(name string) bool {
+	for _, f := range c.d.Findings {
+		if f.Code == "CAT012" && f.Plugin == name {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *checker) supersession(ref *PluginRef, sc *sidecar.Sidecar, names map[string]*PluginRef, addAt func(Severity, string, string, string, string)) {
@@ -582,11 +592,10 @@ func (c *checker) ownership(ref *PluginRef) {
 	p := ref.Plugin
 	plat := c.cfg.Lint.PlatformOwners
 	info := ref.Info
-	hasExec := info != nil && (info.HasHooks || info.HasMCP || info.HasLSP || len(info.ManifestExec) > 0 || len(info.ExecFiles) > 0)
 	co := c.d.Owners
 	if co == nil {
-		if len(plat) > 0 && hasExec {
-			c.add(Error, "CAT042", fmt.Sprintf("plugin %s ships hooks, MCP or LSP servers but there is no CODEOWNERS file", q(p.Name)), ref, "", 0, "add a CODEOWNERS rule that gives the platform team these paths")
+		if len(plat) > 0 && info != nil && len(info.ExecKinds()) > 0 {
+			c.add(Error, "CAT042", fmt.Sprintf("plugin %s ships %s but there is no CODEOWNERS file", q(p.Name), marketplace.JoinAnd(info.ExecKinds())), ref, "", 0, "add a CODEOWNERS rule that gives the platform team these paths")
 		}
 		return
 	}
@@ -603,19 +612,20 @@ func (c *checker) ownership(ref *PluginRef) {
 		return
 	}
 	checked := map[string]bool{}
-	check := func(rel, what string, sev Severity) {
+	// check reports rel when it can lose its platform review. It returns
+	// whether it added a finding.
+	check := func(rel, what string, sev Severity) bool {
 		if checked[rel] {
-			return
+			return false
 		}
 		checked[rel] = true
-		got := co.Owners(rel)
-		for _, g := range got {
-			if containsFold(plat, g) {
-				return
-			}
+		got, lost := c.platformLost(co, rel)
+		if !lost {
+			return false
 		}
 		c.add(sev, "CAT042", fmt.Sprintf("plugin %s ships %s but CODEOWNERS does not give a platform owner /%s (owners: %s)", q(p.Name), what, rel, ownersText(got)), ref, "", 0,
 			"add a rule for /"+rel+" after the team rule, because the last matching rule wins")
+		return true
 	}
 	if info.HasHooks {
 		check(joinDir(dir, "hooks/hooks.json"), "hooks", Error)
@@ -630,11 +640,40 @@ func (c *checker) ownership(ref *PluginRef) {
 		check(joinDir(dir, ".claude-plugin/plugin.json"), "plugin.json that declares "+strings.Join(info.ManifestExec, ", "), Error)
 	}
 	for _, f := range info.ExecFiles {
-		check(f, "hook, MCP or LSP configuration", Error)
+		check(f, "hook, MCP, LSP or monitor configuration", Error)
+	}
+	if info.HasBin {
+		// One finding is enough: a rule for bin/ fixes every file. The directory
+		// itself is checked too, because a new file there needs review as well.
+		reported := false
+		for _, f := range info.BinFiles {
+			if reported = check(f, "executables in bin/", Error); reported {
+				break
+			}
+		}
+		if dirPath := joinDir(dir, "bin/"); !reported {
+			if got, lost := c.platformLost(co, dirPath+"ccshelf-probe"); lost {
+				c.add(Error, "CAT042", fmt.Sprintf("plugin %s ships executables in bin/ but CODEOWNERS does not give a platform owner new files in /%s (owners: %s)", q(p.Name), dirPath, ownersText(got)), ref, "", 0,
+					"add a rule for /"+dirPath+" after the team rule, because the last matching rule wins")
+			}
+		}
 	}
 	for _, f := range info.ScriptRefs {
-		check(f, "a file that its hook, MCP or LSP configuration runs", Warning)
+		check(f, "a file that its hook, MCP, LSP or monitor configuration runs", Warning)
 	}
+}
+
+// platformLost reports whether rel can go without platform review, and the
+// owners that it then has.
+func (c *checker) platformLost(co *codeowners.File, rel string) ([]string, bool) {
+	return co.LostTo(rel, func(owners []string) bool {
+		for _, o := range owners {
+			if containsFold(c.cfg.Lint.PlatformOwners, o) {
+				return true
+			}
+		}
+		return false
+	})
 }
 
 func ownersText(o []string) string {
@@ -710,12 +749,7 @@ func (c *checker) platformPaths(co *codeowners.File, githubUncovered bool) {
 		if githubUncovered && strings.HasPrefix(p, ".github/") {
 			continue // already reported as not covered
 		}
-		got := co.Owners(p)
-		owned := false
-		for _, g := range got {
-			owned = owned || containsFold(plat, g)
-		}
-		if !owned {
+		if got, lost := c.platformLost(co, p); lost {
 			c.out = append(c.out, Finding{
 				Severity: Warning, Code: "CAT045", File: c.d.OwnersPath,
 				Message: fmt.Sprintf("CODEOWNERS does not give /%s to a platform owner (owners: %s)", p, ownersText(got)),

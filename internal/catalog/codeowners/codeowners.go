@@ -29,6 +29,10 @@ type Rule struct {
 	// Owners may be empty, which removes ownership for matching paths.
 	Owners []string
 	re     *regexp.Regexp
+	// direct is set for a pattern whose last segment has a wildcard next to
+	// other characters ("/plugins/sre-*"). It matches only the entries that the
+	// pattern names, not the files below them. See LostTo.
+	direct *regexp.Regexp
 }
 
 // Issue is a line GitHub would reject.
@@ -77,7 +81,7 @@ func Parse(data []byte) (*File, error) {
 				bad = true
 			}
 		}
-		re, msg := compile(pattern)
+		re, direct, msg := compile(pattern)
 		if msg != "" {
 			f.Issues = append(f.Issues, Issue{n, msg})
 			bad = true
@@ -85,7 +89,7 @@ func Parse(data []byte) (*File, error) {
 		if bad {
 			continue
 		}
-		f.Rules = append(f.Rules, Rule{Line: n, Pattern: unescapeHash(pattern), Owners: owners, re: re})
+		f.Rules = append(f.Rules, Rule{Line: n, Pattern: unescapeHash(pattern), Owners: owners, re: re, direct: direct})
 	}
 	if err := sc.Err(); err != nil {
 		return nil, fmt.Errorf("read CODEOWNERS: %w", err)
@@ -137,6 +141,34 @@ func (f *File) Owners(path string) []string {
 	return append([]string(nil), r.Owners...)
 }
 
+// LostTo reports whether path may go to owners that ok does not accept, and
+// returns those owners (nil when no rule gives path an owner).
+//
+// GitHub documents that a last segment of "*" ("docs/*") does not reach nested
+// files, unlike gitignore. It does not say whether that also holds for a
+// segment such as "sre-*". gitignore semantics, which GitHub says it mostly
+// follows, make "/plugins/sre-*" own everything below plugins/sre-kit/, so
+// Match and Owners use that reading. LostTo errs towards a report: when such a
+// rule reaches path only through a directory, both readings must give path to
+// accepted owners.
+func (f *File) LostTo(path string, ok func(owners []string) bool) ([]string, bool) {
+	path = normalize(path)
+	for i := len(f.Rules) - 1; i >= 0; i-- {
+		r := f.Rules[i]
+		if !r.re.MatchString(path) {
+			continue
+		}
+		if !ok(r.Owners) {
+			return append([]string(nil), r.Owners...), true
+		}
+		if r.direct == nil || r.direct.MatchString(path) {
+			return nil, false
+		}
+		// In the other reading this rule does not match, so an earlier one decides.
+	}
+	return nil, true
+}
+
 // Covers reports whether path has at least one owner.
 func (f *File) Covers(path string) bool { return len(f.Owners(path)) > 0 }
 
@@ -156,14 +188,16 @@ func unescapeHash(p string) string {
 }
 
 // compile turns a CODEOWNERS pattern into an anchored regular expression over
-// slash-separated paths. A non-empty message means the pattern is invalid.
-func compile(pattern string) (*regexp.Regexp, string) {
+// slash-separated paths. direct is non-nil only when GitHub does not document
+// whether the pattern reaches files below a matching directory (see
+// Rule.direct). A non-empty message means the pattern is invalid.
+func compile(pattern string) (re, direct *regexp.Regexp, msg string) {
 	p := unescapeHash(pattern)
 	if strings.HasPrefix(p, "!") {
-		return nil, fmt.Sprintf("pattern %q: CODEOWNERS does not support negation with !", pattern)
+		return nil, nil, fmt.Sprintf("pattern %q: CODEOWNERS does not support negation with !", pattern)
 	}
 	if hasUnescaped(p, "[]") {
-		return nil, fmt.Sprintf("pattern %q: CODEOWNERS does not support character ranges with [ ]", pattern)
+		return nil, nil, fmt.Sprintf("pattern %q: CODEOWNERS does not support character ranges with [ ]", pattern)
 	}
 	dirOnly := strings.HasSuffix(p, "/")
 	p = strings.TrimRight(p, "/")
@@ -171,9 +205,9 @@ func compile(pattern string) (*regexp.Regexp, string) {
 	p = strings.TrimLeft(p, "/")
 	if p == "" {
 		if dirOnly || anchored {
-			return regexp.MustCompile(`^.+$`), "" // "/" owns the whole repository
+			return regexp.MustCompile(`^.+$`), nil, "" // "/" owns the whole repository
 		}
-		return nil, fmt.Sprintf("pattern %q is empty", pattern)
+		return nil, nil, fmt.Sprintf("pattern %q is empty", pattern)
 	}
 	segs := strings.Split(p, "/")
 	if len(segs) > 1 {
@@ -184,7 +218,7 @@ func compile(pattern string) (*regexp.Regexp, string) {
 	if !anchored {
 		b.WriteString("(?:.*/)?")
 	}
-	lastWild := false
+	lastWild, lastStar := false, false
 	for i, seg := range segs {
 		last := i == len(segs)-1
 		if seg == "**" {
@@ -219,23 +253,28 @@ func compile(pattern string) (*regexp.Regexp, string) {
 		}
 		if last {
 			lastWild = wild
+			lastStar = strings.Trim(seg, "*") == ""
 		} else {
 			b.WriteString("/")
 		}
 	}
+	base := b.String()
+	tail := "(?:/.+)?$"
 	switch {
 	case dirOnly:
-		b.WriteString("/.+$")
-	case lastWild || segs[len(segs)-1] == "**":
-		b.WriteString("$")
-	default:
-		b.WriteString("(?:/.+)?$")
+		tail = "/.+$"
+	case lastStar || segs[len(segs)-1] == "**":
+		// Only a segment that is exactly "*" stops at direct children.
+		tail = "$"
 	}
-	re, err := regexp.Compile(b.String())
+	re, err := regexp.Compile(base + tail)
+	if err == nil && lastWild && !lastStar && !dirOnly {
+		direct, err = regexp.Compile(base + "$")
+	}
 	if err != nil {
-		return nil, fmt.Sprintf("pattern %q cannot be compiled: %v", pattern, err)
+		return nil, nil, fmt.Sprintf("pattern %q cannot be compiled: %v", pattern, err)
 	}
-	return re, ""
+	return re, direct, ""
 }
 
 func hasUnescaped(p, chars string) bool {

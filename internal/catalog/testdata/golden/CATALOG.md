@@ -2,7 +2,7 @@
 
 ccshelf generates this file from the marketplace, the sidecar files and the plugin directories. Do not edit it by hand.
 
-**5 plugins**: 3 active, 1 experimental, 1 deprecated. 2 need platform review (hooks or MCP servers).
+**5 plugins**: 3 active, 1 experimental, 1 deprecated. 2 need platform review (they ship code that runs on developers' machines).
 
 ## data
 

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"path"
 	"sort"
 	"strings"
@@ -125,7 +126,9 @@ func (s Source) LocalPath() string {
 }
 
 // Summary returns a short description such as "plugins/design-kit" or
-// "github:owner/repo", built only from known keys.
+// "github:owner/repo", built only from known keys. It goes into the published
+// catalog and into lint output, so it leaves out the parts of a URL that can
+// hold a credential.
 func (s Source) Summary() string {
 	if s.IsLocal() {
 		return s.Path
@@ -136,10 +139,28 @@ func (s Source) Summary() string {
 	}
 	for _, k := range []string{"repo", "url", "package"} {
 		if v, ok := s.Raw[k].(string); ok && v != "" {
-			return kind + ":" + v
+			return kind + ":" + publicURL(v)
 		}
 	}
 	return kind
+}
+
+// publicURL removes the user information, the query and the fragment from a
+// URL. Text without "://" (owner/repo, a package name, git@host:path) stays
+// as it is.
+func publicURL(s string) string {
+	if !strings.Contains(s, "://") {
+		return s
+	}
+	u, err := url.Parse(s)
+	if err != nil {
+		return "(invalid URL)"
+	}
+	if u.User == nil && u.RawQuery == "" && !u.ForceQuery && u.Fragment == "" {
+		return s
+	}
+	u.User, u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = nil, "", false, "", ""
+	return u.String()
 }
 
 // ManifestDep is one manifestDeps relevance signal.

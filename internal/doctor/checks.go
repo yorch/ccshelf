@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/yorch/ccshelf/internal/catalog"
+	"github.com/yorch/ccshelf/internal/marketplace"
 )
 
 // check is one doctor check. run returns its findings, or a non-empty skip
@@ -552,12 +553,10 @@ func checkPlatformReview(in *Input) ([]Finding, string) {
 	for _, e := range in.Catalog.Plugins {
 		code, bad := uncovered[e.Name]
 		// CAT044 covers every plugin directory. It matters here only when the
-		// plugin ships hooks or MCP servers (CAT042 covers LSP servers).
+		// plugin ships executable content, which NeedsPlatformReview records.
 		if code == "CAT044" && !e.NeedsPlatformReview {
 			bad = false
 		}
-		// A plugin that ships LSP servers is not flagged NeedsPlatformReview
-		// by the catalog, but lint reports it by CAT042.
 		if !bad && !(e.NeedsPlatformReview && noCodeowners) {
 			continue
 		}
@@ -584,16 +583,10 @@ func codeOrDash(code string, bad bool) string {
 }
 
 func what(e catalog.Entry) string {
-	switch {
-	case e.HasHooks && e.HasMCP:
-		return "hooks and MCP servers"
-	case e.HasHooks:
-		return "hooks"
-	case e.HasMCP:
-		return "MCP servers"
-	default:
-		return "hooks, MCP or LSP servers"
+	if kinds := e.ExecKinds(); len(kinds) > 0 {
+		return marketplace.JoinAnd(kinds)
 	}
+	return "hooks, MCP or LSP servers"
 }
 
 // --- DOC011 protected plugins excluded by a profile ---

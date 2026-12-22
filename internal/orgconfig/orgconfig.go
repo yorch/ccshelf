@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	toml "github.com/pelletier/go-toml/v2"
 
@@ -284,7 +285,7 @@ func (c *Config) Validate() error {
 		}
 		seenM[m] = true
 	}
-	if len(c.Catalog.Title) > 200 || strings.ContainsAny(c.Catalog.Title, "\x00\r\n") {
+	if utf8.RuneCountInString(c.Catalog.Title) > 200 || strings.ContainsAny(c.Catalog.Title, "\x00\r\n") {
 		add("catalog.title: must be one line of at most 200 characters")
 	}
 	if !validReleaseTagPattern(c.Catalog.ReleaseTagPattern) {
