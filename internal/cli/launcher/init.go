@@ -86,6 +86,7 @@ func (l *launcher) initConfig(ctx context.Context, cc *clicore.Context, f *initF
 	// An [update] section of the file being replaced is kept, and is never asked
 	// about again: init asks once.
 	var keptUpdate config.Update
+	var updateErr error // set when the file is not valid and neither is [update]
 	var oldRaw []byte
 	var old *config.Config // nil when there is no valid file to replace
 	if exists {
@@ -94,6 +95,8 @@ func (l *launcher) initConfig(ctx context.Context, cc *clicore.Context, f *initF
 		}
 		if old, err = config.ParseUnexpanded(oldRaw, path); err == nil {
 			keptUpdate = old.Update
+		} else if keptUpdate, updateErr = config.ParseUpdate(oldRaw, path); updateErr != nil {
+			keptUpdate = config.Update{}
 		}
 	}
 	asked := false
@@ -180,8 +183,10 @@ func (l *launcher) initConfig(ctx context.Context, cc *clicore.Context, f *initF
 		}
 	}
 	switch {
+	case exists && old == nil && updateErr != nil:
+		warnf(cc, "%s is invalid, so ccshelf cannot list the settings that this replaces. It cannot read the [update] section, so this drops that section too", path)
 	case exists && old == nil:
-		warnf(cc, "%s is invalid, so ccshelf cannot list the settings that this replaces", path)
+		warnf(cc, "%s is invalid, so ccshelf cannot list the settings that this replaces. It keeps only the [update] section", path)
 	case exists:
 		if lost := droppedBy(old, cfg, f.accountName); len(lost) > 0 {
 			warnf(cc, "this replaces the whole file and drops: %s", strings.Join(lost, ", "))
@@ -284,12 +289,15 @@ func (l *launcher) initConfig(ctx context.Context, cc *clicore.Context, f *initF
 // existsHint says how to add what the flags name to an existing file, and how
 // to replace the file.
 func existsHint(cc *clicore.Context, f *initFlags) string {
-	var cmds []string
-	add := func(rec *ui.Recorder) {
+	command := func(rec *ui.Recorder) (string, error) {
 		if cc.G.ConfigPath != "" {
 			rec.Flag("--config", cc.G.ConfigPath)
 		}
-		if line, err := ui.Join(shell(cc), append([]string{"ccshelf"}, rec.Args()...)); err == nil {
+		return ui.Join(shell(cc), append([]string{"ccshelf"}, rec.Args()...))
+	}
+	var cmds []string
+	add := func(rec *ui.Recorder) {
+		if line, err := command(rec); err == nil {
 			cmds = append(cmds, line)
 		}
 	}
@@ -324,7 +332,13 @@ func existsHint(cc *clicore.Context, f *initFlags) string {
 	if len(cmds) > 0 {
 		hint = "to add this to it, run: " + strings.Join(cmds, ", and then: ")
 	}
-	return hint + ". To replace the whole file, run: ccshelf init --force (it drops the other settings and keeps the previous file as config.toml.bak)"
+	force := ui.NewRecorder("init")
+	force.Bool("--force")
+	replace, err := command(force)
+	if err != nil {
+		return hint
+	}
+	return hint + ". To replace the whole file, run: " + replace + " (it drops the other settings and keeps the previous file as config.toml.bak)"
 }
 
 // droppedBy lists what the old configuration has and next, which replaces it,
