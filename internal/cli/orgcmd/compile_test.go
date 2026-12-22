@@ -86,6 +86,7 @@ func TestCompileCheckDetectsStale(t *testing.T) {
 func TestCompileWritesAndIsIdempotent(t *testing.T) {
 	root := copyExample(t)
 	write(t, root, "bundles/profile-old/.claude-plugin/plugin.json", "{}\n")
+	write(t, root, "bundles/notes/README", "x\n")
 	if err := os.Remove(filepath.Join(root, "bundles", "profile-sre", ".claude-plugin", "plugin.json")); err != nil {
 		t.Fatal(err)
 	}
@@ -93,6 +94,9 @@ func TestCompileWritesAndIsIdempotent(t *testing.T) {
 	r := h.run("compile")
 	if r.code != 0 {
 		t.Fatalf("code %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	if !strings.Contains(r.out, "removed bundles/profile-old (") || !strings.Contains(r.out, "removed bundles/notes/README (") {
+		t.Errorf("removed paths are not listed: %s", r.out)
 	}
 	if !strings.Contains(r.out, "wrote 3 bundles") {
 		t.Errorf("out: %s", r.out)
