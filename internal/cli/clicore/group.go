@@ -9,11 +9,18 @@ import (
 	"github.com/yorch/ccshelf/internal/ui"
 )
 
-// Group makes c a command group: c alone prints its help, and an argument that
-// is not a subcommand is a usage error (exit 2). Cobra does not check the
+// Group makes c a command group: c alone and "c help [subcommand]" print help,
+// and an argument that is not a subcommand is a usage error (exit 2). Cobra does not check the
 // arguments of a command that it cannot run, so without this a typo exits 0.
 func Group(c *cobra.Command) *cobra.Command {
 	c.Args = func(cmd *cobra.Command, args []string) error {
+		if len(args) > 0 && args[0] == "help" {
+			sub, rest, err := cmd.Find(args[1:])
+			if err == nil && len(rest) == 0 {
+				return nil
+			}
+			cmd, args = sub, rest
+		}
 		if len(args) == 0 {
 			return nil
 		}
@@ -26,7 +33,16 @@ func Group(c *cobra.Command) *cobra.Command {
 		}
 		return err
 	}
-	c.RunE = func(cmd *cobra.Command, _ []string) error { return cmd.Help() }
+	c.RunE = func(cmd *cobra.Command, args []string) error {
+		if len(args) > 0 { // "help", which Args checked
+			sub, _, err := cmd.Find(args[1:])
+			if err != nil {
+				return err
+			}
+			cmd = sub
+		}
+		return cmd.Help()
+	}
 	return c
 }
 
