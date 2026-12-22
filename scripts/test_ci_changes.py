@@ -57,6 +57,18 @@ class GroupTests(unittest.TestCase):
         self.assertIsNone(why)
         self.assertEqual(on(out), {"go", "lint", "pins", "examples", "site", "install", "action"})
 
+    def test_demo_inputs_run_the_site_job(self):
+        # The site job checks the website demo against real dry-run output (regen-site-demo.sh --check).
+        for f in ("examples/org-data-repo/profiles/frontend.toml", "examples/org-data-repo/profiles/prompts/frontend.md",
+                  "examples/org-data-repo/mcp/registry.toml", "examples/org-data-repo/ccshelf.toml",
+                  "internal/cli/launcher/run.go", "internal/settings/settings.go", "internal/testutil/fakeclaude/main.go",
+                  "cmd/ccshelf/main.go", "go.mod", "site/index.html", "site/assets/demo-data.js",
+                  "scripts/regen-site-demo.sh", "scripts/sync_site_demo.py", "scripts/test_sync_site_demo.py",
+                  "scripts/test_site_js.js"):
+            out, why = pr(f)
+            self.assertIsNone(why, f)
+            self.assertEqual(out["site"], "true", f)
+
     def test_examples_script(self):
         self.assertEqual(on(pr("scripts/check-examples.sh")[0]), {"examples"})
 

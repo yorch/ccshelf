@@ -11,8 +11,10 @@
 #
 # Usage:
 #   scripts/regen-site-demo.sh            print the JavaScript file to stdout
-#   scripts/regen-site-demo.sh --write    write site/assets/demo-data.js
-#   scripts/regen-site-demo.sh --check    fail if the committed site/assets/demo-data.js differs
+#   scripts/regen-site-demo.sh --write    write site/assets/demo-data.js and the static demo in
+#                                         site/index.html (`just site-demo`)
+#   scripts/regen-site-demo.sh --check    fail if either committed file is stale
+#                                         (`just site-demo-check`, run in CI)
 #
 # Needs: bash, Go (see go.mod), git, python3. Environment overrides: CCSHELF_BIN and FAKE_CLAUDE_BIN
 # skip the build and use the given binaries.
@@ -119,12 +121,16 @@ profiles_of() {
 
 case "$mode" in
   print) printf '%s\n' "$js" ;;
-  --write) printf '%s\n' "$js" >"$repo/site/assets/demo-data.js" ;;
+  --write)
+    printf '%s\n' "$js" >"$repo/site/assets/demo-data.js"
+    python3 -I "$repo/scripts/sync_site_demo.py" --write
+    ;;
   --check)
     printf '%s\n' "$js" >"$work/demo-data.js"
     if [ "$(profiles_of "$work/demo-data.js")" != "$(profiles_of "$repo/site/assets/demo-data.js")" ]; then
-      echo "site/assets/demo-data.js is stale: run scripts/regen-site-demo.sh --write" >&2
+      echo "site/assets/demo-data.js is stale: run \`just site-demo\`" >&2
       exit 1
     fi
+    python3 -I "$repo/scripts/sync_site_demo.py" --check
     ;;
 esac

@@ -76,7 +76,7 @@
   <div class="demo" id="demo" aria-labelledby="h-demo">
     <h2 id="h-demo" class="sr-only">Pick a loadout</h2>
 
-    <fieldset class="picker" id="picker">
+    <fieldset class="picker" id="picker" hidden>
       <legend>Profile for this terminal</legend>
       <label><input type="radio" name="profile" value="frontend" checked><span>frontend</span></label>
       <label><input type="radio" name="profile" value="sre"><span>sre</span></label>
@@ -85,7 +85,7 @@
     </fieldset>
 
     <div class="bookcase" role="group" aria-label="The shelf: installed plugins and MCP servers, with the ones the selected profile turns on lifted off the plank">
-      <div class="row" tabindex="0" aria-label="The shelf, scrolls sideways on narrow screens">
+      <div class="row">
         <section class="plank plank-plugins" aria-labelledby="h-shelf-plugins">
           <ul class="items" id="plugin-items">
             <li class="item is-protected" data-id="audit-logger"><div class="spine"><span class="tape" aria-hidden="true"></span><span class="tag">always on</span><span class="label"><span class="name">audit-logger</span><span class="meta">protected</span></span></div></li>
@@ -117,11 +117,11 @@
           <pre class="term-body term-type" id="term-cmd" aria-hidden="true"><span class="p">$ </span><span id="typed">ccshelf dry-run frontend</span><span class="caret" id="caret"></span></pre>
           <div id="term-out">
             <pre class="term-body term-warn" id="term-warn">warn: plugin audit-logger@acme is protected and stays enabled</pre>
-            <pre class="term-body term-line" id="term-line">claude --settings ~/.cache/ccshelf/settings-1e4f76655e7b7ee774f743a24c52b834.json --mcp-config ~/.cache/ccshelf/mcp-1d38416511d8512691a7aabca160edfa.json --strict-mcp-config --append-system-prompt-file ~/.cache/ccshelf/prompt-23ddf2648cfd6ce7e3640f22b7c15c04.md --effort high</pre>
+            <pre class="term-body term-line" id="term-line">claude --settings ~/.cache/ccshelf/settings-57f621779d8ff382f83a4a5368350d70.json --mcp-config ~/.cache/ccshelf/mcp-1d38416511d8512691a7aabca160edfa.json --strict-mcp-config --append-system-prompt-file ~/.cache/ccshelf/prompt-23ddf2648cfd6ce7e3640f22b7c15c04.md --effort high</pre>
           </div>
         </div>
         <div class="term-col term-col2">
-          <div class="term-bar term-bar2"><span>the settings file it names</span><span class="term-sub" id="term-file">settings-1e4f7665…json</span></div>
+          <div class="term-bar term-bar2"><span>the settings file it names</span><span class="term-sub" id="term-file">settings-57f62177…json</span></div>
           <pre class="term-body term-json" id="term-json" tabindex="0" aria-label="The generated settings file, scrolls sideways">{
   "disableClaudeAiConnectors": true,
   "enabledPlugins": {
@@ -136,12 +136,13 @@
     "CCSHELF_PROFILE": "frontend",
     "FIGMA_TOKEN_REF": "op://dev/figma/token"
   },
-  "model": "opus"
+  "model": "opus",
+  "outputStyle": "Explanatory"
 }</pre>
         </div>
       </div>
     </div>
-    <p class="demo-note">Real <code>ccshelf dry-run</code> output from commit <span id="cap-commit">c2a679d</span>, fictional <code>acme</code> org, fake <code>claude</code>. <a href="https://github.com/yorch/ccshelf/blob/main/site/README.md#the-loadout-demo-is-captured-output">How it's made</a></p>
+    <p class="demo-note">Real <code>ccshelf dry-run</code> output from commit <span id="cap-commit">0c0685a</span>, fictional <code>acme</code> org, fake <code>claude</code>. <a href="https://github.com/yorch/ccshelf/blob/main/site/README.md#the-loadout-demo-is-captured-output">How it's made</a></p>
     <p class="status"><strong>Status:</strong> implemented. Stable releases are available for macOS, Linux and Windows. CI tests all six amd64 and arm64 targets. Open source (MIT). Unofficial: not affiliated with Anthropic.</p>
   </div>
 </section>
@@ -216,7 +217,7 @@
     <p>Metadata lint, a generated static site and <code>catalog.json</code>, and local search, all from the organization's marketplace repository.</p></div>
   <div class="sec-body">
     <div class="prose">
-      <p>Each plugin gets a small sidecar file, <code>catalog/plugins/&lt;name&gt;.toml</code>, with an owner, a status, when to use it and when not to, what it overlaps with and a review date. <code>ccshelf lint</code> fails the pull request when a required field is missing or stale. <code>ccshelf catalog build</code> turns the same data into a site. <code>ccshelf search</code> and <code>ccshelf doctor</code> read it locally.</p>
+      <p>Each plugin gets a small sidecar file, <code>catalog/plugins/&lt;name&gt;.toml</code>, with an owner, a status, when to use it and when not to, what it overlaps with and a review date. <code>ccshelf lint</code> fails the pull request when a required field is missing. It warns when a review date is stale, and <code>lint --strict</code> fails on warnings too. <code>ccshelf catalog build</code> turns the same data into a site. <code>ccshelf search</code> and <code>ccshelf doctor</code> read it locally.</p>
       <p>To start, <code>ccshelf catalog init [dir]</code> sets up a new org data repo. It can also add the missing pieces to an existing marketplace repository without changing a file that is already there (unless you pass <code>--force</code>, which saves a backup first). It prints a plan first (<code>create</code>, <code>skip-exists</code>, <code>needs-merge</code>). Then it writes the configuration, a sidecar stub per plugin, <code>CODEOWNERS</code>, pinned workflows and a README. It leaves placeholders that <code>ccshelf lint</code> reports as warnings until someone fills them in. There are no built-in profiles. <code>--dry-run</code> writes nothing.</p>
     </div>
 
@@ -341,14 +342,14 @@
       <pre id="c-install-sh"><code>curl -fsSL https://github.com/yorch/ccshelf/releases/latest/download/install.sh | sh</code></pre>
       <button class="copy" type="button" data-copy="c-install-sh" hidden>Copy command</button>
     </div>
-    <p class="fine">Supports amd64 and arm64. WSL uses the Linux installer. Installs into <code>~/.local/bin</code>, without sudo, and needs <code>curl</code>. To pin a version and require cosign signature verification, run <code>curl -fsSL https://github.com/yorch/ccshelf/releases/latest/download/install.sh | sh -s -- --version v0.2.0 --require-signature</code>. SHA-256 verification against that release's <code>checksums.txt</code> is always required. The installer checks the signature when cosign is installed.</p>
+    <p class="fine">Supports amd64 and arm64. WSL uses the Linux installer. Installs into <code>~/.local/bin</code>, without sudo, and needs <code>curl</code>. To pin a version and require cosign signature verification, run <code>curl -fsSL https://github.com/yorch/ccshelf/releases/latest/download/install.sh | sh -s -- --version vX.Y.Z --require-signature</code>. SHA-256 verification against that release's <code>checksums.txt</code> is always required. The installer checks the signature when cosign is installed.</p>
 
     <h3 class="sub">Windows</h3>
     <div class="cmd">
       <pre id="c-install-ps"><code>irm https://github.com/yorch/ccshelf/releases/latest/download/install.ps1 | iex</code></pre>
       <button class="copy" type="button" data-copy="c-install-ps" hidden>Copy command</button>
     </div>
-    <p class="fine">Supports amd64 and arm64 in Windows PowerShell 5.1 or PowerShell 7. Installs into <code>%LOCALAPPDATA%\Programs\ccshelf</code>. Add <code>-AddToPath</code> to update your user PATH. To pin a version and require cosign, run <code>&amp; ([scriptblock]::Create((irm https://github.com/yorch/ccshelf/releases/latest/download/install.ps1))) -Version v0.2.0 -RequireSignature</code>. The binaries are not notarized or Authenticode-signed yet. ccshelf is unofficial and not affiliated with Anthropic. See the <a href="https://github.com/yorch/ccshelf#install">README</a> for all options, manual verification and uninstall instructions.</p>
+    <p class="fine">Supports amd64 and arm64 in Windows PowerShell 5.1 or PowerShell 7. Installs into <code>%LOCALAPPDATA%\Programs\ccshelf</code>. Add <code>-AddToPath</code> to update your user PATH. To pin a version and require cosign, run <code>&amp; ([scriptblock]::Create((irm https://github.com/yorch/ccshelf/releases/latest/download/install.ps1))) -Version vX.Y.Z -RequireSignature</code>. The binaries are not notarized or Authenticode-signed yet. ccshelf is unofficial and not affiliated with Anthropic. See the <a href="https://github.com/yorch/ccshelf#install">README</a> for all options, manual verification and uninstall instructions.</p>
 
     <h3 class="sub">Build from source</h3>
     <div class="cmd">
@@ -442,7 +443,6 @@ ccshelf catalog build</code></pre>
       <div><dt>130</dt><dd>interrupted</dd></div>
     </dl>
     </details>
-    <p class="fine">The full reference, with every flag, is <a href="https://github.com/yorch/ccshelf/blob/main/docs/design/cli.md">the command-line design</a> in the repository.</p>
   </div>
 </section>
 
@@ -492,9 +492,8 @@ ccshelf catalog build</code></pre>
     <p><strong>ccshelf</strong> is open source under the <a href="https://github.com/yorch/ccshelf/blob/main/LICENSE">MIT License</a>. Unofficial: not affiliated with Anthropic.</p>
     <p>Source, issues and design notes:
       <!-- REPO_URL: the repository address is the href of this element and the prefix of every other
-           repository link on the page (scripts/check_site.py enforces that). It is the private working
-           repo today: change it to the public home before publishing, in one command:
-           scripts/build-site.sh --repo-url <new> (see site/README.md). -->
+           repository link on the page (scripts/check_site.py enforces that). To publish for another
+           repository, run scripts/build-site.sh with its repo-url option (see site/README.md). -->
       <a id="repo" href="https://github.com/yorch/ccshelf">the ccshelf repository</a>.
       See <a href="docs/index.html">the documentation overview</a>, <a href="docs/decisions.html">the decision log</a> and <a href="https://github.com/yorch/ccshelf/blob/main/CONTRIBUTING.md">how to contribute</a>.</p>
     <p class="fine">Plugin names, teams and the <code>acme</code> organization on this page are fictional examples.</p>
