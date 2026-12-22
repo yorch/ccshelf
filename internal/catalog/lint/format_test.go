@@ -104,3 +104,15 @@ func TestFormatGitHubEscapesUntrustedText(t *testing.T) {
 		t.Errorf("EscapeGitHubProperty = %q", EscapeGitHubProperty("a:b,c%\r\n"))
 	}
 }
+
+func TestFormatEscapesInvisibleCharacters(t *testing.T) {
+	name := "a\u061cb\u200bc\u2028d\U000e0041e"
+	r := &Report{Findings: []Finding{{Severity: Error, Code: "CAT010", Plugin: name, Message: "m", Hint: "create catalog/plugins/" + name + ".toml"}}}
+	const want = `a\u061cb\u200bc\u2028d\U000e0041e`
+	if out := FormatText(r); strings.Count(out, want) != 2 {
+		t.Errorf("text = %+q", out)
+	}
+	if out := FormatGitHub(r); !strings.Contains(out, want) {
+		t.Errorf("github = %+q", out)
+	}
+}

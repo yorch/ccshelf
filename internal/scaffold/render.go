@@ -292,6 +292,8 @@ func platformRules(pl, dirs []string, profilesOnly bool) (general, exec []coRule
 		g("/plugins/*/hooks/", "plugins/x/hooks/hooks.json"),
 		g("/plugins/*/.mcp.json", "plugins/x/.mcp.json"),
 		g("/plugins/*/.lsp.json", "plugins/x/.lsp.json"),
+		g("/plugins/*/monitors/", "plugins/x/monitors/monitors.json"),
+		g("/plugins/*/bin/", "plugins/x/bin/x"),
 		g("/plugins/*/.claude-plugin/", "plugins/x/.claude-plugin/plugin.json"),
 	}
 	return general, exec
@@ -360,8 +362,8 @@ func (b *builder) addCodeowners() {
 		for _, r := range general {
 			w.WriteString(r.line() + "\n")
 		}
-		w.WriteString("\n# Hooks, MCP and LSP servers and plugin manifests (which can declare them inline) are code on\n")
-		w.WriteString("# developer machines: platform-reviewed, and last on purpose.\n")
+		w.WriteString("\n# Hooks, MCP and LSP servers, monitors, bin/ and plugin manifests (which can declare them\n")
+		w.WriteString("# inline) are code on developer machines: platform-reviewed, and last on purpose.\n")
 		for _, r := range exec {
 			w.WriteString(r.line() + "\n")
 		}

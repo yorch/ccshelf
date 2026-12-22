@@ -592,3 +592,33 @@ func TestGitDataShallowAndTagPattern(t *testing.T) {
 		t.Errorf("shallow clone: %v", err)
 	}
 }
+
+func TestPlatformReviewCountsAllExecutableContent(t *testing.T) {
+	root := catalogtest.CopyFixture(t)
+	catalogtest.Write(t, root, "plugins/design-kit/.lsp.json", `{"go":{"command":"gopls"}}`)
+	catalogtest.Write(t, root, "plugins/design-kit/bin/git", "#!/bin/sh\n")
+	catalogtest.Write(t, root, "plugins/ops-helper/monitors/monitors.json", `[]`)
+	c := buildFixture(t, root, Options{})
+	for _, e := range c.Plugins {
+		if (e.Name == "design-kit" || e.Name == "ops-helper") && !e.NeedsPlatformReview {
+			t.Errorf("%s needs platform review: %+v", e.Name, e)
+		}
+	}
+	md := string(Markdown(c))
+	for _, want := range []string{"- `design-kit`: LSP servers and executables in bin/\n", "- `ops-helper`: monitors\n", "4 need platform review"} {
+		if !strings.Contains(md, want) {
+			t.Errorf("CATALOG.md lacks %q:\n%s", want, md)
+		}
+	}
+	js, err := JSON(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc any
+	if err := json.Unmarshal(js, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if probs := catalogtest.Validate(catalogtest.LoadSchema(t, "catalog.schema.json"), doc); len(probs) > 0 {
+		t.Errorf("schema: %v", probs)
+	}
+}

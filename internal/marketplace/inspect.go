@@ -40,8 +40,18 @@ type PluginInfo struct {
 	// or in the marketplace entry.
 	HasMCP bool
 	// HasLSP is true for a .lsp.json file or an lspServers key in plugin.json
-	// or in the marketplace entry. LSP servers run a command {U}.
+	// or in the marketplace entry. LSP servers run a command {V}.
 	HasLSP bool
+	// HasMonitors is true for a monitors/monitors.json file or a monitors key
+	// in plugin.json or in the marketplace entry. A monitor runs a shell command.
+	HasMonitors bool
+	// HasBin is true for a bin/ directory. Claude Code puts it on the PATH of
+	// the Bash tool while the plugin is enabled {V}, so a file there can shadow
+	// a command such as git.
+	HasBin bool
+	// BinFiles are the repository-relative entries directly in bin/ that are
+	// not directories, sorted.
+	BinFiles []string
 	// ManifestExec lists, sorted, the exact plugin.json keys that declare
 	// executable components: hooks, mcpServers, lspServers, monitors and
 	// experimental.monitors. Non-empty means plugin.json itself carries or
@@ -50,7 +60,8 @@ type PluginInfo struct {
 	// ExecFiles are the repository-relative, slash-separated files that exist
 	// and carry hook, MCP, LSP or monitor configuration: the default files
 	// (hooks/hooks.json, .mcp.json, .lsp.json, monitors/monitors.json) and
-	// every path that plugin.json declares for those keys.
+	// every path that plugin.json or the marketplace entry declares for those
+	// keys.
 	ExecFiles []string
 	// ScriptRefs are repository-relative paths named as
 	// ${CLAUDE_PLUGIN_ROOT}/<path> inside hook, MCP, LSP or monitor
@@ -60,6 +71,37 @@ type PluginInfo struct {
 	// Skills counts skills/*/SKILL.md, Agents counts agents/*.md and Commands
 	// counts commands/*.md.
 	Skills, Agents, Commands int
+}
+
+// ExecKinds names, for messages, each kind of content in the plugin that runs
+// code on developers' machines. It is empty for a plugin that needs no
+// platform review.
+func (i *PluginInfo) ExecKinds() []string {
+	var out []string
+	for _, k := range []struct {
+		has  bool
+		name string
+	}{
+		{i.HasHooks, "hooks"},
+		{i.HasMCP, "MCP servers"},
+		{i.HasLSP, "LSP servers"},
+		{i.HasMonitors, "monitors"},
+		{i.HasBin, "executables in bin/"},
+	} {
+		if k.has {
+			out = append(out, k.name)
+		}
+	}
+	return out
+}
+
+// JoinAnd joins words as "a", "a and b" or "a, b and c".
+func JoinAnd(words []string) string {
+	if len(words) < 2 {
+		return strings.Join(words, "")
+	}
+	last := len(words) - 1
+	return strings.Join(words[:last], ", ") + " and " + words[last]
 }
 
 // Inspect looks at the plugin directory of a local plugin. It never follows a
@@ -107,7 +149,7 @@ func Inspect(root string, p Plugin) (*PluginInfo, error) {
 		manifestExec = man.fields
 	}
 	info.ManifestExec = ExecKeys(manifestExec)
-	for _, k := range info.ManifestExec {
+	for _, k := range append(ExecKeys(p.Extra), info.ManifestExec...) {
 		switch k {
 		case "hooks":
 			info.HasHooks = true
@@ -115,17 +157,8 @@ func Inspect(root string, p Plugin) (*PluginInfo, error) {
 			info.HasMCP = true
 		case "lspServers":
 			info.HasLSP = true
-		}
-	}
-	entryExec := ExecKeys(p.Extra)
-	for _, k := range entryExec {
-		switch k {
-		case "hooks":
-			info.HasHooks = true
-		case "mcpServers":
-			info.HasMCP = true
-		case "lspServers":
-			info.HasLSP = true
+		case "monitors", "experimental.monitors":
+			info.HasMonitors = true
 		}
 	}
 	if safepath.IsDir(root, rel("hooks")) {
@@ -136,6 +169,21 @@ func Inspect(root string, p Plugin) (*PluginInfo, error) {
 	}
 	if safepath.IsFile(root, rel(".lsp.json")) {
 		info.HasLSP = true
+	}
+	if safepath.IsFile(root, rel("monitors", "monitors.json")) {
+		info.HasMonitors = true
+	}
+	if safepath.IsDir(root, rel("bin")) {
+		info.HasBin = true
+		entries, err := safepath.ReadDir(root, rel("bin"))
+		if err != nil {
+			return nil, fmt.Errorf("plugin %q: list %s: %w", p.Name, rel("bin"), err)
+		}
+		for _, e := range entries {
+			if !e.IsDir() {
+				info.BinFiles = append(info.BinFiles, rel("bin", e.Name()))
+			}
+		}
 	}
 	if err := collectExec(root, dir, rel, p.Name, manifestExec, p.Extra, info); err != nil {
 		return nil, err
@@ -286,7 +334,9 @@ func (m *manifest) fill(info *PluginInfo) error {
 // defaultExecFiles are loaded by Claude Code without being declared.
 var defaultExecFiles = []string{"hooks/hooks.json", ".mcp.json", ".lsp.json", "monitors/monitors.json"}
 
-var scriptRefRe = regexp.MustCompile(`\$\{?CLAUDE_PLUGIN_ROOT\}?[/\\]([A-Za-z0-9_./\\@+-]+)`)
+// scriptRefRe allows a quote after the variable, because the plugins reference
+// writes "${CLAUDE_PLUGIN_ROOT}"/scripts/x.sh {V}.
+var scriptRefRe = regexp.MustCompile(`\$\{?CLAUDE_PLUGIN_ROOT\}?["']?[/\\]([A-Za-z0-9_./\\@+-]+)`)
 
 // collectExec fills ExecFiles and ScriptRefs.
 func collectExec(root, dir string, rel func(...string) string, name string, manifest, entry map[string]json.RawMessage, info *PluginInfo) error {
@@ -301,28 +351,37 @@ func collectExec(root, dir string, rel func(...string) string, name string, mani
 	for _, d := range defaultExecFiles {
 		add(rel(strings.Split(d, "/")...))
 	}
-	for _, key := range append(append([]string{}, execTopKeys...), "experimental") {
-		raw, ok := manifest[key]
-		if !ok {
-			continue
-		}
-		if key == "experimental" {
-			var exp map[string]json.RawMessage
-			if json.Unmarshal(raw, &exp) != nil {
+	declared := func(where string, keys map[string]json.RawMessage) error {
+		for _, key := range append(append([]string{}, execTopKeys...), "experimental") {
+			raw, ok := keys[key]
+			if !ok {
 				continue
 			}
-			raw = exp["monitors"]
-		}
-		for _, decl := range declaredPaths(raw) {
-			p := path.Join(dir, decl)
-			if !within(dir, p) {
-				return fmt.Errorf("plugin %q: plugin.json: %s path %q is outside the plugin directory", name, key, decl)
+			if key == "experimental" {
+				var exp map[string]json.RawMessage
+				if json.Unmarshal(raw, &exp) != nil {
+					continue
+				}
+				raw = exp["monitors"]
 			}
-			if err := safepath.CheckRel(p); err != nil {
-				return fmt.Errorf("plugin %q: plugin.json: %s path %q: %w", name, key, decl, err)
+			for _, decl := range declaredPaths(raw) {
+				p := path.Join(dir, decl)
+				if !within(dir, p) {
+					return fmt.Errorf("plugin %q: %s: %s path %q is outside the plugin directory", name, where, key, decl)
+				}
+				if err := safepath.CheckRel(p); err != nil {
+					return fmt.Errorf("plugin %q: %s: %s path %q: %w", name, where, key, decl, err)
+				}
+				add(p)
 			}
-			add(p)
 		}
+		return nil
+	}
+	if err := declared("plugin.json", manifest); err != nil {
+		return err
+	}
+	if err := declared("marketplace entry", entry); err != nil {
+		return err
 	}
 	sort.Strings(files)
 	info.ExecFiles = files
@@ -337,6 +396,9 @@ func collectExec(root, dir string, rel func(...string) string, name string, mani
 		}
 	}
 	for _, f := range files {
+		if isMCPBundle(f) {
+			continue // a binary archive, often large: its ownership counts, its bytes do not
+		}
 		data, err := safepath.ReadFile(root, f, maxManifestSize)
 		if err != nil {
 			return fmt.Errorf("plugin %q: read %s: %w", name, f, err)
@@ -361,6 +423,13 @@ func collectExec(root, dir string, rel func(...string) string, name string, mani
 	}
 	sort.Strings(info.ScriptRefs)
 	return nil
+}
+
+// isMCPBundle reports whether p is an MCP bundle archive, which mcpServers may
+// name in place of a JSON file {V}.
+func isMCPBundle(p string) bool {
+	ext := strings.ToLower(path.Ext(p))
+	return ext == ".mcpb" || ext == ".dxt"
 }
 
 // within reports whether p equals dir or lies below it (both cleaned,
