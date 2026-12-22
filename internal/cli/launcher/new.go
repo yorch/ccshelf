@@ -16,6 +16,7 @@ import (
 	"github.com/yorch/ccshelf/internal/claude"
 	"github.com/yorch/ccshelf/internal/cli/clicore"
 	"github.com/yorch/ccshelf/internal/config"
+	"github.com/yorch/ccshelf/internal/names"
 	"github.com/yorch/ccshelf/internal/profile"
 	"github.com/yorch/ccshelf/internal/ui"
 )
@@ -521,7 +522,7 @@ func (s *session) prepareNewCached(ctx context.Context, g PreparedSource, sc con
 		return errors.New("no verified cached namespace (prepare the source explicitly)")
 	}
 	commits := s.lockedCommits(sc)
-	if fullSHA.MatchString(strings.ToLower(sc.Ref)) {
+	if names.FullSHA.MatchString(strings.ToLower(sc.Ref)) {
 		commits = append([]string{strings.ToLower(sc.Ref)}, commits...)
 	}
 	if cl, ok := g.(cachedLister); ok {

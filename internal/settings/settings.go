@@ -46,7 +46,6 @@ var (
 	// outputStylePattern is the same pattern as in internal/profile and in
 	// schema/profile.schema.json.
 	outputStylePattern = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9 ._:-]{0,62}[A-Za-z0-9._-])?$`)
-	pluginIDPattern    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9._-]*$`)
 	skillValues        = map[string]bool{"on": true, "name-only": true, "user-invocable-only": true, "off": true}
 )
 
@@ -179,7 +178,7 @@ func sortedUnique(list []string) []string {
 
 func checkIDs(what string, ids []string) error {
 	for _, id := range ids {
-		if !pluginIDPattern.MatchString(id) {
+		if !names.PluginID.MatchString(id) {
 			return fmt.Errorf("%s: %q is not a plugin id of the form name@marketplace", what, id)
 		}
 	}
@@ -368,7 +367,7 @@ func buildPlugins(spec Spec, mode string, include, exclude, protected map[string
 	locked, blocked := set(spec.PolicyLocked), set(spec.PolicyBlocked)
 	var ids []string
 	for _, p := range spec.Installed {
-		if !pluginIDPattern.MatchString(p.ID) {
+		if !names.PluginID.MatchString(p.ID) {
 			res.Warnings = append(res.Warnings, fmt.Sprintf("installed plugin %q has an unusual id and was ignored", p.ID))
 			continue
 		}

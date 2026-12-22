@@ -854,3 +854,14 @@ func TestJSONNeverPrompts(t *testing.T) {
 		t.Error("the scripted answer was consumed")
 	}
 }
+
+// A profile may name a long plugin id, so the launcher must accept it too.
+func TestValidPluginIDAcceptsWhatAProfileAccepts(t *testing.T) {
+	id := strings.Repeat("p", 300) + "@acme"
+	if _, err := profile.Parse([]byte("name = \"x\"\n[plugins]\ninclude = [\""+id+"\"]\n"), "x.toml"); err != nil {
+		t.Fatal(err)
+	}
+	if !validPluginID(id) {
+		t.Error("the launcher refuses a plugin id that the parser accepts")
+	}
+}

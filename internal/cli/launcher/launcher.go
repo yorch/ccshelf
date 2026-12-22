@@ -8,13 +8,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/yorch/ccshelf/internal/claude"
 	"github.com/yorch/ccshelf/internal/cli/clicore"
+	"github.com/yorch/ccshelf/internal/names"
 	"github.com/yorch/ccshelf/internal/policy"
 	"github.com/yorch/ccshelf/internal/settings"
 	"github.com/yorch/ccshelf/internal/ui"
@@ -275,13 +275,9 @@ func ownFlagHint(cmd *cobra.Command, name string) string {
 	return fmt.Sprintf("flags of ccshelf go before the profile name: ccshelf %s %s%s <profile> ...", cmd.Name(), name, value)
 }
 
-// pluginIDRe is the plugin id form accepted anywhere ccshelf prints or passes
-// it on: name@marketplace, each part starting with a letter or digit so that
-// an id can never read as a command-line flag.
-var pluginIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9._-]*$`)
-
-// validPluginID reports whether id is a well-formed plugin id.
-func validPluginID(id string) bool { return len(id) <= 256 && pluginIDRe.MatchString(id) }
+// validPluginID reports whether id is a well-formed plugin id. It accepts what
+// the profile parser accepts, so that no id of a profile is dropped later.
+func validPluginID(id string) bool { return names.PluginID.MatchString(id) }
 
 // safeBase returns the base name of path for messages.
 func safeBase(p string) string { return filepath.Base(p) }

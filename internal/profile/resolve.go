@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -122,7 +123,7 @@ func (r *resolver) lookup(name string) (*File, error) {
 		if err != nil {
 			return nil, fmt.Errorf("listing profiles in %s: %w", s.ID(), err)
 		}
-		if !contains(names, name) {
+		if !slices.Contains(names, name) {
 			continue
 		}
 		if s.Kind() == KindProject && !r.opt.AllowProject {
@@ -612,7 +613,7 @@ func normalizeNewlines(b []byte) []byte {
 }
 
 func appendUnique(list []string, s string) []string {
-	if contains(list, s) {
+	if slices.Contains(list, s) {
 		return list
 	}
 	return append(list, s)

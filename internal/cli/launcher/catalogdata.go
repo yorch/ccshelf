@@ -8,6 +8,7 @@ import (
 	"github.com/yorch/ccshelf/internal/cli/clicore"
 	"github.com/yorch/ccshelf/internal/config"
 	"github.com/yorch/ccshelf/internal/marketplace"
+	"github.com/yorch/ccshelf/internal/names"
 	"github.com/yorch/ccshelf/internal/orgconfig"
 	"github.com/yorch/ccshelf/internal/ui"
 )
@@ -100,7 +101,7 @@ func (s *session) cachedCheckout(ctx context.Context, g PreparedSource, sc confi
 
 // catalogCommits lists the commits a catalog read may use for a git source.
 func (s *session) catalogCommits(sc config.SourceConfig) []string {
-	if ref := strings.ToLower(sc.Ref); fullSHA.MatchString(ref) {
+	if ref := strings.ToLower(sc.Ref); names.FullSHA.MatchString(ref) {
 		return []string{ref}
 	}
 	return s.lockedCommits(sc)

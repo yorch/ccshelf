@@ -10,6 +10,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -129,7 +130,7 @@ func (c *Config) SetSetting(key, value string) error {
 	}
 	switch st.Kind {
 	case KindBool, KindEnum:
-		if !contains(st.Values, value) {
+		if !slices.Contains(st.Values, value) {
 			return fmt.Errorf("%s: %q is not one of %s", key, value, strings.Join(st.Values, ", "))
 		}
 	case KindDuration:
@@ -335,7 +336,7 @@ func Weakening(before, after *Config) []string {
 		out = append(out, "update.cosign_identity_repo changed: releases signed by a different repository are accepted")
 	}
 	for _, h := range after.Update.AssetHosts {
-		if !contains(before.Update.AssetHosts, h) {
+		if !slices.Contains(before.Update.AssetHosts, h) {
 			out = append(out, fmt.Sprintf("update.asset_hosts gained %s: release downloads may be redirected to it", h))
 		}
 	}

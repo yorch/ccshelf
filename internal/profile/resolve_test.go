@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -157,7 +158,7 @@ include = ["p5@m"]
 		"profile b sets skill s-off to name-only but a turns it off. Off wins",
 	}
 	for _, w := range wantW {
-		if !contains(r.Warnings, w) {
+		if !slices.Contains(r.Warnings, w) {
 			t.Errorf("missing warning %q in %v", w, r.Warnings)
 		}
 	}
@@ -313,7 +314,7 @@ func TestProjectExtendsPrivilegedParent(t *testing.T) {
 	}
 	proj := mk(t, map[string]string{"profiles/p.toml": "name = \"p\"\nextends = [\"plain\"]\n"})
 	r, err := Resolve("p", []Source{src(KindOrg, org), src(KindProject, proj)}, ResolveOptions{AllowProject: true})
-	if err != nil || !contains(r.Merged.Plugins.Include, "a@b") {
+	if err != nil || !slices.Contains(r.Merged.Plugins.Include, "a@b") {
 		t.Errorf("plugin-only parent should be fine: %v", err)
 	}
 }
@@ -489,7 +490,7 @@ func TestMCPResolution(t *testing.T) {
 
 func TestDeprecatedWarning(t *testing.T) {
 	r, err := Resolve("old", []Source{orgSrc(t)}, ResolveOptions{})
-	if err != nil || !contains(r.Warnings, "profile old is deprecated: use frontend") {
+	if err != nil || !slices.Contains(r.Warnings, "profile old is deprecated: use frontend") {
 		t.Errorf("warnings: %v %v", r, err)
 	}
 	if r.Merged.Status != "deprecated" || r.Merged.SupersededBy != "frontend" {

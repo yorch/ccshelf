@@ -14,6 +14,7 @@ import (
 	"github.com/yorch/ccshelf/internal/cache"
 	"github.com/yorch/ccshelf/internal/cli/clicore"
 	"github.com/yorch/ccshelf/internal/config"
+	"github.com/yorch/ccshelf/internal/names"
 	"github.com/yorch/ccshelf/internal/profile"
 	"github.com/yorch/ccshelf/internal/trust"
 	"github.com/yorch/ccshelf/internal/ui"
@@ -106,7 +107,7 @@ func loadBranchState(dir string, now time.Time) branchState {
 		}
 	}
 	for k, d := range in.Declined {
-		if len(k) == 32 && fullSHA.MatchString(d.Commit) && !d.At.After(now.Add(24*time.Hour)) {
+		if len(k) == 32 && names.FullSHA.MatchString(d.Commit) && !d.At.After(now.Add(24*time.Hour)) {
 			st.Declined[k] = d
 		}
 	}
@@ -210,7 +211,7 @@ func (s *session) profileCommit(name, locator, ref string) string {
 			recs = []trust.SourceRecord{{Source: e.Source, Ref: e.Ref, Commit: e.Commit}}
 		}
 		for _, r := range recs {
-			if r.Source == locator && r.Ref == ref && fullSHA.MatchString(r.Commit) && (best == "" || e.AcceptedAt.After(bestAt)) {
+			if r.Source == locator && r.Ref == ref && names.FullSHA.MatchString(r.Commit) && (best == "" || e.AcceptedAt.After(bestAt)) {
 				best, bestAt = r.Commit, e.AcceptedAt
 			}
 		}
@@ -430,7 +431,7 @@ func (s *session) newestAccepted(locator, ref string) (commit, by string) {
 			recs = []trust.SourceRecord{{Source: e.Source, Ref: e.Ref, Commit: e.Commit}}
 		}
 		for _, r := range recs {
-			if r.Source == locator && r.Ref == ref && fullSHA.MatchString(r.Commit) && (commit == "" || e.AcceptedAt.After(at)) {
+			if r.Source == locator && r.Ref == ref && names.FullSHA.MatchString(r.Commit) && (commit == "" || e.AcceptedAt.After(at)) {
 				commit, by, at = r.Commit, e.Profile, e.AcceptedAt
 			}
 		}

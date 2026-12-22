@@ -4,17 +4,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
 
 	"github.com/yorch/ccshelf/internal/claude"
+	"github.com/yorch/ccshelf/internal/names"
 )
-
-// pluginIDPattern is the plugin id form name@marketplace that the generated
-// settings accept.
-var pluginIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 // FeatureID names a launcher capability.
 type FeatureID string
@@ -194,7 +190,7 @@ func Evaluate(p *Policy, installed []claude.Plugin) *Matrix {
 	malformed := map[string]bool{}
 	for id, on := range p.EnabledPlugins {
 		switch {
-		case !pluginIDPattern.MatchString(id):
+		case !names.PluginID.MatchString(id):
 			malformed[id] = true
 		case on:
 			forced[id] = true
@@ -205,7 +201,7 @@ func Evaluate(p *Policy, installed []claude.Plugin) *Matrix {
 	for _, pl := range installed {
 		switch {
 		case !pl.RequiredByOrg:
-		case !pluginIDPattern.MatchString(pl.ID):
+		case !names.PluginID.MatchString(pl.ID):
 			malformed[pl.ID] = true
 		default:
 			forced[pl.ID] = true

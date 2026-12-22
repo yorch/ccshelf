@@ -14,6 +14,8 @@ import (
 	"runtime"
 	"sort"
 	"time"
+
+	"github.com/yorch/ccshelf/internal/names"
 )
 
 // DefaultMaxAge is the age after which [GC] callers normally remove files.
@@ -366,7 +368,6 @@ func GC(dir string, maxAge time.Duration, inUse func(path string) bool) ([]strin
 
 var (
 	urlKeyPattern   = regexp.MustCompile(`^[0-9a-f]{16}$`)
-	commitPattern   = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 	tmpCheckoutName = regexp.MustCompile(`^\.tmp-[0-9]+$`)
 )
 
@@ -413,7 +414,7 @@ func PruneDir(dir string, maxAge time.Duration, keep func(path string) bool) ([]
 		}
 		for _, e := range entries {
 			name := e.Name()
-			if !commitPattern.MatchString(name) && !tmpCheckoutName.MatchString(name) {
+			if !names.FullSHA.MatchString(name) && !tmpCheckoutName.MatchString(name) {
 				continue
 			}
 			p := filepath.Join(urlDir, name)

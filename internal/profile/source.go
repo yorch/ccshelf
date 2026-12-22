@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/yorch/ccshelf/internal/config"
+	"github.com/yorch/ccshelf/internal/names"
 )
 
 // Kind is the origin trust level of a profile. The zero value is KindInvalid
@@ -307,8 +308,8 @@ func (d *dirSource) Names() ([]string, error) {
 
 // Open reads and validates one profile. It refuses symlinks.
 func (d *dirSource) Open(name string) (*File, error) {
-	if !nameRe.MatchString(name) {
-		return nil, &ValidationError{File: name + ".toml", Problems: []Problem{{Field: "name", Message: fmt.Sprintf("%q must match %s", name, nameRe)}}}
+	if !names.Profile.MatchString(name) {
+		return nil, &ValidationError{File: name + ".toml", Problems: []Problem{{Field: "name", Message: fmt.Sprintf("%q must match %s", name, names.Profile)}}}
 	}
 	if d.err != nil {
 		return nil, fmt.Errorf("opening profile %q: source %s: %w", name, d.ID(), d.err)

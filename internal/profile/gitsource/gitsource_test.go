@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yorch/ccshelf/internal/names"
 	"github.com/yorch/ccshelf/internal/profile"
 	"github.com/yorch/ccshelf/internal/testutil"
 )
@@ -370,7 +371,7 @@ func TestBranchAndNonTagRefs(t *testing.T) {
 	if err := s2.Prepare(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if !fullSHA.MatchString(s2.Commit()) {
+	if !names.FullSHA.MatchString(s2.Commit()) {
 		t.Errorf("Commit = %q", s2.Commit())
 	}
 	s3, _ := New(Options{URL: f.url(), Ref: "missing-ref", CacheDir: f.cache, AllowLocal: true})

@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/yorch/ccshelf/internal/names"
 )
 
 // Prefix is the directory prefix of generated bundles.
@@ -16,10 +18,7 @@ const Prefix = "profile-"
 // Dir is the directory, relative to the data repo root, that holds bundles.
 const Dir = "bundles"
 
-var (
-	profileName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
-	pluginPart  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
-)
+var pluginPart = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 
 // Input is one profile to compile.
 type Input struct {
@@ -109,8 +108,8 @@ func Compile(in []Input) (*Result, error) {
 	res := &Result{}
 	seen := map[string]bool{}
 	for _, x := range sorted {
-		if !profileName.MatchString(x.Profile) {
-			return nil, fmt.Errorf("invalid profile name %q: must match %s", x.Profile, profileName)
+		if !names.Profile.MatchString(x.Profile) {
+			return nil, fmt.Errorf("invalid profile name %q: must match %s", x.Profile, names.Profile)
 		}
 		if seen[x.Profile] {
 			return nil, fmt.Errorf("profile %q given more than once", x.Profile)
