@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.11.2](https://github.com/yorch/ccshelf/compare/v0.11.1...v0.11.2) (2026-12-22)
+
+
+### Bug fixes
+
+* keep passthrough prompts and close full-review findings ([#85](https://github.com/yorch/ccshelf/issues/85)) ([fc5e12c](https://github.com/yorch/ccshelf/commit/fc5e12c97c47bb67f3c8efd6ceae93f239fb3e53))
+* stop silent loss of protected plugins and config changes ([#87](https://github.com/yorch/ccshelf/issues/87)) ([f3da6f1](https://github.com/yorch/ccshelf/commit/f3da6f1f7b4e28310ed44390a4c7dc9d6ac29529))
+
 ## [0.11.1](https://github.com/yorch/ccshelf/compare/v0.11.0...v0.11.1) (2026-11-12)
 
 
