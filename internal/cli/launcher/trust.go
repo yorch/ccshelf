@@ -31,22 +31,33 @@ what it shows. For scripts, name exactly what you accept:
 --project reviews the repository's .ccshelf folder (loaded only when
 trust.trust_project_profiles is true). With --project, --accept takes the
 folder hash.
---revoke removes the records of a profile (or of the project folder).`,
+--revoke removes the records of a profile (or of the project folder). It reads
+no source and does not use the network.`,
 		Args: cobra.MaximumNArgs(1),
 	}
 	c.Flags().StringVar(&accept, "accept", "", "closure hash (or, with --project, folder hash) you accept")
 	c.Flags().BoolVar(&revoke, "revoke", false, "remove the trust records instead")
 	c.Flags().BoolVar(&project, "project", false, "act on the repository's .ccshelf folder")
 	c.RunE = l.do(func(ctx context.Context, cc *clicore.Context, _ *cobra.Command, args []string) error {
+		if revoke && accept != "" {
+			return ui.Usage(errors.New("give --accept or --revoke, not both"))
+		}
 		if project {
+			if len(args) > 0 {
+				return ui.Usage(withHint(fmt.Errorf("--project takes no profile name, got %q", ui.SanitizeLine(args[0])),
+					"trust the folder first with: ccshelf trust --project. Then trust the profile with: ccshelf trust <profile>"))
+			}
 			return l.trustProject(ctx, cc, accept, revoke)
 		}
-		return l.trustProfile(ctx, cc, first(args), accept, revoke)
+		if revoke {
+			return revokeProfile(ctx, cc, first(args))
+		}
+		return l.trustProfile(ctx, cc, first(args), accept)
 	})
 	return c
 }
 
-func (l *launcher) trustProfile(ctx context.Context, cc *clicore.Context, name, accept string, revoke bool) error {
+func (l *launcher) trustProfile(ctx context.Context, cc *clicore.Context, name, accept string) error {
 	// Reviewing re-resolves the git tags on the remote, so a tag that moved
 	// since the last acceptance is seen (a run uses the pinned commit).
 	s, err := l.openWith(ctx, cc, openOpts{prepare: true, refresh: true})
@@ -57,23 +68,9 @@ func (l *launcher) trustProfile(ctx context.Context, cc *clicore.Context, name, 
 	if err != nil {
 		return err
 	}
-	lock, err := config.LockfilePath()
+	store, err := openTrustStore()
 	if err != nil {
-		return ui.Failure(fmt.Errorf("trust lockfile location: %w", err))
-	}
-	store, err := trust.Open(lock)
-	if err != nil {
-		return ui.Failure(fmt.Errorf("trust lockfile: %w", err))
-	}
-	if revoke {
-		if err := store.Revoke(name, ""); err != nil {
-			if errors.Is(err, trust.ErrNotFound) {
-				return ui.Failure(fmt.Errorf("no trust record for %q", ui.Sanitize(name)))
-			}
-			return ui.Failure(err)
-		}
-		okf(cc, "trust for %s removed", name)
-		return nil
+		return err
 	}
 	r, err := s.resolve(name)
 	if err != nil {
@@ -81,6 +78,10 @@ func (l *launcher) trustProfile(ctx context.Context, cc *clicore.Context, name, 
 	}
 	v := store.CheckWithProject(r, s.proj.Allowed)
 	if v.State == trust.Trusted {
+		if accept != "" && accept != v.Hash {
+			return ui.TrustRequired(withHint(fmt.Errorf("%w: expected %s, the profile resolves to %s", trust.ErrHashMismatch, ui.SanitizeLine(accept), v.Hash),
+				"%s is already trusted at closure %s, and nothing changed", ui.SanitizeLine(name), v.Hash))
+		}
 		okf(cc, "%s is already trusted (closure %s)", name, v.Hash)
 		return nil
 	}
@@ -123,6 +124,57 @@ func (l *launcher) trustProfile(ctx context.Context, cc *clicore.Context, name, 
 	if picked {
 		rec := ui.NewRecorder("trust", name)
 		rec.Flag("--accept", v.Hash)
+		printEquivalent(cc, rec)
+	}
+	return nil
+}
+
+func openTrustStore() (*trust.Store, error) {
+	lock, err := config.LockfilePath()
+	if err != nil {
+		return nil, ui.Failure(fmt.Errorf("trust lockfile location: %w", err))
+	}
+	store, err := trust.Open(lock)
+	if err != nil {
+		return nil, ui.Failure(fmt.Errorf("trust lockfile: %w", err))
+	}
+	return store, nil
+}
+
+// revokeProfile removes the trust records of a profile. It needs only the
+// lockfile, so it works when no source can be read.
+func revokeProfile(ctx context.Context, cc *clicore.Context, name string) error {
+	store, err := openTrustStore()
+	if err != nil {
+		return err
+	}
+	if name == "" && canPrompt(cc) && len(store.List()) == 0 {
+		return ui.Failure(errors.New("there are no trust records"))
+	}
+	name, picked, err := pickProfile(ctx, cc, name, "trust --revoke", func() ([]ui.Option, error) {
+		var opts []ui.Option
+		seen := map[string]bool{}
+		for _, e := range store.List() {
+			if !seen[e.Profile] {
+				seen[e.Profile] = true
+				opts = append(opts, ui.Option{Label: e.Profile, Value: e.Profile})
+			}
+		}
+		return opts, nil
+	})
+	if err != nil {
+		return err
+	}
+	if err := store.Revoke(name, ""); err != nil {
+		if errors.Is(err, trust.ErrNotFound) {
+			return ui.Failure(fmt.Errorf("no trust record for %q", ui.Sanitize(name)))
+		}
+		return ui.Failure(err)
+	}
+	okf(cc, "trust for %s removed", name)
+	if picked {
+		rec := ui.NewRecorder("trust", name)
+		rec.Bool("--revoke")
 		printEquivalent(cc, rec)
 	}
 	return nil
@@ -183,7 +235,12 @@ func (l *launcher) trustProject(ctx context.Context, cc *clicore.Context, accept
 			return ui.TrustRequired(errors.New("not trusted"))
 		}
 	}
-	if err := ps.Trust(root); err != nil {
+	// Accept what was shown (hash), not whatever the folder holds by now.
+	if err := ps.Accept(root, hash); err != nil {
+		if errors.Is(err, trust.ErrHashMismatch) {
+			return ui.TrustRequired(withHint(errors.New("the .ccshelf folder changed after its hash was shown, so nothing was trusted"),
+				"review the folder again, then run: ccshelf trust --project"))
+		}
 		return ui.Failure(fmt.Errorf("recording project trust: %w", err))
 	}
 	okf(cc, "trusted the project folder (hash %s)", hash)

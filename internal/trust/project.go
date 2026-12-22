@@ -245,14 +245,29 @@ func readProjectFile(f io.Reader, rel string) ([]byte, error) {
 	return b, nil
 }
 
-// Trust records the current content of <root>/.ccshelf as trusted. Call it
-// only after the user has reviewed the folder.
+// Trust records the current content of <root>/.ccshelf as trusted. A flow that
+// shows the folder to a person must use Accept with the hash that it showed.
 func (s *ProjectStore) Trust(root string) error {
 	real, err := realRoot(root)
 	if err != nil {
 		return err
 	}
 	hash, err := HashProjectFolder(real)
+	if err != nil {
+		return err
+	}
+	return s.Accept(real, hash)
+}
+
+// Accept records the content of <root>/.ccshelf as trusted, but only while it
+// still has expectedHash, the hash that was shown for review. An empty hash is
+// ErrHashRequired. A folder that changed since is ErrHashMismatch, and Accept
+// then records nothing.
+func (s *ProjectStore) Accept(root, expectedHash string) error {
+	if expectedHash == "" {
+		return ErrHashRequired
+	}
+	real, err := realRoot(root)
 	if err != nil {
 		return err
 	}
@@ -265,6 +280,13 @@ func (s *ProjectStore) Trust(root string) error {
 	defer unlock()
 	if err := s.reload(); err != nil {
 		return err
+	}
+	hash, err := HashProjectFolder(real)
+	if err != nil {
+		return err
+	}
+	if hash != expectedHash {
+		return fmt.Errorf("%w: expected %s, the project folder now has %s", ErrHashMismatch, expectedHash, hash)
 	}
 	rec := ProjectRecord{Path: real, ContentHash: hash, TrustedAt: s.now()}
 	replaced := false

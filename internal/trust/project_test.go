@@ -1,6 +1,7 @@
 package trust
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -323,5 +324,38 @@ func TestProjectAllowed(t *testing.T) {
 		if ok, err := ProjectAllowed(c.cfg, c.ps, c.root); ok || err != nil {
 			t.Errorf("%+v: %v %v", c, ok, err)
 		}
+	}
+}
+
+func TestProjectAcceptRecordsOnlyTheHashThatWasShown(t *testing.T) {
+	ps := newProjects(t)
+	root := repo(t)
+	real, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shown, err := HashProjectFolder(real)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ps.Accept(root, ""); !errors.Is(err, ErrHashRequired) {
+		t.Errorf("empty hash: %v", err)
+	}
+	put(t, root, ".ccshelf/notes.txt", "unseen")
+	if err := ps.Accept(root, shown); !errors.Is(err, ErrHashMismatch) {
+		t.Errorf("changed folder: %v", err)
+	}
+	if len(ps.List()) != 0 {
+		t.Errorf("records = %+v", ps.List())
+	}
+	now, err := HashProjectFolder(real)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ps.Accept(root, now); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := ps.IsTrusted(root); !ok || err != nil {
+		t.Errorf("after accept: %v %v", ok, err)
 	}
 }
