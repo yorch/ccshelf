@@ -325,8 +325,7 @@ func Parse(raw []byte, name string) (*Config, error) { return parse(raw, name, t
 func ParseUnexpanded(raw []byte, name string) (*Config, error) { return parse(raw, name, false) }
 
 func parse(raw []byte, name string, expand bool) (*Config, error) {
-	// Windows PowerShell 5 writes a UTF-8 byte order mark, which TOML refuses.
-	raw = bytes.TrimPrefix(raw, []byte("\xef\xbb\xbf"))
+	raw = trimBOM(raw)
 	cfg := Default()
 	dec := toml.NewDecoder(bytes.NewReader(raw)).DisallowUnknownFields()
 	if err := dec.Decode(cfg); err != nil {
@@ -359,6 +358,10 @@ func parse(raw []byte, name string, expand bool) (*Config, error) {
 	}
 	return cfg, nil
 }
+
+// trimBOM removes a UTF-8 byte order mark. Windows PowerShell 5 writes one, and
+// TOML refuses it.
+func trimBOM(raw []byte) []byte { return bytes.TrimPrefix(raw, []byte("\xef\xbb\xbf")) }
 
 // ValidateUnexpanded is Validate for a Config whose paths still hold ~ and
 // variables as written (see ParseUnexpanded): it checks an expanded copy.
