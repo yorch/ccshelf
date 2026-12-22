@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"sort"
@@ -289,8 +290,9 @@ func truthyEnv(v any) bool {
 		}
 	case bool:
 		return x
-	case float64:
-		return x == 1
+	case json.Number: // parseDoc keeps numbers as written
+		f, err := x.Float64()
+		return err == nil && f == 1
 	}
 	return false
 }

@@ -14,6 +14,6 @@ Capabilities
   agents                     unknown   a managed source exists but could not be read, so disableSideloadFlags is not known
   setting-sources            unknown   a managed source exists but could not be read
   append-system-prompt-file  available not a sideload flag
-  forced-plugins             available no plugin is force-enabled by policy
+  forced-plugins             unknown   a managed source exists but could not be read, so plugins it force-enables may not be listed
 
 Server-managed settings (claude.ai admin console, Claude apps gateway) cannot be read locally and rank above every source listed here.

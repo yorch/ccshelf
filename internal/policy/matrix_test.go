@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"encoding/json"
 	"errors"
 	"flag"
 	"os"
@@ -222,5 +223,49 @@ func TestPolicyCombinations(t *testing.T) {
 				t.Errorf("err = %v, want blocked %s", err, tc.failsOn)
 			}
 		})
+	}
+}
+
+func TestPlanBlockedPlugins(t *testing.T) {
+	m := Evaluate(&Policy{EnabledPlugins: map[string]bool{"off@m": false, "other@m": false, "req@m": false}}, []claude.Plugin{{ID: "req@m", RequiredByOrg: true}})
+	need := Needs{Plugins: []string{"on@m", "off@m", "req@m"}}
+	a, err := m.Plan(need, "warn")
+	if err != nil || !reflect.DeepEqual(a.BlockedPlugins, []string{"off@m"}) || !strings.Contains(strings.Join(a.Warnings, "\n"), "off@m") {
+		t.Fatalf("%+v %v", a, err)
+	}
+	_, err = m.Plan(need, "fail")
+	var be *BlockedError
+	if !errors.As(err, &be) || be.ExitCode() != 3 || !strings.Contains(err.Error(), "off@m") {
+		t.Fatalf("%v", err)
+	}
+	if a, err = m.Plan(Needs{Plugins: []string{"on@m"}}, "fail"); err != nil || len(a.BlockedPlugins) != 0 {
+		t.Fatalf("%+v %v", a, err)
+	}
+}
+
+func TestMalformedPluginIDsAreIgnoredWithAWarning(t *testing.T) {
+	m := Evaluate(&Policy{EnabledPlugins: map[string]bool{"audit": true, "a@m": true, "x y": false}}, []claude.Plugin{{ID: "odd id@m", RequiredByOrg: true}})
+	if !reflect.DeepEqual(m.LockedPlugins(), []string{"a@m"}) || len(m.BlockedPlugins()) != 0 {
+		t.Fatalf("%v %v", m.LockedPlugins(), m.BlockedPlugins())
+	}
+	w := strings.Join(m.Warnings, "\n")
+	for _, id := range []string{`"audit"`, `"x y"`, `"odd id@m"`} {
+		if !strings.Contains(w, id) {
+			t.Errorf("no warning for %s: %v", id, m.Warnings)
+		}
+	}
+}
+
+func TestUnreadablePolicyLeavesForcedPluginsUnknown(t *testing.T) {
+	if f := Evaluate(&Policy{Unreadable: true}, nil).Features[ForcedPlugins]; f.State != Unknown {
+		t.Fatalf("%+v", f)
+	}
+}
+
+func TestTruthyEnvNumber(t *testing.T) {
+	for in, want := range map[string]bool{"1": true, "1.0": true, "0": false, "2": false} {
+		if truthyEnv(json.Number(in)) != want {
+			t.Errorf("%s: want %v", in, want)
+		}
 	}
 }

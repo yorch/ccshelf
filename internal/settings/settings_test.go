@@ -470,6 +470,18 @@ func TestPolicyLocked(t *testing.T) {
 	}
 }
 
+func TestPolicyBlocked(t *testing.T) {
+	inst := []claude.Plugin{plug("a@m"), plug("b@m")}
+	res, err := Build(Spec{Installed: inst, Include: []string{"a@m", "b@m", "gone@m"}, PolicyBlocked: []string{"b@m", "gone@m"}, Protected: []string{"b@m"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eq(t, res.Enabled, []string{"a@m"})
+	if v, ok := res.Doc.EnabledPlugins["b@m"]; ok || len(res.Missing) != 0 || len(res.Protected) != 0 {
+		t.Fatalf("blocked plugin: written %v %v, missing %v, protected %v", ok, v, res.Missing, res.Protected)
+	}
+}
+
 func TestProtectedMCP(t *testing.T) {
 	_, err := Build(Spec{DenyMCP: []string{"plugin:sec:scan", "claude.ai Slack"}, ProtectedMCP: []string{"claude.ai Slack"}})
 	if !errors.Is(err, ErrProtectedMCP) || !strings.Contains(err.Error(), "claude.ai Slack") {

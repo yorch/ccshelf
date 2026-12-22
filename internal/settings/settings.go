@@ -74,6 +74,9 @@ type Spec struct {
 	// them with the installed plugins that report RequiredByOrg into
 	// Result.Locked. Build never writes them, true or false.
 	PolicyLocked []string
+	// PolicyBlocked lists included plugin ids that managed policy turns off.
+	// Build does not write them as true and does not report them as missing.
+	PolicyBlocked []string
 	// ProtectedMCP lists MCP server labels that must keep working (SR3).
 	// Build fails with [ErrProtectedMCP] when DenyMCP names one, and with
 	// [ErrProtectedConnector] when HideConnectors is set while one is a
@@ -218,7 +221,7 @@ func Build(spec Spec) (*Result, error) {
 	for _, c := range []struct {
 		what string
 		ids  []string
-	}{{"include", spec.Include}, {"exclude", spec.Exclude}, {"protected", spec.Protected}, {"policy-locked", spec.PolicyLocked}} {
+	}{{"include", spec.Include}, {"exclude", spec.Exclude}, {"protected", spec.Protected}, {"policy-locked", spec.PolicyLocked}, {"policy-blocked", spec.PolicyBlocked}} {
 		if err := checkIDs(c.what, c.ids); err != nil {
 			return nil, err
 		}
@@ -364,7 +367,7 @@ func buildMCP(spec Spec, doc *Doc) error {
 
 func buildPlugins(spec Spec, mode string, include, exclude, protected map[string]bool, res *Result) {
 	installed := map[string]claude.Plugin{}
-	locked := set(spec.PolicyLocked)
+	locked, blocked := set(spec.PolicyLocked), set(spec.PolicyBlocked)
 	var ids []string
 	for _, p := range spec.Installed {
 		if !pluginIDPattern.MatchString(p.ID) {
@@ -435,7 +438,9 @@ func buildPlugins(spec Spec, mode string, include, exclude, protected map[string
 			continue
 		}
 		if include[id] {
-			plugins[id] = true
+			if !blocked[id] {
+				plugins[id] = true
+			}
 			continue
 		}
 		wouldMask := exclude[id] || mode == ModeAllowOnly
@@ -455,7 +460,7 @@ func buildPlugins(spec Spec, mode string, include, exclude, protected map[string
 		plugins[id] = false
 	}
 	for _, id := range sortedUnique(spec.Include) {
-		if _, ok := installed[id]; !ok {
+		if _, ok := installed[id]; !ok && !blocked[id] {
 			res.Missing = append(res.Missing, id)
 			res.Warnings = append(res.Warnings, fmt.Sprintf("plugin %s is not installed and was not written", id))
 		}

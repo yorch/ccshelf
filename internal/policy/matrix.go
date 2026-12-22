@@ -4,11 +4,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/yorch/ccshelf/internal/claude"
 )
+
+// pluginIDPattern is the plugin id form name@marketplace that the generated
+// settings accept.
+var pluginIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 // FeatureID names a launcher capability.
 type FeatureID string
@@ -185,17 +191,30 @@ func Evaluate(p *Policy, installed []claude.Plugin) *Matrix {
 
 	forced := map[string]bool{}
 	off := map[string]bool{}
+	malformed := map[string]bool{}
 	for id, on := range p.EnabledPlugins {
-		if on {
+		switch {
+		case !pluginIDPattern.MatchString(id):
+			malformed[id] = true
+		case on:
 			forced[id] = true
-		} else {
+		default:
 			off[id] = true
 		}
 	}
 	for _, pl := range installed {
-		if pl.RequiredByOrg {
+		switch {
+		case !pl.RequiredByOrg:
+		case !pluginIDPattern.MatchString(pl.ID):
+			malformed[pl.ID] = true
+		default:
 			forced[pl.ID] = true
 		}
+	}
+	// Such an id never equals an id that the launcher writes, and the user
+	// cannot correct managed settings, so it must not stop a launch.
+	for _, id := range sortedKeys(malformed) {
+		m.Warnings = append(m.Warnings, fmt.Sprintf("managed policy names the plugin %q, which is not a plugin id of the form name@marketplace, so ccshelf ignores it", id))
 	}
 	m.forced, m.forcedOff = sortedKeys(forced), sortedKeys(off)
 	fp := Feature{ID: ForcedPlugins, State: Available, Reason: "no plugin is force-enabled by policy"}
@@ -205,7 +224,14 @@ func Evaluate(p *Policy, installed []claude.Plugin) *Matrix {
 			Reason: "these plugins are force-enabled by policy and cannot be masked. They stay on in every profile",
 		}
 	}
-	if fp.State == Available && p.PartialVisibility {
+	switch {
+	case fp.State != Available:
+	case p.Unreadable:
+		fp = Feature{
+			ID: ForcedPlugins, State: Unknown,
+			Reason: "a managed source exists but could not be read, so plugins it force-enables may not be listed",
+		}
+	case p.PartialVisibility:
 		fp = Feature{
 			ID: ForcedPlugins, State: Unknown,
 			Reason: "managed policy is only partially visible from here (" + strings.Join(p.PartialReasons, "; ") + "), so plugins it force-enables may not be listed",
@@ -231,6 +257,22 @@ func (m *Matrix) LockedPlugins() []string { return append([]string(nil), m.force
 // BlockedPlugins returns the plugin ids policy force-disables, sorted.
 func (m *Matrix) BlockedPlugins() []string { return append([]string(nil), m.forcedOff...) }
 
+// blockedOf returns the ids that policy force-disables, sorted. A plugin that
+// Claude Code reports as required by the org is not blocked.
+func (m *Matrix) blockedOf(ids []string) []string {
+	want := map[string]bool{}
+	for _, id := range ids {
+		want[id] = true
+	}
+	var out []string
+	for _, id := range m.forcedOff {
+		if want[id] && !slices.Contains(m.forced, id) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 // Needs says what a profile wants from the launcher.
 type Needs struct {
 	ExtraMCPServers        bool // --mcp-config
@@ -241,6 +283,8 @@ type Needs struct {
 	AppendSystemPromptFile bool
 	HideConnectors         bool
 	DenyMCPServers         bool
+	// Plugins lists the plugin ids the profile includes.
+	Plugins []string
 }
 
 // Applied is what the launcher may do. A field is true only when the profile
@@ -261,17 +305,25 @@ type Applied struct {
 	Warnings []string
 	// Locked lists plugins that cannot be masked.
 	Locked []string
+	// BlockedPlugins lists the needed plugins that policy turns off, sorted.
+	BlockedPlugins []string
 }
 
 // BlockedError is returned by Plan when on_blocked is "fail" and a needed
-// feature is blocked. It maps to exit code 3.
+// feature or plugin is blocked. It maps to exit code 3.
 type BlockedError struct {
+	// Feature is the blocked feature, or "" when plugins are blocked.
 	Feature FeatureID
+	// Plugins are the blocked plugin ids.
+	Plugins []string
 	Reason  string
 }
 
 // Error implements error.
 func (e *BlockedError) Error() string {
+	if len(e.Plugins) > 0 {
+		return fmt.Sprintf("managed policy blocks plugins of the profile: %s (%s)", strings.Join(e.Plugins, ", "), e.Reason)
+	}
 	return fmt.Sprintf("feature %s is blocked by managed policy: %s", e.Feature, e.Reason)
 }
 
@@ -329,6 +381,13 @@ func (m *Matrix) Plan(need Needs, onBlocked string) (*Applied, error) {
 		default:
 			*r.dst = true
 		}
+	}
+	if a.BlockedPlugins = m.blockedOf(need.Plugins); len(a.BlockedPlugins) > 0 {
+		const reason = "enabledPlugins is false in managed settings"
+		if onBlocked == "fail" {
+			return nil, &BlockedError{Plugins: a.BlockedPlugins, Reason: reason}
+		}
+		a.Warnings = append(a.Warnings, fmt.Sprintf("managed policy blocks plugins of the profile, so they stay off: %s (%s)", strings.Join(a.BlockedPlugins, ", "), reason))
 	}
 	if a.ExtraMCPServers && len(m.mcpFilters) > 0 {
 		a.Warnings = append(a.Warnings, "managed "+strings.Join(m.mcpFilters, ", ")+" will filter the MCP servers this profile adds. Servers not admitted are not used")
