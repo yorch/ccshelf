@@ -19,6 +19,9 @@ type listDiff struct {
 	Field   string   `json:"field"`
 	Added   []string `json:"added"`
 	Removed []string `json:"removed"`
+	// Changed names the entries that both profiles have with a different
+	// definition or value. The value itself is never shown (SR4).
+	Changed []string `json:"changed"`
 }
 
 // scalarDiff is one scalar that differs.
@@ -42,7 +45,8 @@ func (l *launcher) diffCmd() *cobra.Command {
 		Short: "Compare two resolved profiles",
 		Long: `Compare two profiles after their parents are merged: plugins, skills, MCP
 servers, environment variable names and session defaults. "+" marks what b adds
-to a and "-" what b lacks. Environment values, prompt text and instructions text are never printed.
+to a, "-" what b lacks and "~" what both have with a different definition or
+value. Environment values, prompt text and instructions text are never printed.
 The exit code is 0 whether or not they differ. --json has an "identical" field.`,
 		Args: cobra.MaximumNArgs(2),
 	}
@@ -95,6 +99,9 @@ The exit code is 0 whether or not they differ. --json has an "identical" field.`
 			for _, v := range x.Added {
 				fmt.Fprintf(cc.Streams.Out, "  + %s\n", ui.Sanitize(v))
 			}
+			for _, v := range x.Changed {
+				fmt.Fprintf(cc.Streams.Out, "  ~ %s (differs)\n", ui.Sanitize(v))
+			}
 		}
 		for _, x := range d.Scalars {
 			fmt.Fprintf(cc.Streams.Out, "%s: %s -> %s\n", x.Field, show(x.A), show(x.B))
@@ -125,21 +132,22 @@ func diffResolved(a, b *profile.Resolved) diffDoc {
 	ma, mb := a.Merged.WithDefaults(), b.Merged.WithDefaults()
 	d := diffDoc{A: a.Name, B: b.Name, Lists: []listDiff{}, Scalars: []scalarDiff{}}
 	lists := []struct {
-		name string
-		a, b []string
+		name    string
+		a, b    []string
+		changed []string
 	}{
-		{"plugins.include", ma.Plugins.Include, mb.Plugins.Include},
-		{"plugins.exclude", ma.Plugins.Exclude, mb.Plugins.Exclude},
-		{"skills.off", ma.Skills.Off, mb.Skills.Off},
-		{"skills.name_only", ma.Skills.NameOnly, mb.Skills.NameOnly},
-		{"mcp.servers", ma.MCP.Servers, mb.MCP.Servers},
-		{"session.env (names)", envNames(ma.Session.Env), envNames(mb.Session.Env)},
-		{"instructions.files", instructionLabels(a), instructionLabels(b)},
+		{"plugins.include", ma.Plugins.Include, mb.Plugins.Include, nil},
+		{"plugins.exclude", ma.Plugins.Exclude, mb.Plugins.Exclude, nil},
+		{"skills.off", ma.Skills.Off, mb.Skills.Off, nil},
+		{"skills.name_only", ma.Skills.NameOnly, mb.Skills.NameOnly, nil},
+		{"mcp.servers", ma.MCP.Servers, mb.MCP.Servers, changedKeys(serverDigests(a), serverDigests(b))},
+		{"session.env (names)", envNames(ma.Session.Env), envNames(mb.Session.Env), changedKeys(ma.Session.Env, mb.Session.Env)},
+		{"instructions.files", instructionLabels(a), instructionLabels(b), nil},
 	}
 	for _, l := range lists {
 		added, removed := setDiff(l.a, l.b)
-		if len(added) > 0 || len(removed) > 0 {
-			d.Lists = append(d.Lists, listDiff{Field: l.name, Added: nz(added), Removed: nz(removed)})
+		if len(added) > 0 || len(removed) > 0 || len(l.changed) > 0 {
+			d.Lists = append(d.Lists, listDiff{Field: l.name, Added: nz(added), Removed: nz(removed), Changed: nz(l.changed)})
 		}
 	}
 	scalars := []struct{ name, a, b string }{
@@ -216,6 +224,30 @@ func itemDigest(r *profile.Resolved, kind string) string {
 		}
 	}
 	return ""
+}
+
+// serverDigests maps the MCP servers of r to the digest of their definition.
+func serverDigests(r *profile.Resolved) map[string]string {
+	out := map[string]string{}
+	for _, it := range r.Closure.Items {
+		if it.Kind == profile.ItemRegistry {
+			out[it.Name] = it.Digest
+		}
+	}
+	return out
+}
+
+// changedKeys returns the sorted keys that a and b both have with different
+// values.
+func changedKeys(a, b map[string]string) []string {
+	var out []string
+	for k, v := range a {
+		if w, ok := b[k]; ok && v != w {
+			out = append(out, k)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 func envNames(m map[string]string) []string {
