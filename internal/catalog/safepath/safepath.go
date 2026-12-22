@@ -6,6 +6,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 )
@@ -94,6 +95,53 @@ func within(root, p string) bool {
 		return false
 	}
 	return r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator)) && !filepath.IsAbs(r)
+}
+
+// maxLinks bounds the symlinks that TrackedPaths follows.
+const maxLinks = 40
+
+// TrackedPaths returns the slash-separated paths, relative to root, that decide
+// the content of rel in Git. Without a symlink that is rel. Git stores a
+// symlink as a file, so with one they are each link on the way and the path
+// that rel leads to. A path that leaves root gives only the links.
+func TrackedPaths(root, rel string) []string {
+	var links []string
+	todo := strings.Split(rel, "/")
+	cur := "."
+	for len(todo) > 0 && len(links) < maxLinks {
+		p := path.Join(cur, todo[0])
+		todo = todo[1:]
+		if p == ".." || strings.HasPrefix(p, "../") {
+			break
+		}
+		file := filepath.Join(root, filepath.FromSlash(p))
+		st, err := os.Lstat(file)
+		if err != nil || st.Mode()&fs.ModeSymlink == 0 {
+			cur = p
+			continue
+		}
+		links = append(links, p)
+		target, err := os.Readlink(file)
+		if err != nil || filepath.IsAbs(target) {
+			break // Resolve below still finds the end of an absolute link
+		}
+		todo = append(strings.Split(filepath.ToSlash(target), "/"), todo...)
+	}
+	if len(links) == 0 {
+		return []string{rel}
+	}
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return links
+	}
+	end, err := Resolve(root, rel)
+	if err != nil {
+		return links
+	}
+	if end, err = filepath.Rel(realRoot, end); err != nil {
+		return links
+	}
+	return append(links, filepath.ToSlash(end))
 }
 
 // Stat is os.Stat on the confined path.

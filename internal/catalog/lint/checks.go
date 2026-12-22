@@ -612,9 +612,7 @@ func (c *checker) ownership(ref *PluginRef) {
 		return
 	}
 	checked := map[string]bool{}
-	// check reports rel when it can lose its platform review. It returns
-	// whether it added a finding.
-	check := func(rel, what string, sev Severity) bool {
+	checkPath := func(rel, what string, sev Severity) bool {
 		if checked[rel] {
 			return false
 		}
@@ -626,6 +624,18 @@ func (c *checker) ownership(ref *PluginRef) {
 		c.add(sev, "CAT042", fmt.Sprintf("plugin %s ships %s but CODEOWNERS does not give a platform owner /%s (owners: %s)", q(p.Name), what, rel, ownersText(got)), ref, "", 0,
 			"add a rule for /"+rel+" after the team rule, because the last matching rule wins")
 		return true
+	}
+	// check reports rel when it can lose its platform review. It returns
+	// whether it added a finding. For a path through a symlink, the link and the
+	// file that it leads to both count: a change of either changes what runs.
+	check := func(rel, what string, sev Severity) bool {
+		added := false
+		for _, t := range safepath.TrackedPaths(c.d.Root, rel) {
+			if checkPath(t, what, sev) {
+				added = true
+			}
+		}
+		return added
 	}
 	if info.HasHooks {
 		check(joinDir(dir, "hooks/hooks.json"), "hooks", Error)
@@ -652,9 +662,15 @@ func (c *checker) ownership(ref *PluginRef) {
 			}
 		}
 		if dirPath := joinDir(dir, "bin/"); !reported {
-			if got, lost := c.platformLost(co, dirPath+"ccshelf-probe"); lost {
-				c.add(Error, "CAT042", fmt.Sprintf("plugin %s ships executables in bin/ but CODEOWNERS does not give a platform owner new files in /%s (owners: %s)", q(p.Name), dirPath, ownersText(got)), ref, "", 0,
-					"add a rule for /"+dirPath+" after the team rule, because the last matching rule wins")
+			const probe = "ccshelf-probe"
+			for _, t := range safepath.TrackedPaths(c.d.Root, dirPath+probe) {
+				newIn, isDir := strings.CutSuffix(t, probe)
+				if !isDir { // a link: Git stores it as a file
+					checkPath(t, "executables in bin/", Error)
+				} else if got, lost := c.platformLost(co, t); lost {
+					c.add(Error, "CAT042", fmt.Sprintf("plugin %s ships executables in bin/ but CODEOWNERS does not give a platform owner new files in /%s (owners: %s)", q(p.Name), newIn, ownersText(got)), ref, "", 0,
+						"add a rule for /"+newIn+" after the team rule, because the last matching rule wins")
+				}
 			}
 		}
 	}

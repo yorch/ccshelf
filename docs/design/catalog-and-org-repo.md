@@ -195,7 +195,7 @@ mcp_registry = "mcp/registry.toml"
 ```
 `ccshelf catalog init` writes this file for a new repo (see below). `ccshelf lint` can check that every `plugins/<name>/` folder has a `CODEOWNERS` line and that the sidecar `owner` matches it. Note that listing several owners on one `CODEOWNERS` line requires approval from any one of them. To require both teams, use branch-protection rules or rulesets.
 
-With `lint.platform_owners` set, CAT042 reports plugin files that run code and can miss platform review: hooks, MCP, LSP and monitor configuration (also when the marketplace entry names the file), the scripts they run, and `bin/`. GitHub documents that `docs/*` does not reach nested files {V}. It does not document this for a last segment such as `sre-*` {V}. For such a pattern, lint accepts a path only when both readings give it to a platform owner.
+With `lint.platform_owners` set, CAT042 reports plugin files that run code and can miss platform review: hooks, MCP, LSP and monitor configuration (also when the marketplace entry names the file), the scripts they run, and `bin/`. When such a path goes through a symlink, lint checks the link and the path that it leads to, because Git stores the link as a file. GitHub documents that `docs/*` does not reach nested files {V}. It does not document this for a last segment such as `sre-*` {V}. For such a pattern, lint accepts a path only when both readings give it to a platform owner.
 
 ## CI workflows (thin wrappers around the pinned tool)
 | Workflow | Trigger | Steps |

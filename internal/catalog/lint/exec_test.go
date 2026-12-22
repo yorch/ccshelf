@@ -1,6 +1,9 @@
 package lint
 
 import (
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -74,5 +77,39 @@ func TestInspectErrorNamesThePluginOnce(t *testing.T) {
 	}
 	if len(codes(r)["CAT033"]) != 1 {
 		t.Errorf("want one CAT033:\n%s", FormatText(r))
+	}
+}
+
+// Git stores a symlink as a file, so a rule for bin/ covers neither the link
+// nor the directory that it leads to.
+func TestSymlinkedExecPathsNeedPlatformOwner(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating symlinks needs privileges on Windows")
+	}
+	lint := func(rules string) *Report {
+		return mutated(t, nil, func(root string) {
+			catalogtest.Write(t, root, "plugins/design-kit/tools/git", "#!/bin/sh\n")
+			catalogtest.Write(t, root, "plugins/design-kit/cfg/hooks.json", `{"hooks":{}}`)
+			for link, target := range map[string]string{"bin": "tools", "hooks": "cfg"} {
+				if err := os.Symlink(target, filepath.Join(root, "plugins", "design-kit", link)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			catalogtest.Replace(t, root, fxCO, fxMCPRule, fxMCPRule+"/plugins/*/bin/ @acme/platform\n"+rules)
+		})
+	}
+	r := lint("")
+	for _, p := range []string{"bin", "tools/git", "hooks", "cfg/hooks.json"} {
+		if !has(r, "CAT042", Error, "design-kit", " /plugins/design-kit/"+p+" (") {
+			t.Errorf("%s not reported:\n%s", p, FormatText(r))
+		}
+	}
+	r = lint("/plugins/*/bin @acme/platform\n/plugins/*/hooks @acme/platform\n/plugins/*/cfg/ @acme/platform\n/plugins/*/tools/git @acme/platform\n")
+	if n := len(codes(r)["CAT042"]); n != 1 || !has(r, "CAT042", Error, "design-kit", "new files in /plugins/design-kit/tools/") {
+		t.Errorf("want one CAT042 for new files:\n%s", FormatText(r))
+	}
+	r = lint("/plugins/*/bin @acme/platform\n/plugins/*/hooks @acme/platform\n/plugins/*/cfg/ @acme/platform\n/plugins/*/tools/ @acme/platform\n")
+	if len(codes(r)["CAT042"]) != 0 {
+		t.Errorf("platform-owned links still reported:\n%s", FormatText(r))
 	}
 }
