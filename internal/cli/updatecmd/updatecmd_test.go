@@ -789,7 +789,10 @@ func TestEquivalentCommandReplays(t *testing.T) {
 		var args []string
 		for _, l := range strings.Split(printed, "\n") {
 			if rest, ok := strings.CutPrefix(l, "Equivalent: ccshelf "); ok {
-				args = strings.Fields(rest)
+				args = strings.Fields(rest) // no argument here holds a space
+				for i, a := range args {
+					args[i] = strings.Trim(a, `'"`) // a Windows path is quoted for its backslashes
+				}
 			}
 		}
 		if len(args) == 0 || args[0] != "update" {
