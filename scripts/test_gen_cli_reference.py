@@ -2,7 +2,7 @@
 """Regression tests for parsing grouped Cobra help (standard library only)."""
 import unittest
 
-from gen_cli_reference import parse_help
+from gen_cli_reference import Help, parse_help, render
 
 
 class HelpTests(unittest.TestCase):
@@ -75,6 +75,14 @@ Flags:
     def test_malformed_group_is_rejected(self):
         with self.assertRaises(ValueError):
             parse_help("Usage:\n  ccshelf [command]\nProfiles:\n  not a command row\n")
+
+    def test_page_makes_no_release_claim(self):
+        # The generated page is published, and a release state written here goes stale.
+        root, cmd = Help(), Help()
+        cmd.global_flags = [("", "--json", "", "machine-readable output")]
+        page = render([([], "", root), (["ls"], "List profiles", cmd)], [(0, "success")])
+        self.assertIn("It documents the command line as built from the repository.", page)
+        self.assertNotIn("released", page)
 
 
 if __name__ == "__main__":

@@ -25,7 +25,7 @@ Or open `dist/site/index.html` directly. `just docs-site` renders only the docs 
 ## Check
 
 ```sh
-just site-check              # unit tests of the validator and the docs builder, then build dist/site and validate it
+just site-check              # unit tests of the validator, docs builder, demo sync and page scripts (needs node), then build dist/site and validate it
 bash scripts/check-site.sh   # build dist/site and validate it (no unit tests)
 bash scripts/check-site.sh --built <dir>   # validate an existing directory
 ```
@@ -36,20 +36,22 @@ bash scripts/check-site.sh --built <dir>   # validate an existing directory
 
 ## The loadout demo is captured output
 
-`assets/demo-data.js` holds the commands and settings files that the hero demo shows. They are printed by the real `ccshelf dry-run` against the fictional example org in `examples/org-data-repo`, with the repository's fake `claude` (never the real one), in a throwaway HOME. The static `frontend` example in `index.html` mirrors it for visitors without JavaScript. After a change to the generator, the example profiles or the settings schema, regenerate:
+`assets/demo-data.js` holds the commands and settings files that the hero demo shows. They are printed by the real `ccshelf dry-run` against the fictional example org in `examples/org-data-repo`, with the repository's fake `claude` (never the real one), in a throwaway HOME. The static `frontend` example in `index.html` (shelf, terminal, settings file and commit label) shows the same data to visitors without JavaScript. The profile picker stays hidden without JavaScript, because only the script acts on it.
+
+After a change to the generator, the dry-run output, the example profiles or the settings schema, run one command:
 
 ```sh
-scripts/regen-site-demo.sh --write   # rewrites assets/demo-data.js
-scripts/regen-site-demo.sh --check   # fails if it is stale
+just site-demo         # rewrites assets/demo-data.js and the static example in index.html
+just site-demo-check   # fails if either one is stale; CI runs it in the site job
 ```
 
-then update the static `frontend` block and the commit label in `index.html` to match.
+`scripts/sync_site_demo.py` owns the static example: do not edit those elements by hand. It also fails when a profile names a plugin or MCP server that has no item on the shelf.
 
 What the page says under the terminal is one line: real `ccshelf dry-run` output, the commit, the fictional `acme` org, the fake `claude`. The longer account lives here: cache paths in the captured output are shortened to `~/.cache/ccshelf/`, the profiles come from `examples/org-data-repo`, and nothing on the page runs `ccshelf`; the script only replays the captured data.
 
 ## Addresses
 
-- **Repository link.** The href of `<a id="repo">` in `index.html` is `REPO_URL`; every other repository link starts with it (the validator enforces that). Today it is the private working repository. Change it to the public home before publishing: edit it in one find-and-replace in `index.html`, or pass `--repo-url` to `scripts/build-site.sh` at deploy time.
+- **Repository link.** The href of `<a id="repo">` in `index.html` is `REPO_URL`; every other repository link starts with it (the validator enforces that). To publish for another repository, edit it in one find-and-replace in `index.html`, or pass `--repo-url` to `scripts/build-site.sh` at deploy time.
 - **Site address.** `canonical`, `og:url` and the social image use the placeholder `__SITE_URL__`, and `404.html` has a `<!--SITE_BASE-->` marker. `scripts/build-site.sh <out> <site_url>` fills them in on a copy and validates the result (it also renders the docs pages into `<out>/docs` first; those are never committed).
 
 ## Publishing

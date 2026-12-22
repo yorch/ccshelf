@@ -146,6 +146,7 @@ ul, ol, dl { margin: 0; padding: 0; }
 
 .demo { min-width: 0; }
 .picker { border: 0; margin: 0 0 12px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-width: 0; }
+.picker[hidden] { display: none; }
 .picker legend { float: left; margin-right: 12px; padding: 0; font-weight: 600; font-size: 0.95rem; line-height: 44px; }
 .picker label { display: inline-block; }
 .picker input, .cat-status input { position: absolute; opacity: 0; width: 1px; height: 1px; }
@@ -338,13 +339,29 @@ ul, ol, dl { margin: 0; padding: 0; }
   .term-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .term-col2 { border-left: 1px solid var(--term-line); }
 }
+/* Below this width the upright spines do not fit side by side, and a sideways scroll hides the MCP
+   shelf. The books lie flat in a grid instead, so both shelves are visible at once. */
+@media (max-width: 999px) {
+  .bookcase .row { display: block; overflow: visible; padding-top: 0; }
+  .bookcase .plank-mcp { border-left: 0; }
+  .bookcase .items { display: grid; grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr)); align-items: stretch; gap: 6px; padding: 8px; }
+  .bookcase .item { width: auto; min-width: 0; }
+  .bookcase .spine { height: 100%; border-bottom: 1.5px solid var(--line); border-radius: var(--r-ctl); padding-left: 8px; transform: none; box-shadow: none; }
+  .bookcase .is-on .spine { border-color: var(--accent); }
+  .bookcase .is-protected .spine { border-color: var(--ink); }
+  .bookcase .tape { position: absolute; top: 0; bottom: 0; left: 0; width: 8px; height: auto; }
+  .bookcase .is-protected .tape::before, .bookcase .is-protected .tape::after { display: none; }
+  .bookcase .tag { padding: 4px 6px 0; }
+  .bookcase .label { writing-mode: horizontal-tb; align-self: stretch; padding: 2px 6px 6px; }
+  .bookcase .name { margin-inline-start: 0; }
+  .bookcase .meta { font-size: 0.69rem; }
+}
 @media (min-width: 1000px) {
   .hero { padding-block: 24px 16px; }
   .sec { grid-template-columns: minmax(0, 17rem) minmax(0, 1fr); gap: 48px; }
   .sec-head { position: sticky; top: 80px; align-self: start; }
 }
 @media (max-width: 600px) {
-  :root { --spine-w: 4.4rem; --spine-h: 12.75rem; }
   .bar { position: static; }
   .bar-in { gap: 0 8px; }
   .nav { order: 3; width: 100%; }
@@ -353,7 +370,6 @@ ul, ol, dl { margin: 0; padding: 0; }
   .nav .opt { display: none; }
   .picker legend { float: none; width: 100%; line-height: 1.4; margin-bottom: 8px; }
   .e-use { grid-template-columns: 1fr; }
-  .items { padding-inline: 10px; }
 }
 @media (max-width: 399px) {
   .nav .opt2 { display: none; }

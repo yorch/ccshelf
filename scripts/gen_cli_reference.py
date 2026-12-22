@@ -248,7 +248,7 @@ def render(pages: list[tuple[list[str], str, Help]], codes: list[tuple[int, str]
         "{V} This page is **generated from the real `%s` binary**: every section below is the output of `%s --help` or "
         "`%s <command> --help`, parsed and laid out here, and the exit codes are read from `internal/ui/exit.go`. "
         "`scripts/gen-cli-reference.sh --check` (run in CI) fails when this file is stale. It documents the command line as built from "
-        "the repository; no version has been released yet." % (PROG, PROG, PROG),
+        "the repository." % (PROG, PROG, PROG),
         "",
         "## Global flags",
         "",

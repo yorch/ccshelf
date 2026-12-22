@@ -4,7 +4,7 @@
    sidebar remains the way to navigate.
 
    Keyboard: "/" focuses the box; ArrowDown moves into the results and between them; ArrowUp on the first
-   result returns to the box; Enter in the box opens the first result; Escape closes the list. Results
+   result returns to the box; Enter in the box opens the first result; Escape closes the list, and so does following a result. Results
    are plain links, so Tab works too. The result count is announced through a polite live region. */
 (function () {
   'use strict';
@@ -193,6 +193,12 @@
 
   function links() { return list.querySelectorAll('a'); }
 
+  /* A result on the current page only moves to its anchor, so the panel would stay over the target. */
+  function leave() {
+    close();
+    input.blur();
+  }
+
   ready(function () {
     box = document.getElementById('dsearch');
     input = document.getElementById('docs-q');
@@ -214,10 +220,15 @@
         if (ls.length) { ev.preventDefault(); ls[0].focus(); }
       } else if (ev.key === 'Enter') {
         var first = links()[0];
-        if (first) { ev.preventDefault(); window.location.href = first.href; }
+        if (first) { ev.preventDefault(); leave(); window.location.href = first.href; }
       } else if (ev.key === 'Escape') {
         if (!panel.hidden) { ev.preventDefault(); close(); } else if (input.value) { input.value = ''; render(''); }
       }
+    });
+    list.addEventListener('click', function (ev) {
+      /* Enter on a focused link fires this too. A modified click opens elsewhere and keeps the list. */
+      if (ev.button || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) return;
+      if (ev.target.closest('a')) close();
     });
     list.addEventListener('keydown', function (ev) {
       var ls = Array.prototype.slice.call(links());

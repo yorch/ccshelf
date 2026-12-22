@@ -18,9 +18,10 @@ class El {
   get firstChild() { return this.children[0] || null; }
   appendChild(n) { this.children.push(n); return n; }
   removeChild(n) { this.children = this.children.filter((c) => c !== n); return n; }
+  contains(n) { return n === this || this.children.some((c) => c.contains(n)); }
   setAttribute(k, v) { this.attrs[k] = String(v); }
   addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); }
-  focus() {}
+  focus() { active = this; }
   get textContent() { return this._text + this.children.map((c) => c.textContent).join(''); }
   set textContent(v) { this.children = []; this._text = String(v); }
   get value() { return this._value; }
@@ -31,7 +32,17 @@ class El {
 }
 
 const ids = {};
-function byId(id) { return ids[id] || (ids[id] = new El(id.startsWith('f-') ? 'select' : 'div')); }
+const body = new El('body');
+let active = body;
+const winListeners = {};
+function byId(id) {
+  if (!ids[id]) {
+    ids[id] = new El(id.startsWith('f-') ? 'select' : 'div');
+    // The template ships these hidden.
+    ids[id].hidden = id === 'controls' || id === 'hint';
+  }
+  return ids[id];
+}
 
 function walk(node, fn) { fn(node); node.children.forEach((c) => walk(c, fn)); }
 
@@ -43,11 +54,16 @@ const document = {
   createElement: (t) => new El(t),
   createTextNode: (t) => { const e = new El('#text'); e._text = String(t); return e; },
   addEventListener() {},
+  get activeElement() {
+    // A removed element loses the focus, as in a browser.
+    const attached = active === body || Object.values(ids).some((n) => n.contains(active));
+    return attached ? active : body;
+  },
 };
 const window = {
   location: { hash: input.hash ? '#' + input.hash : '', pathname: '/', search: '' },
-  history: { replaceState() {} },
-  addEventListener() {},
+  history: { replaceState(_s, _t, url) { window.location.hash = url.startsWith('#') ? url : ''; } },
+  addEventListener(ev, fn) { (winListeners[ev] = winListeners[ev] || []).push(fn); },
 };
 const sandbox = { document, window, URL, URLSearchParams, console };
 vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), sandbox, { timeout: 10000 });
@@ -68,9 +84,37 @@ for (const k of ['category', 'tag', 'status', 'owner']) {
 out.meta = byId('meta').textContent;
 collect();
 out.plugins = { headings: out.headings.slice(), anchors: out.anchors.slice(), count: out.count };
-for (const label of input.click || []) {
-  const tab = byId('tabs').children.find((b) => b.textContent === label);
-  tab.listeners.click[0]();
+
+// A step is "Tab label", "chip:<text>" (a button in the results), "hash:<hash>"
+// (the user edits the address) or "set:<select id>=<value>".
+for (const step of input.click || []) {
+  const [kind, arg] = step.includes(':') ? [step.slice(0, step.indexOf(':')), step.slice(step.indexOf(':') + 1)] : ['tab', step];
+  if (kind === 'hash') {
+    window.location.hash = arg ? '#' + arg : '';
+    (winListeners.hashchange || []).forEach((fn) => fn());
+    continue;
+  }
+  if (kind === 'set') {
+    const [id, value] = arg.split('=');
+    byId(id).value = value;
+    byId(id).listeners.change[0]();
+    continue;
+  }
+  let target;
+  if (kind === 'tab') {
+    target = byId('tabs').children.find((b) => b.textContent === arg);
+  } else {
+    walk(byId('results'), (n) => { if (!target && n.tagName === 'BUTTON' && n.textContent === arg) { target = n; } });
+  }
+  target.focus();
+  target.listeners.click[0]();
 }
 collect();
+const focused = document.activeElement;
+out.focus = focused === body ? 'body' : focused === byId('results') ? 'results' : focused.tagName + ' ' + focused.textContent;
+out.empty = [];
+walk(byId('results'), (n) => { if (n.className === 'empty') { out.empty.push(n.textContent); } });
+out.disabled = ['category', 'tag', 'status', 'owner'].filter((k) => byId('f-' + k).disabled);
+out.shown = ['controls', 'hint'].filter((k) => !byId(k).hidden);
+out.q = byId('q').value;
 process.stdout.write(JSON.stringify(out));
