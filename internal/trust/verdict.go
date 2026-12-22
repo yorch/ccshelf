@@ -7,6 +7,7 @@ import (
 	"io"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -74,7 +75,7 @@ type Change struct {
 	// profiles that set environment names.
 	Risky bool
 	// Detail describes a registry entry: what it runs or connects to, shown
-	// verbatim. Registry arguments are code, not secrets. Secrets reach a
+	// in full, with each word quoted that is not plain. Registry arguments are code, not secrets. Secrets reach a
 	// server only through env_refs, which list names.
 	Detail string
 	// Fields lists, for a profile-controls item, each field that differs
@@ -148,6 +149,9 @@ func identify(r *profile.Resolved) identity {
 			rec.Source, rec.Ref = l.Locator(), l.Ref()
 		} else {
 			rec.Source = profile.PortableSourceID(src)
+			if src.Kind() == profile.KindProject {
+				rec.Source = projectSource(src)
+			}
 		}
 		if seen[rec.Source] {
 			continue
@@ -160,6 +164,25 @@ func identify(r *profile.Resolved) identity {
 		id.sources = append(id.sources, rec)
 	}
 	return id
+}
+
+// legacyProjectSource was the lockfile source of every project profile before
+// projectSource. Such an entry does not say which repository it was accepted
+// for, so it never matches: the profile needs trust once more.
+const legacyProjectSource = "dir:project"
+
+// projectSource returns the lockfile source of a project source: the portable
+// id and a short hash of the real path of its folder. Two repositories can
+// have a project profile of the same name, and each needs its own entry. The
+// path is not part of the closure hash, which stays the same on every machine.
+func projectSource(src profile.Source) string {
+	dir := src.ID() // unique per folder, for a source without a usable root
+	if root := src.Root(); root != "" {
+		if real, err := realRoot(root); err == nil {
+			dir = real
+		}
+	}
+	return legacyProjectSource + ":" + profile.DigestBytes([]byte(dir))[:16]
 }
 
 // movedSource returns the first source (most specific first) that kept its
@@ -511,15 +534,17 @@ func listLines(key string, ov, nv any) []string {
 	return lines
 }
 
-// describeServer says what a registry entry runs or connects to, verbatim:
+// describeServer says what a registry entry runs or connects to, in full:
 // arguments and URLs are what a person must review, and secrets never appear
 // in a registry (they reach a server through env_refs, which list names).
+// Words that are not plain are quoted, so an argument cannot look like two
+// arguments or like the text that this function adds.
 // Environment variable values are never known here.
 func describeServer(m profile.MCPServer) string {
 	var b strings.Builder
 	if m.Type == profile.MCPStdio || m.Type == "" || m.Command != "" {
 		b.WriteString("runs: ")
-		b.WriteString(strings.Join(append([]string{m.Command}, m.Args...), " "))
+		b.WriteString(commandLine(m.Command, m.Args))
 	} else {
 		b.WriteString("connects to: ")
 		b.WriteString(redactURL(m.URL))
@@ -529,13 +554,28 @@ func describeServer(m profile.MCPServer) string {
 		ov *profile.MCPOverride
 	}{{"windows", m.Windows}, {"macos", m.MacOS}, {"linux", m.Linux}} {
 		if o.ov != nil {
-			b.WriteString("; on " + o.os + " runs: " + strings.Join(append([]string{o.ov.Command}, o.ov.Args...), " "))
+			b.WriteString("; on " + o.os + " runs: " + commandLine(o.ov.Command, o.ov.Args))
 		}
 	}
 	if len(m.EnvRefs) > 0 {
 		b.WriteString("; reads environment variable names: " + strings.Join(m.EnvRefs, ", "))
 	}
 	return b.String()
+}
+
+// commandLine joins a command and its arguments, each quoted as one POSIX
+// shell word on every OS. A word with a control or invisible character has no
+// such form and is written as a Go string, which shows the character escaped.
+func commandLine(command string, args []string) string {
+	words := make([]string, 0, len(args)+1)
+	for _, w := range append([]string{command}, args...) {
+		q, err := ui.QuotePOSIX(w)
+		if err != nil {
+			q = strconv.QuoteToASCII(w)
+		}
+		words = append(words, q)
+	}
+	return strings.Join(words, " ")
 }
 
 // redactURL keeps the scheme, host and path of a URL and masks credentials,

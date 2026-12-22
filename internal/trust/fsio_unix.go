@@ -55,3 +55,7 @@ func tryLock(f *os.File) error {
 }
 
 func unlock(f *os.File) error { return syscall.Flock(int(f.Fd()), syscall.LOCK_UN) }
+
+// renameBusy reports whether a rename failed because a file is open. This
+// never happens on Unix.
+func renameBusy(error) bool { return false }

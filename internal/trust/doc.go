@@ -15,7 +15,14 @@
 // The source of an entry is the most specific shared source in the profile's
 // chain, without its commit. Because the commit is not part of the key, Check
 // can tell a tag that moved (same ref, new commit: TagMoved) from a new
-// source.
+// source. The source of a project profile includes a hash of the real path of
+// the repository, so two repositories with a profile of the same name have two
+// entries. An entry without that hash (from an older ccshelf) never matches.
+// The next Accept for the profile removes it.
+//
+// Before a write, Store parses the new content with the checks of Open and
+// writes nothing when they fail. Thus Accept cannot store an entry that later
+// commands refuse to read.
 //
 // # What needs an entry
 //
@@ -51,9 +58,9 @@
 // project folders are read relative to them (openat with O_NOFOLLOW).
 // Directories count toward the size limits.
 //
-// Describe lists risky changes first. It shows registry arguments verbatim,
-// because they are committed code and hiding them would let a profile
-// conceal what it runs. Server URLs show only scheme, host and path. Describe
+// Describe lists risky changes first. It shows registry arguments in
+// full, and quotes those that are not plain words, because they are committed
+// code and hiding them would let a profile conceal what it runs. Server URLs show only scheme, host and path. Describe
 // wraps long text and never truncates it. It replaces control characters and
 // invisible and bidirectional formatting characters, so repository content
 // cannot inject terminal escape sequences or disguise text.
