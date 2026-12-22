@@ -460,7 +460,12 @@ func TestWeakeningTrustWidening(t *testing.T) {
 			t.Errorf("%s: %v", name, got)
 		}
 	}
+	signed := mod(func(c *Config) { c.Update.RequireSignature = true })
+	if got := Weakening(signed, base); len(got) != 1 {
+		t.Errorf("require_signature off: %v", got)
+	}
 	for name, after := range map[string]*Config{
+		"require_signature on":         signed,
 		"same URL spelled differently": mod(func(c *Config) { c.Sources[0].URL = "https://e.com/a/b" }),
 		"remove first":                 mod(func(c *Config) { c.Sources = c.Sources[1:] }),
 		"asset host removed":           mod(func(c *Config) { c.Update.AssetHosts = nil }),

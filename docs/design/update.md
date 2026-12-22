@@ -25,11 +25,11 @@ ccshelf update [--check] [--version vX.Y.Z] [--prerelease] [--dry-run]
 | `--version vX.Y.Z` | Install that release. An older one than the running version needs `--allow-downgrade` (exit 2 otherwise). Cannot be combined with `--prerelease`. |
 | `--prerelease` | Let the search for "latest" include pre-releases. |
 | `--dry-run` | Show what would be downloaded, verified and replaced. Changes nothing, downloads nothing (the release metadata is still fetched). |
-| `--require-signature` | Fail (exit 1) unless cosign is on `PATH` (see below). Checked first: before any network access, the dry run and the confirmation (only `--check`, which changes nothing, ignores it). |
+| `--require-signature` | Fail (exit 1) unless cosign is on `PATH` (see below). Checked first: before any network access, the dry run and the confirmation (only `--check`, which changes nothing, ignores it). `[update] require_signature = true` does the same without the flag, and no flag turns that setting off. |
 | `--rollback` | Restore the previous binary. No network. The backup is checked first (see "Rollback" in [Replacing the running binary](#replacing-the-running-binary)). |
 | `--yes` | Skip the confirmation only. There is no trust decision in an update, so unlike `trust --yes` nothing is being accepted that a flag could not name. |
 | `--force` | Also replace a package-managed or development build, reinstall the running version, and (with `--rollback`) restore a backup that could not be checked. It never implies a downgrade: if the latest release is older than the running version, `--force` alone still refuses (exit 2). |
-| `--allow-downgrade` | Allow installing a release older than the running version, whether named with `--version` or the newest one offered (for example a release that was withdrawn or a mirror that lags). Only this flag does. |
+| `--allow-downgrade` | Allow installing a release older than the running version, whether named with `--version` or the newest one offered (for example a release that was withdrawn or a mirror that lags). Only this flag does, and it needs no `--force`. |
 
 Exit codes follow [cli.md](cli.md):
 - 0: success (including "already up to date" and `--check`).
@@ -40,7 +40,7 @@ Exit codes follow [cli.md](cli.md):
 Interactive flow on a terminal:
 1. `ccshelf 0.1.0 -> 0.2.0`, the release notes URL and the path that will be replaced.
 2. A plain yes/no confirmation (default no). There is no typed word, because nothing risky is being accepted.
-3. The line `Equivalent: ccshelf update --version v0.2.0 --yes`. It repeats every flag that widened what the update may do (`--force`, `--allow-downgrade`, `--require-signature`), so that replaying it does the same thing. The `sudo` command printed for an unwritable directory does too.
+3. The line `Equivalent: ccshelf update --version v0.2.0 --yes`. It repeats every flag that widened what the update may do (`--force`, `--allow-downgrade`, `--require-signature`), and your `--config`, so that replaying it does the same thing. The `sudo` command printed for an unwritable directory does too.
 
 Without a terminal and without `--yes`, it exits 2 naming `--yes`. When there is nothing to do ("up to date"), no confirmation is needed and it exits 0.
 
@@ -63,6 +63,9 @@ Without a terminal and without `--yes`, it exits 2 naming `--yes`. When there is
      |
   lock           <cache>/update.lock, an exclusive OS lock; a second update fails with exit 1
      |
+  recheck        run the installed binary with `version --json`: if it is no longer the running
+                 version, another update ran since the judge step, and this one stops (exit 1)
+     |
   download       <web>/<repo>/releases/download/<tag>/checksums.txt, then the archive
                  (caps, redirect policy, SHA-256 computed while writing)
      |
@@ -78,7 +81,7 @@ Without a terminal and without `--yes`, it exits 2 naming `--yes`. When there is
                  Windows: rename the running exe to <name>.old, rename the new file into place.
 ```
 
-Discovery, download and extraction use stdlib only (`net/http`, `archive/tar`, `archive/zip`, `crypto/sha256`). The only processes started are cosign, the version check of the downloaded file and, for `--rollback`, the same `version --json` check of the `.old` backup. All of them start from `internal/update`, the one package besides the launcher and the git helpers allowed to import `os/exec` (`.golangci.yml`, depguard).
+Discovery, download and extraction use stdlib only (`net/http`, `archive/tar`, `archive/zip`, `crypto/sha256`). The only processes started are cosign, the version checks of the installed and the downloaded file and, for `--rollback`, the same `version --json` check of the `.old` backup. All of them start from `internal/update`, the one package besides the launcher and the git helpers allowed to import `os/exec` (`.golangci.yml`, depguard).
 
 ## Where releases come from
 
@@ -94,6 +97,13 @@ For a **GitHub Enterprise Server** (R2) set `base_url = "https://ghe.example.com
 - A path only of the form `/owner/repo`.
 
 A plain-http loopback URL is accepted only in a binary built with `-tags e2eloopback` (below). Asset names are built from the validated version (`ccshelf_<version>_<os>_<arch>.tar.gz`, `.zip` on Windows, exactly the goreleaser `name_template`). The download URL is built from the base URL, never copied from the API response.
+
+The command never replaces a broken `[update]` section with the defaults, because that would change the download source and the signer silently:
+
+- If the error is elsewhere in `config.toml`, the command prints a warning and still uses `[update]`. So a mistake in another section does not block a repair.
+- If `[update]` itself is not valid, or the file is not TOML or cannot be read, the command stops (exit 1) before it contacts any server. The hint names the way to continue with the defaults on purpose: `--config /dev/null` (`--config NUL` on Windows).
+- `--rollback` continues in both cases, because it downloads nothing.
+- The automatic update does nothing when the file has any error.
 
 Two settings exist for a server whose layout differs. Both are explicit trust decisions in `config.toml`, validated and closed like the rest of `[update]`:
 
@@ -115,11 +125,11 @@ Unauthenticated access works for public repositories and is limited to 60 reques
 | `checksums.txt` is parsed strictly: every line `<sha256>  <file>`, and **exactly one** line for the archive | A swapped or ambiguous list | `ParseChecksums` |
 | SHA-256 of the archive equals that line (constant-time compare) | Corruption, a replaced asset | `VerifySHA256` |
 | **cosign**, if on `PATH`: `cosign verify-blob --bundle checksums.txt.sigstore.json --certificate-identity https://github.com/<signer>/.github/workflows/release.yml@refs/tags/<tag> --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt`. The identity is exact, never a regular expression. The tag is the one being installed. `<signer>` is the repository this binary was built from (`internal/version.Repo`, or `[update] cosign_identity_repo`), **never** derived from `base_url`: a mirror, or a `base_url` naming someone else's repository, moves bytes but cannot change who must have signed them. A failure, or a missing bundle while cosign is present, stops the update. cosign is found only in absolute `PATH` entries (a `.` or empty entry is ignored) and runs with a scrubbed environment (`PATH`, home and temp directories, proxy and CA variables only) | A compromised release asset set, a build not made by the release workflow, a tag squatted by someone else | `cosign.go` |
-| `--require-signature` | A user who wants the signature check to be mandatory | `Updater.CheckSignatureRequirement` (called by the command first, and again by `Apply`) |
+| `--require-signature`, or `[update] require_signature = true` (off by default, also covers the automatic install) | A user who wants the signature check to be mandatory | `Updater.CheckSignatureRequirement` (called by the command first, and again by `Apply`) |
 | Archive shape: only the binary entry is extracted. `LICENSE` and `README.md` (which goreleaser adds) are tolerated and skipped. Any other entry, a directory, a symlink or hard link, a path with a separator, `..`, a drive or an absolute path, a duplicate, an oversize entry, more than 16 entries: the update fails | Path traversal, link tricks, a bomb | `ExtractBinary` |
 | The new file is run with `version --json` (scrubbed environment, `CCSHELF_NO_UPDATE_CHECK=1`) and must report the target version | A wrong-architecture or wrong-version build that would brick the install | `RunVersion` |
 
-What is **not** verified: the GitHub build provenance attestation. `gh attestation verify` needs `gh` and the network, and the manual steps are in [SECURITY.md](../../SECURITY.md). Also, cosign needs the Sigstore trusted root, so with cosign installed the update also needs access to the Sigstore TUF mirror (the same limitation as the manual check). Without cosign the SHA-256 and the HTTPS channel are the root of trust: an attacker who can replace both `checksums.txt` and the archive on the release host defeats it. Install cosign and use `--require-signature` where that matters. Binaries are not notarized or Authenticode-signed yet.
+What is **not** verified: the GitHub build provenance attestation. `gh attestation verify` needs `gh` and the network, and the manual steps are in [SECURITY.md](../../SECURITY.md). Also, cosign needs the Sigstore trusted root, so with cosign installed the update also needs access to the Sigstore TUF mirror (the same limitation as the manual check). Without cosign the SHA-256 and the HTTPS channel are the root of trust: an attacker who can replace both `checksums.txt` and the archive on the release host defeats it. Install cosign and use `--require-signature` or `require_signature = true` where that matters. Binaries are not notarized or Authenticode-signed yet.
 
 ## Install-method detection
 
@@ -137,7 +147,7 @@ A table in `internal/update/detect.go`, a pure function of the path(s) of the ex
 
 `/usr/local/bin` is deliberately manual: it is where people put a downloaded binary by hand. A **development build** (`dev`, an empty version, a Go pseudo-version, `+dirty`, anything that is not semver) is refused too. `--force` overrides both and says so in `--help`. A symlinked executable is followed only if the current user owns the target's directory (Unix). Whether it can be written is probed just before a replacement (never by `--check`, `--dry-run` or the cached notice, which write nothing). On Linux, `os.Executable` already returns the resolved path. So this rule matters mostly where the OS reports the path as invoked (macOS), and for the `.old` and temporary files. Otherwise the update is refused.
 
-When the directory is not writable the command prints the exact elevated command (`sudo /usr/local/bin/ccshelf update --yes --version v0.2.0`, or the Administrator-terminal form on Windows) and exits 1. ccshelf never elevates itself.
+When the directory is not writable the command prints the exact elevated command (`sudo -H /usr/local/bin/ccshelf update --yes --version v0.2.0 --config /home/me/.config/ccshelf/config.toml`, or the Administrator-terminal form on Windows) and exits 1. `--config` appears when you passed it or when the default file exists. Without it, an elevated process with another home directory would ignore your `[update]` settings. `-H` gives root its own home directory, because ccshelf refuses a cache directory that another user owns. ccshelf never elevates itself.
 
 ## Replacing the running binary
 
@@ -171,6 +181,7 @@ interval = "24h"    # Go duration, minimum 1h
 base_url = ""       # GitHub Enterprise Server only (see above)
 # cosign_identity_repo = "owner/repo"   # a fork that signs its own releases (a trust decision)
 # asset_hosts = ["assets.ghe.example.com"]   # extra download redirect hosts (a trust decision)
+# require_signature = true   # stop when cosign is not there to verify the signature (default false)
 ```
 
 `interval` accepts digits and the units `ns us ms s m h` only (`24h`, `1h30m`, `1.5h`). A sign, a bare `.5h` or `µs` is refused, exactly as the JSON schema pattern says.
@@ -193,7 +204,7 @@ When it acts, after a command that **succeeded**, for every command except `run`
   - The copy is not a package-managed or development build.
   - The directory is writable.
 
-  It has its own 60 s budget (an archive is downloaded). It prints a progress line and one result line (terminal only, like everything automatic): `ccshelf updated to 0.1.1 (...). The new version takes effect the next time you run ccshelf`. The running process is not replaced. A new major (or a new 0.x minor) is only announced, like `notify`.
+  It has its own 60 s budget (an archive is downloaded). It prints a progress line and one result line (terminal only, like everything automatic): `ccshelf updated to 0.1.1 (verified: ...). The previous version is kept as .... The new version takes effect the next time you run ccshelf`. The result line says whether the signature was checked. With `require_signature = true` and no cosign on `PATH`, it installs nothing and prints one line with the reason. The command that you ran is not affected. The running process is not replaced. A new major (or a new 0.x minor) is only announced, like `notify`.
 - `run` and `dry-run` (which `exec` claude and must stay fast) make **no network call**. In `notify` mode they print the cached notice from the state file, once per 24 hours. In `install` mode they print nothing.
 
 State is `update-state.json` in the cache directory (0700 directory, 0600 file, written atomically, never followed through a symlink): `last_check`, `latest` and `notified_at`. No identifier of the user or machine is stored or sent. A corrupt, unknown-keyed, oversized or implausible file (a time in the future, a version that does not parse) is ignored and treated as a first run.
@@ -211,9 +222,12 @@ A `GET` of the release metadata (and, for an install or `update`, of `checksums.
 | Release or asset missing for this platform | Exit 1 naming the file. Nothing changed. |
 | Checksum mismatch, bad or missing signature, bad archive, wrong version inside | Exit 1, `nothing was changed`. |
 | Directory not writable | Exit 1 with the exact `sudo ...` (or Administrator) command. |
-| Another update running | Exit 1 (silent for the automatic path). |
+| Another update running, or one that finished after this update was planned | Exit 1 (silent for the automatic path). Nothing changed. |
+| `config.toml` has an error outside `[update]` | A warning. The command uses `[update]`. |
+| `[update]` cannot be read | Exit 1 before any network access, with a hint. `--rollback` still works. |
+| `require_signature = true` without cosign | Exit 1 before any network access. Automatic path: one line, nothing installed. |
 | A download redirected to a host that is not allowed | Exit 1. The hint says to list the exact hostname in `[update] asset_hosts` if you trust it. |
-| Latest release older than the running version | `update` says up to date. `--force` alone refuses (exit 2, names `--allow-downgrade`). |
+| Latest release older than the running version | `update` says up to date. `--allow-downgrade` installs it. `--force` alone refuses (exit 2, names `--allow-downgrade`). |
 | Package manager or development build | Exit 1 with the command to run, or `--force`. |
 | No `.old` for `--rollback` | Exit 1. |
 | Downloaded file killed mid-way (crash) | The old binary is untouched. Stale `.ccshelf-update-*` files are cleaned on a later update. |

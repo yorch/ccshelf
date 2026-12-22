@@ -296,6 +296,7 @@ func (s SourceConfig) SourceLocation() string {
 //   - turns trust.trust_project_profiles on
 //   - sets update.mode to install (a new binary is installed without a
 //     separate step)
+//   - turns update.require_signature off
 //   - adds a git source (or changes the ref of one) so that its ref is not a
 //     tag or full commit id, which can only happen while require_pin is off
 //   - adds a git source that tracks a branch, or switches one to a branch (or
@@ -324,6 +325,9 @@ func Weakening(before, after *Config) []string {
 	}
 	if before.Update.Mode != UpdateInstall && after.Update.Mode == UpdateInstall {
 		out = append(out, "update.mode is install: new releases are installed automatically")
+	}
+	if before.Update.RequireSignature && !after.Update.RequireSignature {
+		out = append(out, "update.require_signature is off: a release can be installed without a signature check")
 	}
 	if before.Claude.Path != after.Claude.Path {
 		out = append(out, "claude.path changed: ccshelf will start a different claude binary")

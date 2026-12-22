@@ -177,6 +177,51 @@ func TestSaveOmitsAbsentUpdateSection(t *testing.T) {
 	}
 }
 
+// ParseUpdate must read [update] whatever is wrong elsewhere, and must never
+// accept something in [update] that Parse refuses.
+func TestParseUpdate(t *testing.T) {
+	const good = "[update]\nbase_url = \"https://ghe.example.com\"\ncosign_identity_repo = \"acme/ccshelf\"\nrequire_signature = true\n"
+	for name, other := range map[string]string{
+		"nothing":         "",
+		"unknown key":     "[launch]\nbogus = 1\n",
+		"unknown nested":  "[ui]\nbogus = 1\n",
+		"wrong type":      "[trust]\nrequire_pin = \"yes\"\n",
+		"bad value":       "[ui]\ncolor = \"red\"\n",
+		"misspelled case": "[Ui]\ncolor = \"auto\"\n",
+		"sources":         "[[sources]]\ntype = \"ftp\"\nbogus = 1\n",
+	} {
+		u, err := ParseUpdate([]byte(good+other), "c.toml")
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if u.BaseURL != "https://ghe.example.com" || u.CosignIdentityRepo != "acme/ccshelf" || !u.RequireSignature {
+			t.Errorf("%s: update = %+v", name, u)
+		}
+	}
+	if u, err := ParseUpdate([]byte("[launch]\nbogus = 1\n"), "c.toml"); err != nil || u.Present() {
+		t.Errorf("no [update]: %+v %v", u, err)
+	}
+	for name, body := range map[string]string{
+		"syntax":           "[update]\nmode = \"off\"\n[launch\n",
+		"unknown key":      "[update]\nbase_urll = \"https://ghe.example.com\"\n[launch]\nbogus = 1\n",
+		"unknown table":    "[update.extra]\nx = 1\n",
+		"key spelling":     "[update]\nBase_URL = \"https://ghe.example.com\"\n",
+		"section spelling": "[Update]\nbase_url = \"https://ghe.example.com\"\n",
+		"unknown in caps":  "[UPDATE]\nbogus = 1\n",
+		"wrong type":       "[update]\nrequire_signature = \"true\"\n",
+		"not a table":      "update = 1\n",
+		"bad value":        "[update]\nbase_url = \"http://ghe.example.com\"\n",
+	} {
+		if u, err := ParseUpdate([]byte(body), "c.toml"); err == nil {
+			t.Errorf("%s: accepted as %+v", name, u)
+		}
+		if _, err := Parse([]byte(body), "c.toml"); err == nil {
+			t.Errorf("%s: Parse accepts it, so the case tests nothing", name)
+		}
+	}
+}
+
 func TestLoadUpdateAcceptsSignerAndAssetHosts(t *testing.T) {
 	cfg, err := loadString(t, "[update]\ncosign_identity_repo = \"acme/ccshelf-fork\"\nasset_hosts = [\"assets.ghe.example.com\", \"s3.ghe.example.com\"]\n")
 	if err != nil {

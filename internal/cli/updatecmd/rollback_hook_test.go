@@ -304,6 +304,17 @@ func TestHookInstall(t *testing.T) {
 	}
 	has(t, h.errb.String(), "updating 0.1.0 -> 0.1.1")
 	has(t, h.errb.String(), "ccshelf updated to 0.1.1")
+	// require_signature reaches the automatic path, and the command still works.
+	h4 := newHarness(t, "0.1.0")
+	h4.publish("v0.1.1")
+	h4.writeConfig("mode = \"install\"\nrequire_signature = true\n")
+	h4.tty()
+	h4.mustRun("ls")
+	has(t, h4.out.String(), "ran ls")
+	has(t, h4.errb.String(), "did not install 0.1.1")
+	if h4.exeContent() != string(fakeBinary("0.1.0")) {
+		t.Error("installed without the required signature")
+	}
 	has(t, h.out.String(), "ran ls") // the command's own output is untouched
 	// A new minor of a 0.x line is only announced.
 	h2 := newHarness(t, "0.1.0")

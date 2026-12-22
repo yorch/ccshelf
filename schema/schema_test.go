@@ -263,6 +263,8 @@ func TestConfigExamples(t *testing.T) {
 		"[update]\nmode = \"install\"\ninterval = \"1h30m\"\n",
 		"[trust]\nbranch_check_interval = \"12h\"\n[[sources]]\ntype = \"git\"\nurl = \"u\"\nbranch = \"main\"\n",
 		"[update]\ncosign_identity_repo = \"acme/ccshelf-fork\"\nasset_hosts = [\"assets.ghe.example.com\"]\n",
+		"[update]\nrequire_signature = true\n",
+		"[update]\nrequire_signature = false\n",
 		"[[sources]]\ntype = \"git\"\nurl = \"u\"\nref = \"v1\"\npath = \"profiles\"\n[[sources]]\ntype = \"plugin\"\nplugin = \"a@b\"\nmarketplace = \"https://h.example/o/r.git\"\n",
 	}
 	invalid := map[string]string{
@@ -291,6 +293,7 @@ func TestConfigExamples(t *testing.T) {
 		"branch empty":   "[[sources]]\ntype = \"git\"\nurl = \"u\"\nbranch = \"\"\n",
 		"branch type":    "[[sources]]\ntype = \"git\"\nurl = \"u\"\nbranch = 1\n",
 		"branch intvl":   "[trust]\nbranch_check_interval = \"daily\"\n",
+		"signature type": "[update]\nrequire_signature = \"true\"\n",
 		"asset string":   "[update]\nasset_hosts = \"a.example.com\"\n",
 	}
 	for i, v := range valid {
