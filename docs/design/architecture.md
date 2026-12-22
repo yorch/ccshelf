@@ -13,7 +13,7 @@ One Go module builds one binary. The `main` package is `cmd/ccshelf`, and all lo
 Git plus CI is the registry. There is no server or database. `internal/update` (with `internal/cli/updatecmd`) implements the verified self-update. See [update.md](update.md).
 
 ### Design principles
-1. **Never write shared state** (`~/.claude/settings.json`, `~/.claude.json`, plugin cache). The launcher writes only its own generated files (content-addressed, in its own cache dir, see [platform.md](platform.md)) and starts `claude`. This is what makes concurrent terminals safe and what mcpick-style tools probably lack {U}.
+1. **Never write shared state** (`~/.claude/settings.json`, `~/.claude.json`, plugin cache). The launcher writes only its own generated files (content-addressed, in its own cache dir, see [platform.md](platform.md)) and starts `claude`. The one exception is the opt-in `run --install-missing` flag (D-65). After you confirm, or with `--yes`, the launcher runs `claude plugin install --scope user`, and Claude Code changes its settings and plugin cache. This is what makes concurrent terminals safe and what mcpick-style tools probably lack {U}.
 2. **Respect org policy.** Detect `disableSideloadFlags`, managed `enabledPlugins`, `strictKnownMarketplaces`. Report "blocked by policy". Never work around them.
 3. **Prefer `--settings` (`enabledPlugins` masking + `skillOverrides`) over sideload flags**, since policy can disable `--plugin-dir`, `--agents` and `--mcp-config`. Use sideload flags only when policy allows.
 4. **Everything cheap to delete.** Anthropic is shipping into this space. The manifest and catalog conventions are the durable parts. The launcher should be thin enough to delete if native profiles (#91770) ship.
