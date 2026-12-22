@@ -72,8 +72,9 @@ with --scope project in the Git root/.ccshelf/profiles (cwd outside Git).
 --from names a parent profile to extend (repeatable). With no content flags,
 a terminal offers a wizard and prints its equivalent flag command. Creation
 never enables or trusts project profiles. --yes confirms creation only.`,
-		Example: `  ccshelf new sre-night --from base --plugin sre-kit@acme
-  ccshelf new notes --description "Writing and notes" --skill-off legacy-helper`,
+		Example: `  ccshelf new sre-night --plugin sre-kit@acme
+  ccshelf new notes --description "Writing and notes" --skill-off legacy-helper
+  ccshelf new sre-deep --from sre-night --plugin design-kit@acme`,
 		Args: cobra.MaximumNArgs(1),
 	}
 	c.Flags().StringVar(&f.scope, "scope", "user", "profile location: user or project")

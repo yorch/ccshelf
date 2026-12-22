@@ -55,10 +55,10 @@ ccshelf run sre-night
 
 ccshelf starts `claude` with a generated settings file in its own cache directory. The plugins that the profile does not name are masked for that session. Other terminals, and plain `claude`, keep the full set. ccshelf never writes to `~/.claude`.
 
-Put the flags of ccshelf before the profile name. Everything after the profile name goes to `claude` unchanged:
+Put the flags of ccshelf before the profile name. Everything after the profile name goes to `claude` unchanged. For example, `--resume` goes to `claude`:
 
 ```sh
-ccshelf run --account personal sre-night --resume
+ccshelf run sre-night --resume
 ```
 
 ## 5. If a plugin is not installed

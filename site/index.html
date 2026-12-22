@@ -363,15 +363,15 @@ go build -o ccshelf ./cmd/ccshelf
 
     <h3 class="sub">Try it</h3>
     <div class="cmd">
-      <pre id="c-use"><code>ccshelf new sre-night --from base --plugin sre-kit@acme
+      <pre id="c-use"><code>ccshelf new sre-night --plugin sre-kit@acme
 ccshelf ls
 ccshelf show sre-night
 ccshelf dry-run sre-night
 ccshelf run sre-night
-ccshelf run --account personal sre-night --resume</code></pre>
+ccshelf run sre-night --resume</code></pre>
       <button class="copy" type="button" data-copy="c-use" hidden>Copy commands</button>
     </div>
-    <p>Create a personal profile, list profiles from every source, see the resolved plugins and trust closure, print the exact <code>claude</code> command without running it, then run it. The last line shows the argument order: ccshelf flags first, then the profile name, then whatever goes to <code>claude</code>.</p>
+    <p>Create a personal profile, list profiles from every source, see the resolved plugins and trust closure, print the exact <code>claude</code> command without running it, then run it. <code>sre-kit@acme</code> is fictional, so use a plugin of yours. <code>claude plugin list</code> shows the ids. The last line shows the argument order: ccshelf flags go before the profile name, and everything after the name goes to <code>claude</code>.</p>
     <p>Every command works with flags alone. On a terminal, ccshelf asks for missing values and prints the equivalent command line, so you can script it later.</p>
 
     <h3 class="sub">Missing plugins</h3>

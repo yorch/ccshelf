@@ -93,9 +93,11 @@ It installs only from a marketplace that you already added, and it never adds
 one. It does not work with a profile from a project source. Managed policy
 applies, because claude does the install. When claude refuses a plugin, ccshelf
 reports it and goes on as it does without the flag.`,
-		Example: `  ccshelf run sre
-  ccshelf run sre -- -p "summarize this repo"
-  ccshelf run --account personal sre --resume`,
+		Example: `  ccshelf run sre-night
+  ccshelf run sre-night -- -p "summarize this repo"
+  ccshelf run sre-night --resume
+  # After "ccshelf account add personal":
+  ccshelf run --account personal sre-night`,
 		DisableFlagsInUseLine: true,
 	}
 	c.Flags().SetInterspersed(false)
