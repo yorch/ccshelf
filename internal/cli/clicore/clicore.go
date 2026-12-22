@@ -54,12 +54,13 @@ type Globals struct {
 type Env struct {
 	Streams ui.Streams
 	// In and Out are the files used only for terminal detection. A nil value
-	// means "not a terminal" (what tests want).
-	In, Out *os.File
-	Getenv  func(string) string
-	Environ func() []string
-	Getwd   func() (string, error)
-	Now     func() time.Time
+	// means "not a terminal" (what tests want). Err is the file behind the
+	// error stream.
+	In, Out, Err *os.File
+	Getenv       func(string) string
+	Environ      func() []string
+	Getwd        func() (string, error)
+	Now          func() time.Time
 	// GOOS is the operating system the command behaves as (tests set it to
 	// check Windows behavior on any machine).
 	GOOS string
@@ -74,6 +75,7 @@ func NewEnv() *Env {
 		Streams: ui.StdStreams(),
 		In:      os.Stdin,
 		Out:     os.Stdout,
+		Err:     os.Stderr,
 		Getenv:  os.Getenv,
 		Environ: os.Environ,
 		Getwd:   os.Getwd,
@@ -126,7 +128,7 @@ type Provider func() (*Context, error)
 
 // Context builds the Context for the given globals and config preferences.
 func (e *Env) Context(g *Globals, configColor, configInteractive string) *Context {
-	mode := ui.DetectMode(e.Getenv, e.In, e.Out, ui.ModeFlags{
+	mode := ui.DetectMode(e.Getenv, e.In, e.Out, e.Err, ui.ModeFlags{
 		NoInteractive:     g.NoInteractive,
 		NoColor:           g.NoColor,
 		Plain:             g.Plain,

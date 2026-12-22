@@ -12,7 +12,7 @@
 //     and 7):
 //
 //     streams := ui.StdStreams()
-//     mode := ui.DetectMode(os.Getenv, os.Stdin, os.Stdout, ui.ModeFlags{
+//     mode := ui.DetectMode(os.Getenv, os.Stdin, os.Stdout, os.Stderr, ui.ModeFlags{
 //     NoInteractive: noInteractive, NoColor: noColor, Plain: plain, JSON: asJSON,
 //     ConfigColor: cfg.UI.Color, ConfigInteractive: cfg.UI.Interactive,
 //     })

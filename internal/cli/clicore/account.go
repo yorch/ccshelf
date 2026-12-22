@@ -1,7 +1,9 @@
 package clicore
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"strings"
 
 	"github.com/yorch/ccshelf/internal/account"
@@ -29,11 +31,30 @@ func (c *Context) LoadConfig() (*config.Config, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	cfg, err := config.Load(p)
+	// The errors of the config package already name the file.
+	raw, err := config.ReadFile(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		return config.Default(), p, nil
+	}
 	if err != nil {
-		return nil, "", fmt.Errorf("configuration %s: %w", p, err)
+		return nil, "", err
+	}
+	cfg, err := config.Parse(raw, p)
+	if err != nil {
+		return nil, "", invalidConfig{err}
 	}
 	return cfg, p, nil
+}
+
+// invalidConfig is a configuration that does not parse or validate.
+type invalidConfig struct{ error }
+
+// Unwrap returns the parse or validation error.
+func (e invalidConfig) Unwrap() error { return e.error }
+
+// Hint says how to repair the file.
+func (invalidConfig) Hint() string {
+	return "fix it with: ccshelf config edit (give the same --config, if you gave one)"
 }
 
 // AccountEnv resolves the account for a command that runs claude, with

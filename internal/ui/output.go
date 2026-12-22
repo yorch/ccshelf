@@ -169,8 +169,8 @@ const (
 )
 
 // Status prefixes text with "ok:", "warn:" or "error:". The word is always
-// present so color is never the only carrier of meaning. With mode.Color the
-// word is also green, yellow or red.
+// present so color is never the only carrier of meaning. With mode.Color, and
+// without mode.NoErrColor, the word is also green, yellow or red.
 func Status(mode Mode, level Level, text string) string {
 	word, code := "ok", "32"
 	switch level {
@@ -179,6 +179,7 @@ func Status(mode Mode, level Level, text string) string {
 	case LevelError:
 		word, code = "error", "31"
 	}
+	mode.Color = mode.Color && !mode.NoErrColor
 	return Colorize(mode, code, word+":") + " " + text
 }
 

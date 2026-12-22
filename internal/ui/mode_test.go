@@ -69,26 +69,26 @@ func TestDetectModeWithHooks(t *testing.T) {
 	t.Cleanup(func() { isTerminal, terminalWidth, enableVT = oldT, oldW, oldV })
 
 	// Real files are not terminals.
-	if m := DetectMode(envOf(nil), f1, f2, ModeFlags{}); m.Interactive || m.Color || m.Width != 0 {
+	if m := DetectMode(envOf(nil), f1, f2, f2, ModeFlags{}); m.Interactive || m.Color || m.Width != 0 {
 		t.Errorf("regular files: %+v", m)
 	}
-	if m := DetectMode(nil, nil, nil, ModeFlags{}); m.Interactive {
+	if m := DetectMode(nil, nil, nil, nil, ModeFlags{}); m.Interactive {
 		t.Errorf("nil files: %+v", m)
 	}
 
 	isTerminal = func(uintptr) bool { return true }
 	enableVT = func(*os.File) bool { return true } // the fake files are not consoles
 	terminalWidth = func(uintptr) int { return 100 }
-	m := DetectMode(envOf(nil), f1, f2, ModeFlags{})
+	m := DetectMode(envOf(nil), f1, f2, f2, ModeFlags{})
 	if !m.Interactive || !m.Color || m.Width != 100 {
 		t.Errorf("fake terminal: %+v", m)
 	}
 	terminalWidth = func(uintptr) int { return 0 }
-	m = DetectMode(envOf(map[string]string{"COLUMNS": "72"}), f1, f2, ModeFlags{})
+	m = DetectMode(envOf(map[string]string{"COLUMNS": "72"}), f1, f2, f2, ModeFlags{})
 	if m.Width != 72 {
 		t.Errorf("COLUMNS fallback: %+v", m)
 	}
-	m = DetectMode(envOf(nil), f1, f2, ModeFlags{JSON: true})
+	m = DetectMode(envOf(nil), f1, f2, f2, ModeFlags{JSON: true})
 	if m.Width != 0 || m.Interactive {
 		t.Errorf("json: %+v", m)
 	}
