@@ -111,6 +111,13 @@ func TestLocate(t *testing.T) {
 			t.Fatalf("%q %v", got, err)
 		}
 	})
+	t.Run("relative override becomes absolute", func(t *testing.T) {
+		t.Chdir(dir)
+		got, err := fakeLocator("linux", nil, home).locate(filepath.Join(".", "bin", "claude"))
+		if err != nil || !filepath.IsAbs(got) || !isFile(got) {
+			t.Fatalf("%q %v", got, err)
+		}
+	})
 	t.Run("windows prefers exe", func(t *testing.T) {
 		l := fakeLocator("windows", []string{cmdShim, exe}, home)
 		if got, err := l.locate(""); err != nil || got != exe {

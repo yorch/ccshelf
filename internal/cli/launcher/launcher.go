@@ -224,7 +224,7 @@ func splitRunArgs(cmd *cobra.Command, args []string) (name string, pass []string
 		return "", nil, nil
 	}
 	pass = args[1:]
-	if err := checkPassthrough(pass); err != nil {
+	if err := checkPassthrough(cmd, pass); err != nil {
 		return "", nil, err
 	}
 	// With flag parsing stopped at the profile name, pflag leaves a literal
@@ -236,16 +236,16 @@ func splitRunArgs(cmd *cobra.Command, args []string) (name string, pass []string
 }
 
 // ownFlags are the flags of ccshelf itself. After the profile name they would
-// go to claude, which does not know them.
+// go to claude, which does not know them. A test keeps the set complete.
 var ownFlags = map[string]bool{
-	"--account": true, "--yes": true, "--install-missing": true, "--claude": true, "--config": true, "--root": true,
+	"--account": true, "--yes": true, "--install-missing": true, "--refresh": true, "--claude": true, "--config": true, "--root": true,
 	"--no-interactive": true, "--no-color": true, "--plain": true, "--json": true,
 }
 
 // checkPassthrough fails (exit code 2) when a flag of ccshelf appears among the
 // arguments passed to claude, before any literal "--", because it would not do
 // what the user meant.
-func checkPassthrough(pass []string) error {
+func checkPassthrough(cmd *cobra.Command, pass []string) error {
 	for _, a := range pass {
 		if a == "--" {
 			return nil
@@ -253,10 +253,26 @@ func checkPassthrough(pass []string) error {
 		name, _, _ := strings.Cut(a, "=")
 		if ownFlags[name] {
 			return ui.Usage(withHint(fmt.Errorf("%s comes after the profile name, so it would be passed to claude, which does not know it", ui.SanitizeLine(name)),
-				"flags of ccshelf go before the profile name: ccshelf run %s <profile> ...", ui.SanitizeLine(name)))
+				"%s", ownFlagHint(cmd, name)))
 		}
 	}
 	return nil
+}
+
+// ownFlagHint says where the ccshelf flag name goes on the command line of cmd.
+func ownFlagHint(cmd *cobra.Command, name string) string {
+	f := cmd.Flag(strings.TrimPrefix(name, "--"))
+	if f == nil {
+		return fmt.Sprintf("ccshelf %s does not have the flag %s. Remove it", cmd.Name(), name)
+	}
+	value := ""
+	if f.NoOptDefVal == "" { // the flag needs a value
+		value = " <path>"
+		if f.Name == "account" {
+			value = " <name>"
+		}
+	}
+	return fmt.Sprintf("flags of ccshelf go before the profile name: ccshelf %s %s%s <profile> ...", cmd.Name(), name, value)
 }
 
 // pluginIDRe is the plugin id form accepted anywhere ccshelf prints or passes

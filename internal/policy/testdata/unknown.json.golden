@@ -48,8 +48,8 @@
     },
     {
       "id": "forced-plugins",
-      "state": "available",
-      "reason": "no plugin is force-enabled by policy"
+      "state": "unknown",
+      "reason": "a managed source exists but could not be read, so plugins it force-enables may not be listed"
     }
   ],
   "locked_plugins": [],

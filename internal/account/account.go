@@ -336,6 +336,21 @@ func checkNoSymlinks(abs string) error {
 	}
 }
 
+// dirNotEmptyError is the [ErrDirInUse] for a directory that has content and
+// that no account uses. Its hint names the way to use the directory anyway.
+type dirNotEmptyError struct{ dir string }
+
+func (e *dirNotEmptyError) Error() string {
+	return fmt.Sprintf("%v: %s exists and is not empty and is not an account directory", ErrDirInUse, e.dir)
+}
+
+func (e *dirNotEmptyError) Unwrap() error { return ErrDirInUse }
+
+// Hint returns the advice shown after the error.
+func (e *dirNotEmptyError) Hint() string {
+	return "to use this directory as it is, run ccshelf config edit and add config_dir under [accounts.<name>]. Otherwise pass --dir with a new directory"
+}
+
 // ensureDir creates dir (mode 0700) or accepts an existing empty directory or
 // one that already is this account's directory (own). It returns the topmost
 // directory it created (dir itself or one of its parents), or "" when nothing
@@ -355,7 +370,7 @@ func ensureDir(dir string, own bool) (string, error) {
 			return "", fmt.Errorf("reading %s: %w", dir, rerr)
 		}
 		if len(entries) > 0 && !own {
-			return "", fmt.Errorf("%w: %s exists and is not empty and is not an account directory", ErrDirInUse, dir)
+			return "", &dirNotEmptyError{dir: dir}
 		}
 		if len(entries) == 0 {
 			_ = os.Chmod(dir, 0o700) //nolint:gosec // a directory needs the execute bit; meaningless on Windows

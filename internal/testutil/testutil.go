@@ -167,6 +167,8 @@ type Invocation struct {
 	Cwd        string            `json:"cwd"`
 	Env        map[string]string `json:"env"`
 	StdinPiped bool              `json:"stdin_piped"`
+	// Prompt holds the positional arguments that claude takes as the prompt.
+	Prompt []string `json:"prompt"`
 }
 
 // ReadLog parses a FAKE_CLAUDE_LOG file. A missing file yields no entries.

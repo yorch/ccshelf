@@ -112,6 +112,11 @@ reports it and goes on as it does without the flag.`,
 		if err != nil {
 			return err
 		}
+		// A profile name never holds "@": the user wrote a space, not "=".
+		if req.All && validPluginID(name) {
+			return ui.Usage(withHint(fmt.Errorf("%s is a plugin id, not a profile name", name),
+				"write the ids of --install-missing after an equals sign: ccshelf run --install-missing=%s <profile>", name))
+		}
 		return l.runProfile(ctx, cc, name, pass, yes, false, refresh, req)
 	})
 	return c
@@ -378,6 +383,7 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 		AppendSystemPromptFile: len(r.Prompt) > 0,
 		HideConnectors:         hide,
 		DenyMCPServers:         denyRoute,
+		Plugins:                m.Plugins.Include,
 	}
 	applied, err := matrix.Plan(needs, m.Policy.OnBlocked)
 	if err != nil {
@@ -407,6 +413,7 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 		Exclude:        m.Plugins.Exclude,
 		Protected:      s.protectedPlugins,
 		PolicyLocked:   matrix.LockedPlugins(),
+		PolicyBlocked:  applied.BlockedPlugins,
 		ProtectedMCP:   s.protectedMCP,
 		OffSkills:      m.Skills.Off,
 		NameOnlySkills: m.Skills.NameOnly,
@@ -485,8 +492,10 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 	}
 
 	ln := &launch{Bin: bin, Settings: settingsPath, Resolved: r, Account: s.choice.Name, EnvAdd: extra}
-	ln.Args = []string{"--settings", settingsPath}
-
+	// --mcp-config and --add-dir are variadic in claude: each one takes every
+	// argument up to the next option. A prompt that the user passes through
+	// must never follow them, so they come first, and --settings (exactly one
+	// value) always ends the generated part.
 	if applied.ExtraMCPServers {
 		cfgJSON, err := profile.MCPConfigJSON(r.MCP, cc.GOOS)
 		if err != nil {
@@ -539,6 +548,7 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 	if m.Session.Effort != "" {
 		ln.Args = append(ln.Args, "--effort", m.Session.Effort)
 	}
+	ln.Args = append(ln.Args, "--settings", settingsPath)
 	for _, a := range pass {
 		// "--flag=value" is the same flag as "--flag value".
 		name, _, _ := strings.Cut(a, "=")
@@ -586,7 +596,8 @@ func (s *session) settleTrust(ctx context.Context, r *profile.Resolved) error {
 		return nil
 	}
 	needs := &trust.NeedsTrustError{Profile: r.Name, Verdict: v}
-	review := fmt.Sprintf("review it with: ccshelf trust %s. Accept it with: ccshelf trust %s --accept %s", r.Name, r.Name, v.Hash)
+	// The error itself names the command that reviews the closure.
+	accept := fmt.Sprintf("after the review, accept it with: ccshelf trust %s --accept %s", r.Name, v.Hash)
 	switch {
 	case v.Problem != "":
 		// An inconsistent closure is a bug or tampering, not something a
@@ -597,7 +608,7 @@ func (s *session) settleTrust(ctx context.Context, r *profile.Resolved) error {
 	}
 	interactive := canPrompt(cc) && (v.State == trust.New || s.cfg.Trust.OnChange == config.OnChangePrompt)
 	if !interactive {
-		return ui.TrustRequired(withHint(needs, "%s", review))
+		return ui.TrustRequired(withHint(needs, "%s", accept))
 	}
 	fmt.Fprintf(cc.Streams.Err, "Profile %s needs trust (closure %s):\n", ui.Sanitize(r.Name), v.Hash)
 	v.Describe(cc.Streams.Err)
@@ -606,7 +617,9 @@ func (s *session) settleTrust(ctx context.Context, r *profile.Resolved) error {
 		return err
 	}
 	if !ok {
-		return ui.TrustRequired(withHint(needs, "%s", review))
+		// The closure was just shown, so do not ask for a review again.
+		return ui.TrustRequired(withHint(fmt.Errorf("not started: you did not type yes, so profile %s is not trusted", ui.SanitizeLine(r.Name)),
+			"to accept the closure shown above, run: ccshelf trust %s --accept %s", r.Name, v.Hash))
 	}
 	// Accept what was shown (v.Hash), not whatever the closure is by now.
 	if err := store.Accept(r, v.Hash); err != nil {

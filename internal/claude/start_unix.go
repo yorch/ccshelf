@@ -31,4 +31,4 @@ func terminateChild(p *os.Process) error { return p.Signal(syscall.SIGTERM) }
 // adoptChild is a no-op on Unix: the launcher replaces itself with claude
 // (syscall.Exec), so there is no launcher left to die and orphan it. The
 // returned function releases whatever adoption holds.
-func adoptChild(*os.Process) func() { return func() {} }
+func adoptChild(*os.Process) func(bool) { return func(bool) {} }

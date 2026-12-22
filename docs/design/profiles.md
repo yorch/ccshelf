@@ -183,7 +183,8 @@ inherit = true                # true (default): the files come after the files o
 # ---- Policy behavior ----
 [policy]
 on_blocked = "warn"           # warn | fail. What to do when org policy blocks something the profile
-                              # needs (e.g. disableSideloadFlags). The launcher never bypasses policy.
+                              # needs (e.g. disableSideloadFlags, or a plugin of include that managed
+                              # enabledPlugins sets to false). The launcher never bypasses policy.
 ```
 ### Output style
 `session.output_style` sets the Claude Code output style of the session. The launcher writes it as `outputStyle` in the generated settings file, next to `model`. A command-line settings file wins over the `outputStyle` of a project {V} ([stage 0 note](../research/output-style-stage0.md)). The docs rank it above the user settings too {R}, but no run checked that. Managed policy settings win over the command-line settings file {R}, and the launcher does not try to change that (R3).
