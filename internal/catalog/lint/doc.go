@@ -14,7 +14,7 @@
 // that lead out as findings, caps sizes and runs nothing from the repo.
 //
 // Text in findings comes from untrusted files (plugin names, descriptions,
-// owners). FormatText replaces control characters, FormatJSON escapes
-// everything, and FormatGitHub escapes the workflow-command metacharacters so
+// owners). FormatText replaces control characters and
+// FormatGitHub escapes the workflow-command metacharacters so
 // a plugin name cannot inject a second command into a CI log.
 package lint

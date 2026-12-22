@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -353,20 +354,11 @@ func (c *Config) CheckPaths(root string) error {
 
 // IsProtectedPlugin reports whether the plugin id is listed under
 // [protect] plugins.
-func (c *Config) IsProtectedPlugin(id string) bool { return contains(c.Protect.Plugins, id) }
+func (c *Config) IsProtectedPlugin(id string) bool { return slices.Contains(c.Protect.Plugins, id) }
 
 // IsProtectedMCP reports whether the MCP server label is listed under
 // [protect] mcp.
-func (c *Config) IsProtectedMCP(label string) bool { return contains(c.Protect.MCP, label) }
-
-func contains(list []string, s string) bool {
-	for _, v := range list {
-		if v == s {
-			return true
-		}
-	}
-	return false
-}
+func (c *Config) IsProtectedMCP(label string) bool { return slices.Contains(c.Protect.MCP, label) }
 
 // unplainComponent returns the first slash separated component of p that is
 // empty or starts with ".", and whether there is one. It agrees with

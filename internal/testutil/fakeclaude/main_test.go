@@ -75,7 +75,7 @@ func TestPluginList(t *testing.T) {
 	r = do(t, nil, "plugin", "list", "--json", "--available")
 	var obj struct {
 		Installed []claude.Plugin
-		Available []claude.AvailablePlugin
+		Available []struct{ PluginID string }
 	}
 	if err := json.Unmarshal([]byte(r.stdout), &obj); err != nil || len(obj.Installed) != 5 || len(obj.Available) != 2 {
 		t.Fatalf("%v %+v", err, r)

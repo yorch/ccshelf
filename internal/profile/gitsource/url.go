@@ -14,10 +14,7 @@ import (
 // ErrBadURL is wrapped by every URL validation failure.
 var ErrBadURL = errors.New("unacceptable git URL")
 
-var (
-	helperLike = regexp.MustCompile(`^[A-Za-z0-9+.-]+::`)
-	fullSHA    = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
-)
+var helperLike = regexp.MustCompile(`^[A-Za-z0-9+.-]+::`)
 
 // validateURL checks raw. The rules are those of config.ValidateGitURL (the
 // same ones the configuration applies), so a URL that reaches a Source can

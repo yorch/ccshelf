@@ -346,13 +346,6 @@ func TestVocabularyAndTokens(t *testing.T) {
 	}
 }
 
-func TestProfilesFromCatalog(t *testing.T) {
-	got := ProfilesFromCatalog([]catalog.ProfileInfo{{Name: "a", Status: "active", WhenToUse: []string{"x"}}})
-	if len(got) != 1 || got[0].Name != "a" || got[0].WhenToUse[0] != "x" {
-		t.Errorf("got %+v", got)
-	}
-}
-
 func TestRelevanceOf(t *testing.T) {
 	m, err := marketplace.Parse([]byte(marketJSON))
 	if err != nil {

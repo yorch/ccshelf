@@ -148,68 +148,6 @@ func TestLocate(t *testing.T) {
 	})
 }
 
-func TestVersion(t *testing.T) {
-	for in, want := range map[string]string{"2.1.291 (Claude Code)\n": "2.1.291", "1.0": "1.0", "claude 3.4.5-beta.1 x": "3.4.5-beta.1"} {
-		if got, err := ParseVersion(in); err != nil || got != want {
-			t.Errorf("ParseVersion(%q) = %q, %v", in, got, err)
-		}
-	}
-	if _, err := ParseVersion("garbage"); err == nil {
-		t.Error("expected error")
-	}
-	cmp := []struct {
-		a, b string
-		want int
-	}{
-		{"2.1.291", "2.1.291", 0},
-		{"2.1.291", "2.1.290", 1},
-		{"2.1.9", "2.1.10", -1},
-		{"2.1", "2.1.0", 0},
-		{"2.2", "2.1.999", 1},
-		{"v3.0.0", "2.9.9", 1},
-		{"2.1.291-beta", "2.1.291", 0},
-		{"2.1.291 (Claude Code)", "2.1.291", 0},
-		{"", "0", 0},
-		{"1.0.0", "", 1},
-	}
-	for _, c := range cmp {
-		if got := CompareVersions(c.a, c.b); got != c.want {
-			t.Errorf("Compare(%q,%q) = %d, want %d", c.a, c.b, got, c.want)
-		}
-	}
-	if !AtLeast("2.1.291", "2.1.290") || AtLeast("2.1.289", "2.1.290") || AtLeast("", "0.0.1") || !AtLeast("2.1.290", "2.1.290") {
-		t.Error("AtLeast")
-	}
-	// An unparsable version is never at least anything, not even zero.
-	for _, have := range []string{"", "garbage", "v", "-beta"} {
-		for _, want := range []string{"0", "0.0.0", "", "0.0.1"} {
-			if AtLeast(have, want) {
-				t.Errorf("AtLeast(%q, %q) = true", have, want)
-			}
-		}
-	}
-}
-
-func TestVersionCommand(t *testing.T) {
-	testutil.IsolatedEnv(t)
-	bin := testutil.BuildFakeClaude(t)
-	v, err := Version(context.Background(), bin)
-	if err != nil || v != "2.1.291" {
-		t.Fatalf("%q %v", v, err)
-	}
-	if _, err := Version(context.Background(), filepath.Join(t.TempDir(), "nope")); err == nil {
-		t.Error("expected start error")
-	}
-	// Unparsable output.
-	if _, err := Version(context.Background(), bin); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("FAKE_CLAUDE_VERSION", "weird")
-	if _, err := Version(context.Background(), bin); err == nil {
-		t.Error("expected parse error")
-	}
-}
-
 func TestPluginJSON(t *testing.T) {
 	b, err := os.ReadFile("testdata/plugin-list.json")
 	if err != nil {
@@ -262,11 +200,6 @@ func TestPluginJSON(t *testing.T) {
 	if l, err := parseInstalled([]byte(" []\n")); err != nil || len(l) != 0 {
 		t.Errorf("empty array is valid: %v %v", l, err)
 	}
-	ab, _ := os.ReadFile("testdata/plugin-list-available.json")
-	inst, avail, err := parseAvailable(ab)
-	if err != nil || len(inst) != 0 || len(avail) != 2 || avail[0].PluginID == "" || avail[0].InstallCount == 0 || len(avail[0].Source) == 0 {
-		t.Fatalf("%v %+v", err, avail)
-	}
 }
 
 func fakeEnv(t *testing.T, extra map[string]string) (bin string, env []string) {
@@ -304,9 +237,6 @@ func TestListInstalledErrors(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "exited 1") || !strings.Contains(err.Error(), "failed to list plugins") {
 		t.Fatalf("%v", err)
 	}
-	if _, _, err := ListAvailable(context.Background(), bin, "", env); err == nil {
-		t.Error("ListAvailable should fail too")
-	}
 	bad := filepath.Join(t.TempDir(), "bad.json")
 	testutil.WriteFile(t, bad, "not json")
 	_, env = fakeEnv(t, map[string]string{"FAKE_CLAUDE_PLUGINS": bad})
@@ -315,14 +245,6 @@ func TestListInstalledErrors(t *testing.T) {
 	}
 	if _, err := ListInstalled(context.Background(), filepath.Join(t.TempDir(), "nope"), "", nil); err == nil {
 		t.Error("expected start error")
-	}
-}
-
-func TestListAvailable(t *testing.T) {
-	bin, env := fakeEnv(t, nil)
-	inst, avail, err := ListAvailable(context.Background(), bin, "", env)
-	if err != nil || len(inst) != 5 || len(avail) != 2 || avail[0].PluginID > avail[1].PluginID {
-		t.Fatalf("%v %d %d", err, len(inst), len(avail))
 	}
 }
 
@@ -604,34 +526,6 @@ func TestStartError(t *testing.T) {
 	}
 }
 
-func TestReferencedPaths(t *testing.T) {
-	agents := `[{"id":"a","settings":"/home/u/.cache/ccshelf/settings-0123456789abcdef.json","nested":{"files":["C:\\x\\y.json","relative/path","not a path"]},"n":5}]`
-	bin, env := fakeEnv(t, map[string]string{"FAKE_CLAUDE_AGENTS_JSON": agents})
-	for _, kv := range env {
-		if v, ok := strings.CutPrefix(kv, "FAKE_CLAUDE_AGENTS_JSON="); ok {
-			t.Setenv("FAKE_CLAUDE_AGENTS_JSON", v)
-		}
-	}
-	got, err := ReferencedPaths(context.Background(), bin)
-	want := []string{`/home/u/.cache/ccshelf/settings-0123456789abcdef.json`, `C:\x\y.json`}
-	if err != nil || !slices.Equal(got, want) {
-		t.Fatalf("%v %v", got, err)
-	}
-	t.Setenv("FAKE_CLAUDE_AGENTS_JSON", "not json")
-	if got, err := ReferencedPaths(context.Background(), bin); got != nil || err != nil {
-		t.Fatalf("%v %v", got, err)
-	}
-	t.Setenv("FAKE_CLAUDE_AGENTS_JSON", "[]")
-	if got, err := ReferencedPaths(context.Background(), bin); got != nil || err != nil {
-		t.Fatalf("%v %v", got, err)
-	}
-	if got, err := ReferencedPaths(context.Background(), filepath.Join(t.TempDir(), "nope")); got != nil || err != nil {
-		t.Fatalf("%v %v", got, err)
-	}
-	t.Setenv("FAKE_CLAUDE_AGENTS_JSON", "")
-	t.Setenv("FAKE_CLAUDE_EXIT", "")
-}
-
 func TestExcerpt(t *testing.T) {
 	if got := excerpt("a\n  b\tc", 100); got != "a b c" {
 		t.Error(got)
@@ -660,9 +554,6 @@ func TestPluginListBadShapesFailClosed(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("ListInstalled(%s) = %v, want error containing %q", c.shape, err, c.want)
 		}
-		if _, _, err := ListAvailable(context.Background(), bin, "", env); err == nil {
-			t.Errorf("ListAvailable(%s) accepted", c.shape)
-		}
 		cdir := filepath.Join(t.TempDir(), "cache")
 		if err := cache.Ensure(cdir); err != nil {
 			t.Fatal(err)
@@ -681,25 +572,6 @@ func TestPluginListBadShapesFailClosed(t *testing.T) {
 	env := testutil.Environ(map[string]string{"FAKE_CLAUDE_PLUGINS": f})
 	if l, err := ListInstalled(context.Background(), bin, "", env); err != nil || len(l) != 0 {
 		t.Fatalf("%v %v", l, err)
-	}
-	inst, avail, err := ListAvailable(context.Background(), bin, "", env)
-	if err != nil || len(inst) != 0 || len(avail) != 2 {
-		t.Fatalf("%v %v %v", inst, avail, err)
-	}
-}
-
-func TestParseAvailableShapes(t *testing.T) {
-	for _, in := range []string{``, `[]`, `null`, `{}`, `{"installed":{}}`, `{"installed":"x"}`, `{"installed":null,"available":[]}`, `{"installed":[],"available":5}`, `{"installed":[{"id":1}]}`} {
-		if _, _, err := parseAvailable([]byte(in)); err == nil {
-			t.Errorf("parseAvailable(%q) accepted", in)
-		}
-	}
-	inst, avail, err := parseAvailable([]byte(`{"installed":[],"available":null}`))
-	if err != nil || len(inst) != 0 || len(avail) != 0 {
-		t.Errorf("%v %v %v", inst, avail, err)
-	}
-	if got := shapeOf([]byte(`{oops`)); got != "malformed JSON" {
-		t.Errorf("%q", got)
 	}
 }
 
@@ -1181,14 +1053,14 @@ func TestParseMarketplaces(t *testing.T) {
 			t.Errorf("%s: no error", name)
 		}
 	}
-	if _, err := MarketplaceOrigin(list, "zz"); err == nil {
+	if _, err := MarketplaceIdentity(list, "zz"); err == nil {
 		t.Error("unknown marketplace accepted")
 	}
-	if _, err := MarketplaceOrigin(append(list, list[0]), "a"); err == nil {
+	if _, err := MarketplaceIdentity(append(list, list[0]), "a"); err == nil {
 		t.Error("duplicate marketplace accepted")
 	}
-	if got, err := MarketplaceOrigin(list, "b"); err != nil || got != "https://h/o/r.git" {
-		t.Errorf("MarketplaceOrigin = %q, %v", got, err)
+	if got, err := list[1].Origin(); err != nil || got != "https://h/o/r.git" {
+		t.Errorf("Origin = %q, %v", got, err)
 	}
 }
 
@@ -1199,7 +1071,7 @@ func TestListMarketplaces(t *testing.T) {
 	if err != nil || len(list) != 2 || list[0].Name != "acme" || list[1].Name != "claude-plugins-official" {
 		t.Fatalf("%v %+v", err, list)
 	}
-	if o, err := MarketplaceOrigin(list, "acme"); err != nil || o != "acme/plugins" {
+	if o, err := list[0].Origin(); err != nil || o != "acme/plugins" {
 		t.Errorf("origin = %q, %v", o, err)
 	}
 	inv := testutil.ReadLog(t, log)

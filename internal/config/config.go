@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -20,6 +21,7 @@ import (
 	toml "github.com/pelletier/go-toml/v2"
 
 	"github.com/yorch/ccshelf/internal/config/tomlkeys"
+	"github.com/yorch/ccshelf/internal/names"
 )
 
 // MaxFileSize is the largest config file Load accepts.
@@ -197,11 +199,9 @@ func Default() *Config {
 }
 
 var (
-	accountNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
-	sourceNameRe  = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
-	pluginIDRe    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9._-]*$`)
-	shaRe         = regexp.MustCompile(`^([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$`)
-	hexRe         = regexp.MustCompile(`^[0-9a-fA-F]+$`)
+	sourceNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+	shaRe        = regexp.MustCompile(`^([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$`)
+	hexRe        = regexp.MustCompile(`^[0-9a-fA-F]+$`)
 	// tagRe is the syntax of a pinned tag name. It has no "/", so a tag can
 	// never be written as a path such as refs/heads/main.
 	tagRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$`)
@@ -210,7 +210,7 @@ var (
 )
 
 // ValidAccountName reports whether s is a legal account name.
-func ValidAccountName(s string) bool { return accountNameRe.MatchString(s) }
+func ValidAccountName(s string) bool { return names.Account.MatchString(s) }
 
 // reservedRefs are names that denote a moving target (a branch, a symbolic
 // ref or a conventional "newest" label) and are never accepted as a pin.
@@ -435,17 +435,17 @@ func (c *Config) Validate() error {
 	var errs []error
 	add := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
 
-	if !contains(OnChangeModes(), c.Trust.OnChange) {
+	if !slices.Contains(OnChangeModes(), c.Trust.OnChange) {
 		if c.Trust.OnChange == "allow" {
 			add("trust.on_change: %q is not accepted: trust is never auto-accepted (SR2)", "allow")
 		} else {
 			add("trust.on_change: %q is not one of %v", c.Trust.OnChange, OnChangeModes())
 		}
 	}
-	if !contains(ColorModes(), c.UI.Color) {
+	if !slices.Contains(ColorModes(), c.UI.Color) {
 		add("ui.color: %q is not one of %v", c.UI.Color, ColorModes())
 	}
-	if !contains(InteractiveModes(), c.UI.Interactive) {
+	if !slices.Contains(InteractiveModes(), c.UI.Interactive) {
 		add("ui.interactive: %q is not one of %v", c.UI.Interactive, InteractiveModes())
 	}
 	if strings.ContainsRune(c.Claude.Path, 0) {
@@ -493,7 +493,7 @@ func (c *Config) Validate() error {
 		case SourceGit:
 			c.validateGit(p, s, add)
 		case SourcePlugin:
-			if !pluginIDRe.MatchString(s.Plugin) {
+			if !names.PluginID.MatchString(s.Plugin) {
 				add("%s.plugin: %q must be name@marketplace", p, s.Plugin)
 			}
 			if s.URL != "" || s.Ref != "" || s.Branch != "" {
@@ -517,20 +517,20 @@ func (c *Config) Validate() error {
 	}
 
 	def, _ := DefaultClaudeDir()
-	names := make([]string, 0, len(c.Accounts))
+	accounts := make([]string, 0, len(c.Accounts))
 	for n := range c.Accounts {
-		names = append(names, n)
+		accounts = append(accounts, n)
 	}
-	sort.Strings(names)
+	sort.Strings(accounts)
 	var defCanon string
 	if def != "" {
 		defCanon = canonicalPath(def)
 	}
 	canon := map[string]string{}
-	for _, n := range names {
+	for _, n := range accounts {
 		a := c.Accounts[n]
-		if !accountNameRe.MatchString(n) {
-			add("accounts.%s: name must match %s", n, accountNameRe)
+		if !names.Account.MatchString(n) {
+			add("accounts.%s: name must match %s", n, names.Account)
 		}
 		switch {
 		case a.ConfigDir == "":
@@ -548,8 +548,8 @@ func (c *Config) Validate() error {
 			}
 		}
 	}
-	for i, n := range names {
-		for _, m := range names[i+1:] {
+	for i, n := range accounts {
+		for _, m := range accounts[i+1:] {
 			a, b := canon[n], canon[m]
 			switch {
 			case a == "" || b == "":
@@ -840,15 +840,6 @@ func canonicalPath(p string) string {
 		rest = filepath.Join(filepath.Base(cur), rest)
 		cur = parent
 	}
-}
-
-func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }
 
 func knownList(m map[string]Account) string {

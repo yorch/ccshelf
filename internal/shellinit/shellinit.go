@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/yorch/ccshelf/internal/names"
 	"github.com/yorch/ccshelf/internal/ui"
 )
 
@@ -33,10 +33,8 @@ const (
 // Shells returns the supported shell names.
 func Shells() []string { return []string{Bash, Zsh, Fish, Pwsh, Cmd} }
 
-var profileRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
-
 // ValidProfileName reports whether name may be used in a generated function.
-func ValidProfileName(name string) bool { return profileRe.MatchString(name) }
+func ValidProfileName(name string) bool { return names.Profile.MatchString(name) }
 
 // FunctionName returns the shell function name for a profile: "cs-" plus name.
 func FunctionName(profile string) string { return Prefix + profile }
@@ -140,18 +138,18 @@ func checkInputs(shell, goos string, profiles []string, exe string) ([]string, e
 
 func checkProfiles(profiles []string) ([]string, error) {
 	seen := map[string]bool{}
-	var names []string
+	var sorted []string
 	for _, p := range profiles {
 		if !ValidProfileName(p) {
-			return nil, fmt.Errorf("invalid profile name %q: must match %s", ui.Sanitize(p), profileRe)
+			return nil, fmt.Errorf("invalid profile name %q: must match %s", ui.Sanitize(p), names.Profile)
 		}
 		if !seen[p] {
 			seen[p] = true
-			names = append(names, p)
+			sorted = append(sorted, p)
 		}
 	}
-	sort.Strings(names)
-	return names, nil
+	sort.Strings(sorted)
+	return sorted, nil
 }
 
 func checkExe(shell, goos, exe string) error {

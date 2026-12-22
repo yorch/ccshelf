@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -153,7 +154,7 @@ func (u Update) EffectiveInterval() time.Duration {
 
 // validate adds every problem with the [update] section to add.
 func (u Update) validate(add func(string, ...any)) {
-	if u.Mode != "" && !contains(UpdateModes(), u.Mode) {
+	if u.Mode != "" && !slices.Contains(UpdateModes(), u.Mode) {
 		add("update.mode: %q is not one of %v", u.Mode, UpdateModes())
 	}
 	if u.Interval != "" {

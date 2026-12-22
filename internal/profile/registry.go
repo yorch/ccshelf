@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -102,7 +103,7 @@ func validateServer(v *validator, name string, s *MCPServer) {
 	if !serverRe.MatchString(name) || len(name) > 64 {
 		v.add(f, "server name %q must match %s (at most 64 characters)", name, serverRe)
 	}
-	if !contains(MCPTypes(), s.Type) {
+	if !slices.Contains(MCPTypes(), s.Type) {
 		v.add(f+".type", "%q is not one of %v", s.Type, MCPTypes())
 		return
 	}

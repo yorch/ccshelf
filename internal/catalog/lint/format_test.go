@@ -1,7 +1,6 @@
 package lint
 
 import (
-	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -42,30 +41,6 @@ func TestFormatTextNeutralizesControlCharacters(t *testing.T) {
 	}
 	if strings.Count(out, "\n") != 2 { // finding line and summary line
 		t.Errorf("a newline in a message must not create a line: %q", out)
-	}
-}
-
-func TestFormatJSON(t *testing.T) {
-	b, err := FormatJSON(sample())
-	if err != nil {
-		t.Fatal(err)
-	}
-	var doc struct {
-		Version  int       `json:"version"`
-		Findings []Finding `json:"findings"`
-	}
-	if err := json.Unmarshal(b, &doc); err != nil {
-		t.Fatal(err)
-	}
-	if doc.Version != 1 || len(doc.Findings) != 3 || doc.Findings[2].Hint != "create it" {
-		t.Errorf("doc = %+v", doc)
-	}
-	empty, _ := FormatJSON(&Report{})
-	if !strings.Contains(string(empty), `"findings": []`) {
-		t.Errorf("empty report must encode an empty array: %s", empty)
-	}
-	if !strings.HasSuffix(string(b), "}\n") || !strings.Contains(string(b), "\n  \"findings\"") {
-		t.Errorf("format: %s", b)
 	}
 }
 

@@ -18,6 +18,7 @@ import (
 
 	"github.com/yorch/ccshelf/internal/cache"
 	"github.com/yorch/ccshelf/internal/config"
+	"github.com/yorch/ccshelf/internal/names"
 	"github.com/yorch/ccshelf/internal/orgconfig"
 	"github.com/yorch/ccshelf/internal/profile"
 )
@@ -235,7 +236,7 @@ func (s *Source) Prepare(ctx context.Context) error { return s.prepare(ctx, "", 
 // the pinned commit.
 func (s *Source) PrepareCached(ctx context.Context, commit string) error {
 	commit = strings.ToLower(commit)
-	if !fullSHA.MatchString(commit) {
+	if !names.FullSHA.MatchString(commit) {
 		return fmt.Errorf("%w: %q is not a full commit SHA", ErrNotPinned, commit)
 	}
 	return s.prepare(ctx, commit, false)
@@ -249,7 +250,7 @@ func (s *Source) PrepareCached(ctx context.Context, commit string) error {
 // any other.
 func (s *Source) PrepareAt(ctx context.Context, commit string) error {
 	commit = strings.ToLower(commit)
-	if !fullSHA.MatchString(commit) {
+	if !names.FullSHA.MatchString(commit) {
 		return fmt.Errorf("%w: %q is not a full commit SHA", ErrNotPinned, commit)
 	}
 	return s.prepare(ctx, commit, true)
@@ -301,7 +302,7 @@ func (s *Source) prepare(ctx context.Context, known string, fetchMissing bool) e
 		}
 	}
 	// Mark the checkout as used before verifying it, so a concurrent
-	// cache.Prune does not remove a checkout that is being used.
+	// cache.PruneDir does not remove a checkout that is being used.
 	now := time.Now()
 	_ = os.Chtimes(checkout, now, now)
 	root, cfg, found, err := s.verify(ctx, checkout, sha)
@@ -427,7 +428,7 @@ func (s *Source) resolve(ctx context.Context, base string) (string, error) {
 		return s.resolveBranch(ctx, base)
 	}
 	ref := strings.ToLower(s.opts.Ref)
-	if fullSHA.MatchString(ref) {
+	if names.FullSHA.MatchString(ref) {
 		return ref, nil
 	}
 	ref = s.opts.Ref
@@ -457,7 +458,7 @@ func pickRef(out, name string) string {
 	var direct, peeled string
 	for _, line := range strings.Split(out, "\n") {
 		f := strings.Fields(line)
-		if len(f) != 2 || !fullSHA.MatchString(f[0]) {
+		if len(f) != 2 || !names.FullSHA.MatchString(f[0]) {
 			continue
 		}
 		switch f[1] {
@@ -521,7 +522,7 @@ func (s *Source) materialize(ctx context.Context, base, sha string) (string, err
 	}
 	fetch := []string{"fetch", "--quiet", "--depth", "1", "--no-tags", "--no-recurse-submodules", fetchFilter, "origin"}
 	if _, err := s.git(ctx, tmp, tmp, append(fetch, sha)...); err != nil {
-		if fullSHA.MatchString(strings.ToLower(s.opts.Ref)) {
+		if names.FullSHA.MatchString(strings.ToLower(s.opts.Ref)) {
 			return "", fmt.Errorf("fetching commit %s: %w", sha, err)
 		}
 		// A server that does not allow fetching a commit by id: fetch the ref
@@ -774,7 +775,7 @@ func checkTreeObject(dir, sha, want string, body []byte) ([]string, error) {
 func (s *Source) verifyTrees(ctx context.Context, dir, sha, raw string) error {
 	root, _, _ := strings.Cut(raw, "\n")
 	root = strings.TrimPrefix(root, "tree ")
-	if root == raw || len(root) != len(sha) || !fullSHA.MatchString(root) {
+	if root == raw || len(root) != len(sha) || !names.FullSHA.MatchString(root) {
 		return fmt.Errorf("%w: the commit object in %s has no valid tree line", ErrTampered, dir)
 	}
 	seen := map[string]bool{root: true}

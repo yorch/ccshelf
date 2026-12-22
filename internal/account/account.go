@@ -7,12 +7,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"sort"
 	"strings"
 
 	"github.com/yorch/ccshelf/internal/config"
+	"github.com/yorch/ccshelf/internal/names"
 	"github.com/yorch/ccshelf/internal/ui"
 )
 
@@ -69,12 +69,9 @@ type Plan struct {
 	Steps []Step
 }
 
-var (
-	pluginIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9._-]*$`)
-	// ErrDirInUse is the error that Add returns when the directory is not
-	// suitable for a new account.
-	ErrDirInUse = errors.New("directory is not available for a new account")
-)
+// ErrDirInUse is the error that Add returns when the directory is not
+// suitable for a new account.
+var ErrDirInUse = errors.New("directory is not available for a new account")
 
 // Add prepares the account name in dir. See the package documentation. cfg
 // must not be nil.
@@ -424,7 +421,7 @@ func buildSteps(dir string, opts Options) ([]Step, error) {
 		steps = append(steps, Step{Description: "Add a marketplace", Slash: "/plugin marketplace add " + m})
 	}
 	for _, p := range opts.Plugins {
-		if !pluginIDRe.MatchString(p) {
+		if !names.PluginID.MatchString(p) {
 			return nil, fmt.Errorf("invalid plugin id %q: use name@marketplace", ui.Sanitize(p))
 		}
 		steps = append(steps, Step{Description: "Install a plugin", Slash: "/plugin install " + p})

@@ -126,7 +126,7 @@ func validEnabledPlugins(raw json.RawMessage) error {
 	}
 	var errs []error
 	for _, k := range sortedKeys(m) {
-		if !pluginIDPattern.MatchString(k) {
+		if !names.PluginID.MatchString(k) {
 			errs = append(errs, fmt.Errorf("%q is not a plugin id of the form name@marketplace", k))
 			continue
 		}

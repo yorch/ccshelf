@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/yorch/ccshelf/internal/names"
 )
 
 // CachedCommits lists the commits of the repository of s that have a checkout
@@ -36,7 +38,7 @@ func (s *Source) CachedCommits() ([]string, error) {
 	}
 	var list []found
 	for _, e := range ents {
-		if !e.IsDir() || !fullSHA.MatchString(e.Name()) {
+		if !e.IsDir() || !names.FullSHA.MatchString(e.Name()) {
 			continue
 		}
 		fi, err := os.Lstat(filepath.Join(dir, e.Name()))
@@ -66,7 +68,7 @@ func (s *Source) CachedCommits() ([]string, error) {
 // error all give false, so a caller must treat false as "not known".
 func (s *Source) IsAncestor(ctx context.Context, older, newer string) bool {
 	older, newer = strings.ToLower(older), strings.ToLower(newer)
-	if older == newer || !fullSHA.MatchString(older) || !fullSHA.MatchString(newer) {
+	if older == newer || !names.FullSHA.MatchString(older) || !names.FullSHA.MatchString(newer) {
 		return false
 	}
 	base, err := s.cacheBase()

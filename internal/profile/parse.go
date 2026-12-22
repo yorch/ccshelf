@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -24,17 +25,14 @@ const MaxManifestSize = 256 << 10
 const MaxEnvValueSize = 4096
 
 var (
-	nameRe     = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
-	pluginIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9._-]*$`)
-	accountRe  = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
-	serverRe   = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+	serverRe = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 	// outputStyleRe is the same pattern as the output style rule in
 	// internal/settings and in schema/profile.schema.json.
 	outputStyleRe = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9 ._:-]{0,62}[A-Za-z0-9._-])?$`)
 )
 
 // ValidName reports whether s is a legal profile name.
-func ValidName(s string) bool { return nameRe.MatchString(s) }
+func ValidName(s string) bool { return names.Profile.MatchString(s) }
 
 // sr1Keys are top-level keys that earn the specific SR1 message.
 var sr1Keys = map[string]bool{
@@ -128,14 +126,14 @@ func validate(m *Manifest, raw []byte, filename string) []Problem {
 	switch {
 	case m.Name == "":
 		v.add("name", "required")
-	case !nameRe.MatchString(m.Name):
-		v.add("name", "%q must match %s", m.Name, nameRe)
+	case !names.Profile.MatchString(m.Name):
+		v.add("name", "%q must match %s", m.Name, names.Profile)
 	case filename != "" && filename != m.Name+".toml":
 		v.add("name", "%q does not match the file name %q (want %s.toml)", m.Name, filename, m.Name)
 	}
 	v.text("description", m.Description)
 	v.text("owner", m.Owner)
-	if m.Status != "" && !contains(Statuses(), m.Status) {
+	if m.Status != "" && !slices.Contains(Statuses(), m.Status) {
 		v.add("status", "%q is not one of %v", m.Status, Statuses())
 	}
 	switch {
@@ -143,30 +141,30 @@ func validate(m *Manifest, raw []byte, filename string) []Problem {
 		v.add("superseded_by", "required when status is deprecated")
 	case m.SupersededBy != "" && m.Status != StatusDeprecated:
 		v.add("superseded_by", "only allowed when status is deprecated")
-	case m.SupersededBy != "" && !nameRe.MatchString(m.SupersededBy):
-		v.add("superseded_by", "%q must match %s", m.SupersededBy, nameRe)
+	case m.SupersededBy != "" && !names.Profile.MatchString(m.SupersededBy):
+		v.add("superseded_by", "%q must match %s", m.SupersededBy, names.Profile)
 	case m.SupersededBy == m.Name && m.SupersededBy != "":
 		v.add("superseded_by", "a profile cannot supersede itself")
 	}
-	if m.Account != "" && !accountRe.MatchString(m.Account) {
-		v.add("account", "%q must be an account name matching %s, never a path", m.Account, accountRe)
+	if m.Account != "" && !names.Account.MatchString(m.Account) {
+		v.add("account", "%q must be an account name matching %s, never a path", m.Account, names.Account)
 	}
-	v.list("extends", m.Extends, nameRe, false)
+	v.list("extends", m.Extends, names.Profile, false)
 	v.free("when_to_use", m.WhenToUse)
 	v.free("avoid_when", m.AvoidWhen)
 
-	if m.Plugins.Mode != "" && !contains(PluginModes(), m.Plugins.Mode) {
+	if m.Plugins.Mode != "" && !slices.Contains(PluginModes(), m.Plugins.Mode) {
 		v.add("plugins.mode", "%q is not one of %v", m.Plugins.Mode, PluginModes())
 	}
-	v.list("plugins.include", m.Plugins.Include, pluginIDRe, true)
-	v.list("plugins.exclude", m.Plugins.Exclude, pluginIDRe, true)
+	v.list("plugins.include", m.Plugins.Include, names.PluginID, true)
+	v.list("plugins.exclude", m.Plugins.Exclude, names.PluginID, true)
 	v.disjoint("plugins.include", m.Plugins.Include, "plugins.exclude", m.Plugins.Exclude)
 	v.list("skills.off", m.Skills.Off, names.Skill, true)
 	v.list("skills.name_only", m.Skills.NameOnly, names.Skill, true)
 	v.disjoint("skills.off", m.Skills.Off, "skills.name_only", m.Skills.NameOnly)
 
 	v.list("mcp.servers", m.MCP.Servers, serverRe, false)
-	if m.MCP.ClaudeAIConnectors != "" && !contains(ConnectorModes(), m.MCP.ClaudeAIConnectors) {
+	if m.MCP.ClaudeAIConnectors != "" && !slices.Contains(ConnectorModes(), m.MCP.ClaudeAIConnectors) {
 		v.add("mcp.claudeai_connectors", "%q is not one of %v", m.MCP.ClaudeAIConnectors, ConnectorModes())
 	}
 
@@ -176,7 +174,7 @@ func validate(m *Manifest, raw []byte, filename string) []Problem {
 	if m.Session.OutputStyle != "" && !outputStyleRe.MatchString(m.Session.OutputStyle) {
 		v.add("session.output_style", "%q must match %s", m.Session.OutputStyle, outputStyleRe)
 	}
-	if m.Session.Effort != "" && !contains(Efforts(), m.Session.Effort) {
+	if m.Session.Effort != "" && !slices.Contains(Efforts(), m.Session.Effort) {
 		v.add("session.effort", "%q is not one of %v", m.Session.Effort, Efforts())
 	}
 	if p := m.Session.AppendSystemPromptFile; p != "" {
@@ -208,7 +206,7 @@ func validate(m *Manifest, raw []byte, filename string) []Problem {
 			v.add(field, "value must be a single line: %s", p)
 		}
 	}
-	if m.Policy.OnBlocked != "" && !contains(OnBlockedModes(), m.Policy.OnBlocked) {
+	if m.Policy.OnBlocked != "" && !slices.Contains(OnBlockedModes(), m.Policy.OnBlocked) {
 		v.add("policy.on_blocked", "%q is not one of %v", m.Policy.OnBlocked, OnBlockedModes())
 	}
 	return v.probs
@@ -352,15 +350,6 @@ func CheckPromptPath(p string) error {
 		}
 	}
 	return nil
-}
-
-func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }
 
 // lineOf finds the 1-based line of the key named by a dotted field such as

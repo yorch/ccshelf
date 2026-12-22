@@ -131,4 +131,12 @@ func TestSchemaPatternsAreTheSharedOnes(t *testing.T) {
 	if got := at("$defs", "skillName", "pattern"); got != names.Skill.String() {
 		t.Errorf("skill pattern = %v, want %s", got, names.Skill)
 	}
+	for def, want := range map[string]string{"pluginId": names.PluginID.String(), "profileName": names.Profile.String()} {
+		if got := at("$defs", def, "pattern"); got != want {
+			t.Errorf("schema %s pattern = %v, want %s", def, got, want)
+		}
+	}
+	if got := at("properties", "account", "pattern"); got != names.Account.String() {
+		t.Errorf("schema account pattern = %v, want %s", got, names.Account)
+	}
 }

@@ -3,12 +3,14 @@ package doctor
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/yorch/ccshelf/internal/catalog"
 	"github.com/yorch/ccshelf/internal/marketplace"
+	"github.com/yorch/ccshelf/internal/names"
 )
 
 // check is one doctor check. run returns its findings, or a non-empty skip
@@ -39,9 +41,8 @@ var checks = []check{
 // Safe-value patterns: only values that match are put into shell commands and
 // TOML snippets.
 var (
-	pluginIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9._-]*$`)
-	skillRe    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._ -]*$`)
-	profileRe  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+	skillRe   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._ -]*$`)
+	profileRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 )
 
 func txt(s string) string { return catalog.Text(s, 128) }
@@ -435,7 +436,7 @@ func checkMissingUpstream(in *Input) ([]Finding, string) {
 			continue
 		}
 		f := Finding{Plugin: p.ID, Message: fmt.Sprintf("%s is installed but marketplace %s no longer lists it", txt(p.ID), txt(p.Marketplace))}
-		if pluginIDRe.MatchString(p.ID) && !p.RequiredByOrg {
+		if names.PluginID.MatchString(p.ID) && !p.RequiredByOrg {
 			f.Hint = "claude plugin uninstall " + p.ID
 		}
 		out = append(out, f)
@@ -460,7 +461,7 @@ func checkNotInstalled(in *Input) ([]Finding, string) {
 				continue
 			}
 			f := Finding{Plugin: id, Profile: p.Name, Message: fmt.Sprintf("profile %s includes %s, which is not installed", txt(p.Name), txt(id))}
-			if pluginIDRe.MatchString(id) {
+			if names.PluginID.MatchString(id) {
 				f.Hint = "claude plugin install " + id
 			}
 			out = append(out, f)
@@ -602,29 +603,20 @@ func checkProtectedMasked(in *Input) ([]Finding, string) {
 	var out []Finding
 	for _, id := range in.Org.Protect.Plugins {
 		for _, p := range in.Profiles {
-			if p.Abstract || !contains(p.Exclude, id) {
+			if p.Abstract || !slices.Contains(p.Exclude, id) {
 				continue
 			}
 			f := Finding{
 				Plugin: id, Profile: p.Name,
 				Message: fmt.Sprintf("profile %s excludes %s, which the org config protects. The launcher keeps it enabled, so the exclude has no effect", txt(p.Name), txt(id)),
 			}
-			if profileRe.MatchString(p.Name) && pluginIDRe.MatchString(id) {
+			if profileRe.MatchString(p.Name) && names.PluginID.MatchString(id) {
 				f.Hint = fmt.Sprintf("remove %q from plugins.exclude of profile %s", id, p.Name)
 			}
 			out = append(out, f)
 		}
 	}
 	return out, ""
-}
-
-func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }
 
 // --- DOC012 profiles that conflict with protected MCP servers ---

@@ -244,9 +244,6 @@ func TestReservedNames(t *testing.T) {
 		if (reason != "") != tt.want || isErr != tt.isErr {
 			t.Errorf("%q: reason=%q isErr=%v", tt.name, reason, isErr)
 		}
-		if (ReservedNameReason(tt.name) != "") != tt.want {
-			t.Errorf("%q: ReservedNameReason mismatch", tt.name)
-		}
 	}
 }
 

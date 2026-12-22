@@ -193,12 +193,6 @@ func ValidTagPattern(s string) bool {
 	return patternRe.MatchString(s) && !strings.HasPrefix(s, "-") && !strings.Contains(s, "..")
 }
 
-// LatestTag returns the newest release tag reachable from HEAD that matches
-// DefaultReleaseTagPattern, or "" when there is none.
-func LatestTag(ctx context.Context, root string) (string, error) {
-	return LatestReleaseTag(ctx, root, DefaultReleaseTagPattern)
-}
-
 // LatestReleaseTag returns the newest tag reachable from HEAD that matches
 // the glob pattern (git describe --match), never a per-plugin tag of the
 // form <plugin>--v<version>, or "" when there is none. An empty pattern means

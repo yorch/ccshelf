@@ -855,15 +855,13 @@ func TestJSONNeverPrompts(t *testing.T) {
 	}
 }
 
-func TestWriteNewFileNeverReplaces(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "sub", "p.toml")
-	if err := writeNewFile(p, []byte("first")); err != nil {
+// A profile may name a long plugin id, so the launcher must accept it too.
+func TestValidPluginIDAcceptsWhatAProfileAccepts(t *testing.T) {
+	id := strings.Repeat("p", 300) + "@acme"
+	if _, err := profile.Parse([]byte("name = \"x\"\n[plugins]\ninclude = [\""+id+"\"]\n"), "x.toml"); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeNewFile(p, []byte("second")); err == nil || !strings.Contains(err.Error(), "already exists") {
-		t.Fatalf("second write: %v", err)
-	}
-	if b, _ := os.ReadFile(p); string(b) != "first" {
-		t.Errorf("existing file replaced: %q", b)
+	if !validPluginID(id) {
+		t.Error("the launcher refuses a plugin id that the parser accepts")
 	}
 }

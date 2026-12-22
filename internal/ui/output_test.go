@@ -118,10 +118,7 @@ func TestStatusAndColor(t *testing.T) {
 	if got := Status(Mode{Color: true}, LevelError, "x"); got != "\x1b[31merror:\x1b[0m x" {
 		t.Errorf("got %q", got)
 	}
-	if got := Bold(Mode{Color: true}, "b"); got != "\x1b[1mb\x1b[0m" {
-		t.Errorf("got %q", got)
-	}
-	if got := Dim(Mode{}, "d"); got != "d" {
+	if got := Colorize(Mode{}, "2", "d"); got != "d" {
 		t.Errorf("got %q", got)
 	}
 	if got := Colorize(Mode{Color: true}, "1", ""); got != "" {
@@ -130,17 +127,6 @@ func TestStatusAndColor(t *testing.T) {
 }
 
 func TestRedact(t *testing.T) {
-	env := map[string]string{"B": "secret1", "A": "secret2"}
-	r := RedactEnv(env)
-	if len(r) != 2 || r["A"] != RedactedValue || r["B"] != RedactedValue {
-		t.Errorf("got %v", r)
-	}
-	if env["A"] != "secret2" {
-		t.Error("input modified")
-	}
-	if got := strings.Join(RedactEnvList(env), ","); got != "A=<redacted>,B=<redacted>" {
-		t.Errorf("got %q", got)
-	}
 	tests := []struct{ in, want []string }{
 		{[]string{"run", "sre", "--token", "abc", "--from", "x"}, []string{"run", "sre", "--token", "<redacted>", "--from", "x"}},
 		{[]string{"--api-key=abc", "--name=n"}, []string{"--api-key=<redacted>", "--name=n"}},

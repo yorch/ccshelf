@@ -138,24 +138,6 @@ func ListMarketplaces(ctx context.Context, bin, dir string, env []string) ([]Mar
 	return list, nil
 }
 
-// MarketplaceOrigin returns the real source of the named marketplace from a
-// listing. An unknown name is an error.
-func MarketplaceOrigin(list []Marketplace, name string) (string, error) {
-	var found []Marketplace
-	for _, m := range list {
-		if m.Name == name {
-			found = append(found, m)
-		}
-	}
-	switch len(found) {
-	case 0:
-		return "", fmt.Errorf("marketplace %q is not configured", name)
-	case 1:
-		return found[0].Origin()
-	}
-	return "", fmt.Errorf("marketplace %q is listed %d times", name, len(found))
-}
-
 // scpAddress is the scp-like git address [user@]host:path.
 var scpAddress = regexp.MustCompile(`^(?:[^@/\s]+@)?([^:/\s]+):(.+)$`)
 
@@ -254,8 +236,8 @@ func ExpectedIdentity(raw string) (string, error) {
 	return "git:" + c, nil
 }
 
-// MarketplaceIdentity is [MarketplaceOrigin] for the [Marketplace.Identity] of
-// the named marketplace.
+// MarketplaceIdentity returns the [Marketplace.Identity] of the named
+// marketplace in a listing. A name that is unknown or listed twice is an error.
 func MarketplaceIdentity(list []Marketplace, name string) (string, error) {
 	var found []Marketplace
 	for _, m := range list {

@@ -48,17 +48,6 @@ type ProfileInfo struct {
 	SupersededBy string
 }
 
-// ProfilesFromCatalog converts the catalog's profile rows. The catalog does
-// not carry avoid_when, so callers that have it should build ProfileInfo
-// themselves.
-func ProfilesFromCatalog(ps []catalog.ProfileInfo) []ProfileInfo {
-	out := make([]ProfileInfo, 0, len(ps))
-	for _, p := range ps {
-		out = append(out, ProfileInfo{Name: p.Name, Status: p.Status, WhenToUse: p.WhenToUse})
-	}
-	return out
-}
-
 // Recommendation is one suggested plugin or profile.
 type Recommendation struct {
 	// Kind is KindPlugin or KindProfile.

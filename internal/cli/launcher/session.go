@@ -9,7 +9,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -18,6 +17,7 @@ import (
 	"github.com/yorch/ccshelf/internal/claude"
 	"github.com/yorch/ccshelf/internal/cli/clicore"
 	"github.com/yorch/ccshelf/internal/config"
+	"github.com/yorch/ccshelf/internal/names"
 	"github.com/yorch/ccshelf/internal/orgconfig"
 	"github.com/yorch/ccshelf/internal/profile"
 	"github.com/yorch/ccshelf/internal/profile/gitsource"
@@ -723,8 +723,6 @@ func shortSHA(c string) string {
 	return c
 }
 
-var fullSHA = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
-
 // lockedCommit returns the commit that the trust lockfile recorded for the tag
 // of sc, or "" when the cache must not be used for it: after --refresh, when
 // refs may move (require_pin is off), when the ref is a commit SHA already,
@@ -747,7 +745,7 @@ func (s *session) lockedCommit(sc config.SourceConfig) string {
 		}
 		return ""
 	}
-	if s.refresh || !s.cfg.Trust.RequirePin || fullSHA.MatchString(strings.ToLower(sc.Ref)) {
+	if s.refresh || !s.cfg.Trust.RequirePin || names.FullSHA.MatchString(strings.ToLower(sc.Ref)) {
 		return ""
 	}
 	if c := s.lockedCommits(sc); len(c) > 0 {
@@ -778,7 +776,7 @@ func (s *session) lockedCommitsAt(locator, ref string) []string {
 			recs = []trust.SourceRecord{{Source: e.Source, Ref: e.Ref, Commit: e.Commit}}
 		}
 		for _, r := range recs {
-			if r.Source == locator && r.Ref == ref && fullSHA.MatchString(r.Commit) {
+			if r.Source == locator && r.Ref == ref && names.FullSHA.MatchString(r.Commit) {
 				found = append(found, rec{r.Commit, e.AcceptedAt})
 			}
 		}
@@ -1060,11 +1058,11 @@ func (s *session) pruneCache() {
 	}
 	for _, e := range entries {
 		for _, r := range e.Sources {
-			if url, ok := strings.CutPrefix(r.Source, "git:"); ok && fullSHA.MatchString(r.Commit) {
+			if url, ok := strings.CutPrefix(r.Source, "git:"); ok && names.FullSHA.MatchString(r.Commit) {
 				pinned[filepath.Clean(gitsource.CheckoutDir(base, url, r.Commit))] = true
 			}
 		}
-		if url, ok := strings.CutPrefix(e.Source, "git:"); ok && fullSHA.MatchString(e.Commit) {
+		if url, ok := strings.CutPrefix(e.Source, "git:"); ok && names.FullSHA.MatchString(e.Commit) {
 			pinned[filepath.Clean(gitsource.CheckoutDir(base, url, e.Commit))] = true
 		}
 	}

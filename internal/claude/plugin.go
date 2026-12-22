@@ -96,18 +96,6 @@ func (p *Plugin) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// AvailablePlugin is an entry of the "available" list of
-// `claude plugin list --json --available`.
-type AvailablePlugin struct {
-	PluginID        string          `json:"pluginId"`
-	Name            string          `json:"name"`
-	Description     string          `json:"description"`
-	MarketplaceName string          `json:"marketplaceName"`
-	Source          json.RawMessage `json:"source"`
-	InstallCount    int             `json:"installCount"`
-	Version         string          `json:"version,omitempty"`
-}
-
 // shapeOf names the JSON shape of data for error messages.
 func shapeOf(data []byte) string {
 	data = bytes.TrimSpace(data)
@@ -162,33 +150,4 @@ func parseInstalled(data []byte) ([]Plugin, error) {
 		return nil, fmt.Errorf("parse plugin list: %w", err)
 	}
 	return list, nil
-}
-
-// parseAvailable accepts only the object `claude plugin list --json
-// --available` prints: "installed" must be a non-null array and "available",
-// when present, an array.
-func parseAvailable(data []byte) ([]Plugin, []AvailablePlugin, error) {
-	data = bytes.TrimSpace(data)
-	var obj map[string]json.RawMessage
-	if len(data) == 0 || data[0] != '{' || json.Unmarshal(data, &obj) != nil || obj == nil {
-		return nil, nil, fmt.Errorf("plugin list --available: expected a JSON object with an installed array, got %s", shapeOf(data))
-	}
-	rawInst, ok := obj["installed"]
-	if !ok {
-		return nil, nil, fmt.Errorf("plugin list --available: the installed key is missing, got %s", shapeOf(data))
-	}
-	if len(rawInst) == 0 || rawInst[0] != '[' {
-		return nil, nil, fmt.Errorf("plugin list --available: the installed key must be an array, got %s", shapeOf(rawInst))
-	}
-	installed, err := parseInstalled(rawInst)
-	if err != nil {
-		return nil, nil, err
-	}
-	var avail []AvailablePlugin
-	if rawAvail, ok := obj["available"]; ok && string(bytes.TrimSpace(rawAvail)) != "null" {
-		if err := json.Unmarshal(rawAvail, &avail); err != nil {
-			return nil, nil, fmt.Errorf("parse available plugins: %w", err)
-		}
-	}
-	return installed, avail, nil
 }
