@@ -737,15 +737,18 @@ func ValidateGitURL(raw string) error {
 // which for a cloned repository is attacker-controlled, and the source would
 // then be treated as the user's own (personal) directory.
 func checkDirSourcePath(p string) error {
-	switch {
-	case strings.ContainsRune(p, 0):
+	if strings.ContainsRune(p, 0) {
 		return errors.New("contains a NUL byte")
+	}
+	// Anywhere in the path, not only at the start: "/$PWD/x" is absolute as
+	// written and still expands to the working directory.
+	if v := cwdVariable(p); v != "" {
+		return fmt.Errorf("%q uses $%s, the directory you run ccshelf from: a cloned repository could then supply profiles as if they were yours (SR2). Use an absolute path, or ~", p, v)
+	}
+	switch {
 	case p == "~" || strings.HasPrefix(p, "~/") || strings.HasPrefix(p, `~\`):
 		return nil
 	case strings.HasPrefix(p, "$"):
-		if v := cwdVariable(p); v != "" {
-			return fmt.Errorf("%q starts with $%s, the directory you run ccshelf from: a cloned repository could then supply profiles as if they were yours (SR2). Use an absolute path, or ~", p, v)
-		}
 		return nil // expanded later; ResolvedPath requires an absolute result
 	case filepath.IsAbs(p):
 		return nil
@@ -753,19 +756,25 @@ func checkDirSourcePath(p string) error {
 	return fmt.Errorf("%q must be absolute or start with ~ (a relative path would depend on the working directory)", p)
 }
 
-// cwdVariable returns PWD or OLDPWD when p starts with that variable ($PWD,
-// ${PWD}, ${PWD:-x}), and "" otherwise.
+// cwdVariable returns PWD or OLDPWD when p refers to that variable anywhere
+// ($PWD, ${PWD}, ${PWD:-x}), and "" otherwise. It reads p with os.Expand, the
+// syntax that the expansion uses.
 func cwdVariable(p string) string {
-	rest := strings.TrimPrefix(p, "$")
-	rest = strings.TrimPrefix(rest, "{")
-	n := 0
-	for n < len(rest) && (rest[n] == '_' || rest[n] >= '0' && rest[n] <= '9' || rest[n] >= 'A' && rest[n] <= 'Z' || rest[n] >= 'a' && rest[n] <= 'z') {
-		n++
-	}
-	if name := rest[:n]; name == "PWD" || name == "OLDPWD" {
-		return name
-	}
-	return ""
+	found := ""
+	os.Expand(p, func(name string) string {
+		n := strings.IndexFunc(name, func(r rune) bool {
+			return r != '_' && (r < '0' || r > '9') && (r < 'A' || r > 'Z') && (r < 'a' || r > 'z')
+		})
+		if n >= 0 {
+			name = name[:n]
+		}
+		// Environment names ignore case on Windows.
+		if up := strings.ToUpper(name); found == "" && (up == "PWD" || up == "OLDPWD") && (up == name || runtime.GOOS == "windows") {
+			found = up
+		}
+		return ""
+	})
+	return found
 }
 
 // samePath reports whether a and b name the same path on the running OS.

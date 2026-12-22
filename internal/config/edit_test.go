@@ -474,7 +474,7 @@ func TestWeakeningTrustWidening(t *testing.T) {
 }
 
 func TestDirSourceRefusesWorkingDirectoryVariables(t *testing.T) {
-	for _, p := range []string{"$PWD/.ccshelf/profiles", "${PWD}/x", "${PWD:-/x}/y", "$OLDPWD/x", "${OLDPWD}", "$PWD"} {
+	for _, p := range []string{"$PWD/.ccshelf/profiles", "${PWD}/x", "${PWD:-/x}/y", "$OLDPWD/x", "${OLDPWD}", "$PWD", "/$PWD/x", "/${OLDPWD}/x", "~/../..$PWD/x", "$HOME/../..${PWD}/x"} {
 		c := Default()
 		c.Sources = []SourceConfig{{Type: SourceDir, Path: p}}
 		err := c.Validate()
