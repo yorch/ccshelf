@@ -236,7 +236,9 @@ func ChangedSince(ctx context.Context, root, tag string, dirs []string) ([]strin
 			return nil, err
 		}
 	}
-	stdout, err := run(ctx, root, "diff", "--name-only", "--no-renames", "--no-ext-diff", "refs/tags/"+tag, "HEAD", "--")
+	// --relative: git prints paths from the top of the work tree by default, and
+	// the org data repo may be a subdirectory of it.
+	stdout, err := run(ctx, root, "diff", "--name-only", "--relative", "--no-renames", "--no-ext-diff", "refs/tags/"+tag, "HEAD", "--")
 	if err != nil {
 		return nil, err
 	}
