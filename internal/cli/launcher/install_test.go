@@ -297,3 +297,31 @@ func TestInstallMissingBareFlagBeforeProfileName(t *testing.T) {
 		t.Errorf("the profile name after a bare flag stays the profile name: %v", h.spawned)
 	}
 }
+
+// Managed policy is read before the install: a plugin that it blocks is never
+// installed, and a launch that it stops installs nothing.
+func TestInstallMissingRespectsPolicy(t *testing.T) {
+	h := newHarness(t)
+	h.writeManaged(`{"enabledPlugins":{"ghost@acme":false}}`)
+	body := "name = \"mine\"\n[plugins]\ninclude = [\"ghost@acme\", \"phantom@acme\"]\n"
+	h.writeProfile("mine", body+"[policy]\non_blocked = \"fail\"\n")
+	add := installedWith(t, "design-kit@acme")
+	h.spawnHook = func(args []string) { add(args[len(args)-1]) }
+	if code := h.run("run", "--install-missing", "--yes", "mine"); code != ui.ExitPolicy || len(h.spawned) != 0 || h.started != 0 {
+		t.Fatalf("on_blocked=fail: code %d spawned %v started %d\n%s", code, h.spawned, h.started, h.errb)
+	}
+
+	h.writeProfile("mine", body)
+	h.mustRun("run", "--install-missing", "--yes", "mine")
+	if len(h.spawned) != 1 || h.spawned[0][len(h.spawned[0])-1] != "phantom@acme" || h.started != 1 {
+		t.Errorf("on_blocked=warn: spawned %v started %d", h.spawned, h.started)
+	}
+	if !h.pluginWritten("phantom@acme") || h.pluginWritten("ghost@acme") {
+		t.Errorf("settings: %v", h.settingsOf(h.startArgs)["enabledPlugins"])
+	}
+	h.spawned = nil
+	h.mustRun("run", "--install-missing=ghost@acme", "--yes", "mine")
+	if len(h.spawned) != 0 {
+		t.Errorf("a blocked plugin that the user names was installed: %v", h.spawned)
+	}
+}

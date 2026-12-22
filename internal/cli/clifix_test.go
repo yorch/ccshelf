@@ -68,6 +68,18 @@ func TestEveryGroupRefusesUnknownSubcommand(t *testing.T) {
 	if code, out, _ := execute(t, "account"); code != ui.ExitOK || !strings.Contains(out, "Usage:") {
 		t.Errorf("bare group: %d %q", code, out)
 	}
+	for _, args := range [][]string{{"account", "help"}, {"account", "help", "add"}, {"catalog", "help"}} {
+		want := "ccshelf " + args[0]
+		if len(args) == 3 {
+			want += " " + args[2]
+		}
+		if code, out, errOut := execute(t, args...); code != ui.ExitOK || !strings.Contains(out, "Usage:\n  "+want) {
+			t.Errorf("%v: %d %q %q", args, code, out, errOut)
+		}
+	}
+	if code, _, errOut := execute(t, "account", "help", "bogus"); code != ui.ExitUsage || !strings.Contains(errOut, `unknown command "bogus"`) {
+		t.Errorf("help of an unknown command: %d %q", code, errOut)
+	}
 }
 
 func TestOnlyCobraErrorsAreUsageErrors(t *testing.T) {

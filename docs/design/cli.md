@@ -90,7 +90,7 @@ Every equivalent command repeats `--config` when it was given.
 A partial-flag run prints no equivalent command because it asked nothing.
 
 ### `config`: change the configuration after `init` (D-50)
-`init` stays the only command that creates `config.toml` (and the only one that replaces a whole file, with `--force`). `init --force` keeps the previous file as `config.toml.bak`, also when that file is invalid. It keeps the `[update]` section and names the other settings that it drops. `init` checks the sources and the account before it writes anything. Everything after setup goes through `ccshelf config`, which works with flags alone:
+`init` stays the only command that creates `config.toml` (and the only one that replaces a whole file, with `--force`). `init --force` keeps the previous file as `config.toml.bak`, also when that file is invalid. It keeps the `[update]` section and names the other settings that it drops. When the file is invalid, it cannot name them, and it keeps `[update]` only if it can read that section. `init` checks the sources and the account before it writes anything. Everything after setup goes through `ccshelf config`, which works with flags alone:
 - `config path`
 - `config show` (sources numbered from 1, `--json` kind `config`)
 - `config source ls|add|pin|rm`

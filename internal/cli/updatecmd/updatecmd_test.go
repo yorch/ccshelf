@@ -849,3 +849,42 @@ func TestEquivalentCommandReplays(t *testing.T) {
 		})
 	}
 }
+
+// A typo in --config must not select the default source and signer.
+func TestMissingExplicitConfigIsRefused(t *testing.T) {
+	h := newHarness(t, "0.2.0")
+	h.publish("v0.3.0")
+	typo := filepath.Join(t.TempDir(), "typo.toml")
+	for _, args := range [][]string{{"--check"}, {"--dry-run"}, {"--yes"}} {
+		if code := h.run(append([]string{"--config", typo, "update"}, args...)...); code != ui.ExitFailure {
+			t.Fatalf("%v: exit = %d, want 1\n%s", args, code, h.errb)
+		}
+		has(t, h.errb.String(), typo+" does not exist")
+		has(t, h.errb.String(), "--config "+os.DevNull)
+		hasNot(t, h.errb.String(), "test network guard") // no request was tried
+	}
+	// An empty file asks for the defaults on purpose. They name github.com,
+	// which the test client refuses.
+	empty := filepath.Join(t.TempDir(), "empty.toml")
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.run("--config", empty, "update", "--check")
+	has(t, h.errb.String(), "test network guard: refusing api.github.com")
+	// A rollback needs no download source.
+	if err := os.WriteFile(h.exe+".old", fakeBinary("0.1.0"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h.mustRun("--config", typo, "update", "--rollback", "--yes")
+	has(t, h.errb.String(), "a rollback does not use them")
+	if h.exeContent() != string(fakeBinary("0.1.0")) {
+		t.Error("not rolled back")
+	}
+}
+
+func TestMissingDefaultConfigUsesTheDefaults(t *testing.T) {
+	h := newHarness(t, "0.2.0")
+	setConfigHome(t, t.TempDir())
+	h.run("--config=", "update", "--check")
+	has(t, h.errb.String(), "test network guard: refusing api.github.com")
+}

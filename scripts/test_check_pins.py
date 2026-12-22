@@ -32,6 +32,9 @@ class CheckPinsTest(unittest.TestCase):
             '      # "uses": a/b@main',
             "      - run: echo this step uses nothing",
             "      - name: reuses : a cache",
+            "      - uses: a/b@%s # v1.2.3 (don't change)" % SHA,
+            '      - { name: "a#b", uses: a/b@%s } # v1.2.3' % SHA,
+            '      - run: echo "{\\"tag\\":1}" # uses nothing',
         ):
             code, out = check(step)
             self.assertEqual(code, 0, (step, out))
@@ -48,6 +51,15 @@ class CheckPinsTest(unittest.TestCase):
             "      - { name: x, uses : evil/action@main }",
             '      - "uses": a/b@%s # v1.2.3' % SHA,
             "      - uses:\n          evil/action@main",
+            '      - {name: "a#b", uses: evil/action@main}',
+            '      - {name: "a #b", uses: evil/action@main}',
+            "      - {name: 'a # b', uses: evil/action@main}",
+            '      - {name: "a # b", "uses": evil/action@main}',
+            '      - {name: "a\n          # b", uses: evil/action@main}',
+            '      - {name: "uses: ./x", uses: evil/action@main}',
+            "      - [{uses: ./x}, {uses: evil/action@main}]",
+            '      - "\\u0075ses": evil/action@main',
+            '      - {name: x, "\\x75s\\x65s": evil/action@main}',
         ):
             code, out = check(step)
             self.assertEqual(code, 1, (step, out))

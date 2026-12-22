@@ -79,6 +79,7 @@ type Update struct {
 // where releases come from or who must sign them. It is as strict as Parse
 // about [update] itself. Text that is not TOML is an error.
 func ParseUpdate(raw []byte, name string) (Update, error) {
+	raw = trimBOM(raw)
 	var doc struct {
 		Update Update `toml:"update"`
 	}

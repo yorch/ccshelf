@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -113,5 +114,36 @@ func TestSymlinkEscape(t *testing.T) {
 	}
 	if b, err := ReadFile(root, "inside", 10); err != nil || string(b) != "ok" {
 		t.Errorf("symlink inside root = %q, %v", b, err)
+	}
+}
+
+func TestTrackedPaths(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating symlinks needs privileges on Windows")
+	}
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "p", "real"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for link, target := range map[string]string{
+		"one": "two", "two": "../p/real", "loop": "loop", "out": "../../..", "abs": filepath.Join(root, "p", "real"),
+	} {
+		if err := os.Symlink(target, filepath.Join(root, "p", link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for rel, want := range map[string][]string{
+		"p/real/x": {"p/real/x"},
+		"p/none/x": {"p/none/x"},
+		"p/one/x":  {"p/one", "p/two", "p/real/x"},
+		"p/out/x":  {"p/out"},
+		"p/abs/x":  {"p/abs", "p/real/x"},
+	} {
+		if got := TrackedPaths(root, rel); !slices.Equal(got, want) {
+			t.Errorf("TrackedPaths(%q) = %q, want %q", rel, got, want)
+		}
+	}
+	if got := TrackedPaths(root, "p/loop/x"); len(got) != maxLinks {
+		t.Errorf("loop: %d paths", len(got))
 	}
 }
