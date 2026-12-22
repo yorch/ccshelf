@@ -157,12 +157,13 @@ strict = true                 # Only the servers above load: every other known M
 
 # ---- Session defaults ----
 [session]
-model = "opus"                # Passed to claude as the model for this profile (optional).
+model = "opus"                # Passed to claude as the model for this profile (optional). An alias, a model name or a
+                              # provider id (for example an Amazon Bedrock ARN), at most 128 characters.
 effort = "high"               # low | medium | high | xhigh | max (optional).
 output_style = "Explanatory"  # Claude Code output style (optional). Written as outputStyle in the generated settings.
                               # Case-sensitive. A name that Claude Code does not know gives the Default style, without an error.
 append_system_prompt_file = "prompts/frontend.md"   # Appended via --append-system-prompt-file. The path must stay inside the
-                              # profile's source root (no .., no symlinks).
+                              # profile's source root (no .., no symlinks, no control or invisible formatting characters).
 inherit_user_settings = true  # true: keep your ~/.claude/settings.json and mask plugins per key.
                               # false: use --setting-sources project,local (drops user plugins,
                               # skills, MCP, hooks, model) and re-add only what the profile sets.
@@ -222,7 +223,7 @@ Merge rules:
 - The resolver refuses every `@` that is followed by a character that is not white space or a backslash. Claude Code expands such a token into the content of another file. The extractor of Claude Code 2.1.295 lexes the file with a Markdown lexer, skips code and code span tokens, and runs the pattern `(?:^|\s)@(...)` on each text token {V} ([stage 0 note](../research/instructions-stage0.md#extractor-in-the-claude-code-2-1-295-binary-2026-10-09)). The check does not copy the lexer. It looks at the raw characters and has no exemption for code spans, fenced blocks or other Markdown structure. Thus the tokenization does not matter. Two cases stay allowed: an `@` after a letter or a digit (an email address) and an `@` after an odd number of backslashes. The one remaining assumption is that no Markdown construct makes a text token start directly after a letter or a digit that precedes the `@` in the raw text {R}. A differential run against the extractor supports it.
 - The check refuses the character references `&#64;`, `&#x40;` and `&commat;` too, as defense in depth.
 - Limitation: the rule refuses `@` inside code too. Write `\@types/node` or `\@property` to keep the character. Inside code the backslash stays visible. A later change may relax the rule when evidence supports it.
-- The resolver also refuses a file with a leading byte order mark, with a first line of `---` (front matter, which Claude Code reads in memory files), or with a carriage return that is not part of a CRLF line end. Each message names the line and what to change.
+- The resolver also refuses a file that is not valid UTF-8, a file with a leading byte order mark, a file with a first line of `---` (front matter, which Claude Code reads in memory files), and a file with a carriage return that is not part of a CRLF line end. Each message names the line and what to change.
 - The resolver runs the check on each file and again on the joined text, because a fence can start in one file and end in the next.
 - The generated `CLAUDE.md` starts with the line `# Instructions from the ccshelf profile <name>` and a blank line. The header keeps the file from starting with front matter. The closure holds the header as the item `00 header`, so a new header text needs trust again. The size limit does not count the header.
 - A project profile may not set `[instructions]`, and it may not extend a profile of another kind that sets it (SR2).

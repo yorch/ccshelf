@@ -124,22 +124,9 @@ func profileDigests(m *Manifest) (identity, controls string, err error) {
 	if err != nil {
 		return "", "", fmt.Errorf("encoding profile %q: %w", m.Name, err)
 	}
-	env := m.Session.Env
-	if env == nil {
-		env = map[string]string{}
-	}
-	ctl, err := json.Marshal(profileControls{
-		Account: m.Account, Extends: append([]string{}, m.Extends...),
-		PluginMode: m.Plugins.Mode, PluginExclude: sortedCopy(m.Plugins.Exclude), PluginInclude: sortedCopy(m.Plugins.Include),
-		SkillsOff: sortedCopy(m.Skills.Off), SkillsNameOnly: sortedCopy(m.Skills.NameOnly),
-		MCPServers: sortedCopy(m.MCP.Servers), MCPStrict: m.MCP.Strict, MCPClaudeAIConnectors: m.MCP.ClaudeAIConnectors,
-		InheritUserSettings: m.Session.InheritUserSettings, Env: env,
-		AppendSystemPromptFile: m.Session.AppendSystemPromptFile, OnBlocked: m.Policy.OnBlocked,
-		InstructionsFiles: append([]string(nil), m.Instructions.Files...), InstructionsInherit: m.Instructions.Inherit,
-		OutputStyle: m.Session.OutputStyle,
-	})
+	ctl, err := ControlsJSON(m)
 	if err != nil {
-		return "", "", fmt.Errorf("encoding profile %q: %w", m.Name, err)
+		return "", "", err
 	}
 	return digest(id), digest(ctl), nil
 }
@@ -184,14 +171,14 @@ func buildClosure(res *Resolved) (Closure, error) {
 	for _, id := range res.Merged.Plugins.Include {
 		items = append(items, ClosureItem{Kind: ItemPlugin, Name: id, Digest: digest([]byte(id)), Risky: true})
 	}
-	sortItems(items)
+	SortItems(items)
 	return Closure{Hash: hashItems(items), Items: items}, nil
 }
 
-// sortItems puts closure items in canonical order: by kind, then name, then
+// SortItems puts closure items in canonical order: by kind, then name, then
 // digest, so that items sharing kind and name (two sources with the same
 // portable id and different commits) still have one fixed order.
-func sortItems(items []ClosureItem) {
+func SortItems(items []ClosureItem) {
 	sort.Slice(items, func(i, j int) bool {
 		a, b := items[i], items[j]
 		if a.Kind != b.Kind {
