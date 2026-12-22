@@ -138,6 +138,16 @@ func newSandbox(t *testing.T) *sandbox {
 			t.Fatal(err)
 		}
 	}
+	// The launcher makes instruction directories read-only, and TempDir cannot
+	// remove those. This runs before the cleanup of TempDir.
+	t.Cleanup(func() {
+		_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+			if err == nil && d.IsDir() {
+				_ = os.Chmod(p, 0o700)
+			}
+			return nil
+		})
+	})
 	return s
 }
 
