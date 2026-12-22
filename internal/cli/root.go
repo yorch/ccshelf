@@ -82,6 +82,8 @@ Flags and arguments work without prompts. Use --no-interactive in scripts.`,
 	f.BoolVar(&g.Plain, "plain", false, "line-oriented output and prompts")
 	f.BoolVar(&g.JSON, "json", false, "machine-readable output where supported")
 
+	_ = root.RegisterFlagCompletionFunc("account", launcher.CompleteAccounts(get))
+
 	lc := launcher.Commands(get)
 	for _, c := range lc {
 		if c.Name() == "run" {
@@ -106,6 +108,7 @@ func Execute(ctx context.Context, env *clicore.Env, args []string) int {
 	if err == nil {
 		return ui.ExitOK
 	}
+	err = splitSuggestions(err)
 	code := exitCodeOf(err)
 	if code == ui.ExitUsage {
 		err = withUsageHint(err, cmd, root)
@@ -157,7 +160,7 @@ func reportJSON(w io.Writer, err error, code int) {
 		// the files it had written. See errorData.
 		Data map[string]any `json:"data,omitempty"`
 	}
-	o := out{Message: ui.SanitizeLine(err.Error()), Code: code}
+	o := out{Message: ui.ErrorLine(err), Code: code}
 	var h interface{ Hint() string }
 	if errors.As(err, &h) {
 		o.Hint = ui.SanitizeLine(h.Hint())
@@ -178,6 +181,15 @@ func reportJSON(w io.Writer, err error, code int) {
 
 func reportTo(w io.Writer, err error, mode ui.Mode) { ui.Report(w, err, mode) }
 
+// cobraPrefixes are the starts of the parse errors that cobra and pflag
+// return. A prefix match is necessary: the same words can occur inside another
+// error, such as the text of an EINVAL.
+var cobraPrefixes = []string{
+	`unknown command "`, "unknown flag: ", "unknown shorthand flag: ", "flag needs an argument: ",
+	"bad flag syntax: ", `invalid argument "`, "accepts ", "requires at least ", "required flag(s) ",
+	"if any flags in the group ", "at least one of the flags in the group ",
+}
+
 // isUsage reports cobra's own parse errors (unknown command or flag), which
 // do not carry an ExitError.
 func isUsage(err error) bool {
@@ -187,10 +199,25 @@ func isUsage(err error) bool {
 		return false
 	}
 	msg := err.Error()
-	for _, p := range []string{"unknown command", "unknown flag", "unknown shorthand flag", "flag needs an argument", "invalid argument", "accepts ", "requires at least", "required flag"} {
-		if strings.Contains(msg, p) {
+	for _, p := range cobraPrefixes {
+		if strings.HasPrefix(msg, p) {
 			return true
 		}
 	}
 	return false
+}
+
+// splitSuggestions turns cobra's multi-line "unknown command" error into a
+// one-line message and a "did you mean" hint. Cobra quotes the word that the
+// user typed, so that word cannot contain a real newline.
+func splitSuggestions(err error) error {
+	var ee *ui.ExitError
+	if errors.As(err, &ee) {
+		return err
+	}
+	msg, list, found := strings.Cut(err.Error(), "\n\nDid you mean this?\n")
+	if !found || !strings.HasPrefix(msg, `unknown command "`) {
+		return err
+	}
+	return usageHint{error: errors.New(msg), hint: "did you mean: " + strings.Join(strings.Fields(list), ", ")}
 }

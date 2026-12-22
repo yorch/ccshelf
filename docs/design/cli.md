@@ -30,7 +30,7 @@ Command set and the interactive and flag-based interaction model (R6).
 ### Rules
 1. **Flags are the contract.** Every command is fully usable with flags and arguments alone, for scripts, CI, shell aliases and documentation. Interactive mode is an additional front-end over the same command definitions, never the only way to do something.
 2. **When interactive mode is used.** Only when all of these are true:
-   - both stdin and stdout are terminals
+   - stdin, stdout and stderr are all terminals (prompts go to stderr)
    - `--no-interactive` is not set
    - the `CI` environment variable is not set
    - the terminal is not `dumb`.
@@ -44,10 +44,15 @@ Command set and the interactive and flag-based interaction model (R6).
    - Read commands (`ls`, `show`, `search`, `doctor`, `diff`) support `--json` (stable schema, versioned) and a plain text format.
    - `show --json` and `diff` use the effective value of a field that a profile does not set. In `mcp`, `claudeai_connectors` is `keep` and `strict` is `false`, and the `defaults` array lists the fields that fell back to these values. A profile that leaves a field unset and a profile that sets the default value give the same `diff` result.
    - The CLI honors `NO_COLOR` and `--no-color`.
+   - When stderr is not a terminal, the CLI writes no color codes to it, unless `ui.color` is `always`.
    - Color is never the only carrier of meaning.
    - `--plain` gives a line-oriented prompt mode for screen readers and dumb terminals.
 8. **Stable exit codes** (0 success, 1 failure, 2 usage error, 3 blocked by policy, 4 needs trust, 130 interrupted), documented, so scripts can react.
-9. **Shell completion** for bash, zsh, fish and PowerShell comes from the same command definitions.
+9. **Shell completion** for bash, zsh, fish and PowerShell comes from the same command definitions. It also completes profile and account names:
+   - It reads the configuration, local directory sources and a trusted project folder only. It does not fetch, prompt or write.
+   - It does not offer the profiles of `git` or `plugin` sources.
+   - An error gives no candidates.
+10. **Command groups.** A group such as `account` or `config source` prints its help when it has no argument. An unknown subcommand exits 2.
 
 ### Keyboard prompts (D-46)
 `Select` and `MultiSelect` questions use an inline keyboard picker when stdin is a capable, file-backed terminal. The keys:

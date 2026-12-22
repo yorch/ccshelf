@@ -42,13 +42,9 @@ func newCatalog(get clicore.Provider) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "catalog",
 		Short: "Set up the org data repo and build its plugin catalog",
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			return cmd.Help()
-		},
 	}
 	cmd.AddCommand(newCatalogInit(get), newCatalogBuild(get))
-	return cmd
+	return clicore.Group(cmd)
 }
 
 func newCatalogBuild(get clicore.Provider) *cobra.Command {

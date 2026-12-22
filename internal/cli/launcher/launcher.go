@@ -77,7 +77,7 @@ func CommandsWith(get clicore.Provider, opt Options) []*cobra.Command {
 		opt.Executable = os.Executable
 	}
 	l := &launcher{get: get, opt: opt}
-	return []*cobra.Command{
+	cmds := []*cobra.Command{
 		l.runCmd(),
 		l.dryRunCmd(),
 		l.showCmd(),
@@ -93,6 +93,8 @@ func CommandsWith(get clicore.Provider, opt Options) []*cobra.Command {
 		l.versionCmd(),
 		l.completionCmd(),
 	}
+	l.addCompletions(cmds)
+	return cmds
 }
 
 // validateSettings checks generated settings against the closed schema; the
@@ -178,9 +180,13 @@ func pickProfile(ctx context.Context, cc *clicore.Context, name, command string,
 		return name, false, nil
 	}
 	if !canPrompt(cc) {
+		args := "<profile>"
+		if command == "diff" {
+			args = "<profile-a> <profile-b>"
+		}
 		return "", false, ui.Usage(withHint(
 			errors.New("missing argument <profile>"),
-			"run: ccshelf %s <profile>  (ccshelf ls lists the profiles, and in a terminal without --no-interactive ccshelf asks for one)", command))
+			"run: ccshelf %s %s  (ccshelf ls lists the profiles, and in a terminal without --no-interactive ccshelf asks for one)", command, args))
 	}
 	opts, err := choices()
 	if err != nil {

@@ -22,7 +22,7 @@ work and personal logins, plugins and history stay apart. ccshelf never reads,
 copies or moves credentials and never deletes a directory.`,
 	}
 	c.AddCommand(l.accountAddCmd(), l.accountLsCmd(), l.accountRmCmd())
-	return c
+	return clicore.Group(c)
 }
 
 func (l *launcher) accountAddCmd() *cobra.Command {

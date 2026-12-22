@@ -355,10 +355,9 @@ func (l *launcher) configSourceCmd() *cobra.Command {
 order of "config source ls". The order carries no meaning. The command fetches
 nothing and records no trust. ccshelf fetches shared profiles when you first
 use them, and they need your trust then.`,
-		Args: cobra.NoArgs,
 	}
 	c.AddCommand(l.configSourceLsCmd(), l.configSourceAddCmd(), l.configSourcePinCmd(), l.configSourceRmCmd())
-	return c
+	return clicore.Group(c)
 }
 
 func (l *launcher) configSourceLsCmd() *cobra.Command {
@@ -922,7 +921,7 @@ func (l *launcher) editConfig(ctx context.Context, cc *clicore.Context, printPat
 	}
 	if _, err := config.ParseUnexpanded(edited, copyPath); err != nil {
 		keep = true
-		return ui.Failure(withHint(fmt.Errorf("the edited configuration is invalid, so %s was not changed:\n%s", ui.SanitizeLine(path), ui.Sanitize(err.Error())),
+		return ui.Failure(withHint(fmt.Errorf("the edited configuration is invalid, so %s was not changed: %w", ui.SanitizeLine(path), err),
 			"your edit is kept in %s. A new ccshelf config edit starts from the current file, so copy your fix over from it", ui.SanitizeLine(copyPath)))
 	}
 	err = l.commitConfig(ctx, cc, &writePlan{file: file, nextRaw: edited, yes: yes, rec: rec})
