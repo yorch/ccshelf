@@ -66,6 +66,10 @@ func TestRunInstructions(t *testing.T) {
 }
 
 func TestRunWithoutInstructionsHasNoAddDir(t *testing.T) {
+	// The child inherits the environment, so the caller's own value must not
+	// count. t.Setenv restores it after the test.
+	t.Setenv("CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD", "")
+	_ = os.Unsetenv("CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD")
 	h := newHarness(t)
 	h.writeProfile("mine", personalMine)
 	h.mustRun("run", "mine")

@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/yorch/ccshelf/internal/names"
 	"github.com/yorch/ccshelf/internal/ui"
 )
 
@@ -33,10 +33,8 @@ const (
 // Shells returns the supported shell names.
 func Shells() []string { return []string{Bash, Zsh, Fish, Pwsh, Cmd} }
 
-var profileRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
-
 // ValidProfileName reports whether name may be used in a generated function.
-func ValidProfileName(name string) bool { return profileRe.MatchString(name) }
+func ValidProfileName(name string) bool { return names.Profile.MatchString(name) }
 
 // FunctionName returns the shell function name for a profile: "cs-" plus name.
 func FunctionName(profile string) string { return Prefix + profile }
@@ -47,6 +45,10 @@ func FunctionName(profile string) string { return Prefix + profile }
 // looks like, and "cmd" requires "windows"). An empty profile list yields a
 // script with only the header.
 func Generate(shell, goos string, profiles []string, exe string) (string, error) {
+	// "completion" calls this shell "powershell", so shell-init accepts both.
+	if shell == "powershell" {
+		shell = Pwsh
+	}
 	names, err := checkInputs(shell, goos, profiles, exe)
 	if err != nil {
 		return "", err
@@ -75,7 +77,8 @@ func Generate(shell, goos string, profiles []string, exe string) (string, error)
 	case Pwsh:
 		q := psQuote(exe)
 		for _, n := range names {
-			fmt.Fprintf(&b, "function %s { & %s run %s @args }\n", FunctionName(n), q, n)
+			// A function does not pass pipeline input to a command by itself.
+			fmt.Fprintf(&b, "function %s { if ($MyInvocation.ExpectingInput) { $input | & %s run %s @args } else { & %s run %s @args } }\n", FunctionName(n), q, n, q, n)
 		}
 	case Cmd:
 		for _, n := range names {
@@ -135,18 +138,18 @@ func checkInputs(shell, goos string, profiles []string, exe string) ([]string, e
 
 func checkProfiles(profiles []string) ([]string, error) {
 	seen := map[string]bool{}
-	var names []string
+	var sorted []string
 	for _, p := range profiles {
 		if !ValidProfileName(p) {
-			return nil, fmt.Errorf("invalid profile name %q: must match %s", ui.Sanitize(p), profileRe)
+			return nil, fmt.Errorf("invalid profile name %q: must match %s", ui.Sanitize(p), names.Profile)
 		}
 		if !seen[p] {
 			seen[p] = true
-			names = append(names, p)
+			sorted = append(sorted, p)
 		}
 	}
-	sort.Strings(names)
-	return names, nil
+	sort.Strings(sorted)
+	return sorted, nil
 }
 
 func checkExe(shell, goos, exe string) error {
@@ -211,6 +214,9 @@ func psQuote(s string) string {
 // shims are replaced atomically. A symlink at a target path is refused. exe is
 // validated with the rules for cmd.exe on Windows.
 func WriteCmdShims(dir string, profiles []string, exe string) ([]string, error) {
+	if strings.HasPrefix(exe, "/") {
+		return nil, errors.New("cmd shims need ccshelf to run on Windows: run this command there")
+	}
 	names, err := checkInputs(Cmd, "windows", profiles, exe)
 	if err != nil {
 		return nil, err
@@ -233,6 +239,9 @@ func WriteCmdShims(dir string, profiles []string, exe string) ([]string, error) 
 	return written, nil
 }
 
+// syncFile is a test hook. Production code never reassigns it.
+var syncFile = (*os.File).Sync
+
 func writeFileAtomic(path string, data []byte) error {
 	if fi, err := os.Lstat(path); err == nil && fi.Mode()&os.ModeSymlink != 0 {
 		return fmt.Errorf("refusing to replace symlink %s", path)
@@ -249,6 +258,10 @@ func writeFileAtomic(path string, data []byte) error {
 	}
 	if _, err := tmp.Write(data); err != nil {
 		return fail(fmt.Errorf("writing %s: %w", name, err))
+	}
+	// Without this, a crash after the rename can leave an empty shim.
+	if err := syncFile(tmp); err != nil {
+		return fail(fmt.Errorf("syncing %s: %w", name, err))
 	}
 	if err := tmp.Close(); err != nil {
 		_ = os.Remove(name)

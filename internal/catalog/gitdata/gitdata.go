@@ -193,12 +193,6 @@ func ValidTagPattern(s string) bool {
 	return patternRe.MatchString(s) && !strings.HasPrefix(s, "-") && !strings.Contains(s, "..")
 }
 
-// LatestTag returns the newest release tag reachable from HEAD that matches
-// DefaultReleaseTagPattern, or "" when there is none.
-func LatestTag(ctx context.Context, root string) (string, error) {
-	return LatestReleaseTag(ctx, root, DefaultReleaseTagPattern)
-}
-
 // LatestReleaseTag returns the newest tag reachable from HEAD that matches
 // the glob pattern (git describe --match), never a per-plugin tag of the
 // form <plugin>--v<version>, or "" when there is none. An empty pattern means
@@ -236,7 +230,9 @@ func ChangedSince(ctx context.Context, root, tag string, dirs []string) ([]strin
 			return nil, err
 		}
 	}
-	stdout, err := run(ctx, root, "diff", "--name-only", "--no-renames", "--no-ext-diff", "refs/tags/"+tag, "HEAD", "--")
+	// --relative: git prints paths from the top of the work tree by default, and
+	// the org data repo may be a subdirectory of it.
+	stdout, err := run(ctx, root, "diff", "--name-only", "--relative", "--no-renames", "--no-ext-diff", "refs/tags/"+tag, "HEAD", "--")
 	if err != nil {
 		return nil, err
 	}
@@ -294,8 +290,10 @@ func EnclosingWorkTree(ctx context.Context, dir string) string {
 
 // DefaultBranch returns the default branch of the repository whose root is
 // dir, and where it was read from: the branch that the remote "origin" points
-// at ("origin/HEAD", set by a clone), else the branch that HEAD names ("HEAD",
-// which works before the first commit). It returns "" when neither exists
+// at ("origin/HEAD", set by a clone), else the remote-tracking branch
+// "origin/main" or "origin/master" when one exists (a push sets it, so a feature
+// branch that is checked out does not win), else the branch that HEAD names
+// ("HEAD", which works before the first commit). It returns "" when none exists
 // (a detached HEAD, no repository). It is read-only and makes no network call.
 // The name is untrusted text that the caller validates. dir must be the root
 // of the repository: git would otherwise read a parent repository.
@@ -303,6 +301,11 @@ func DefaultBranch(ctx context.Context, dir string) (branch, source string) {
 	if out, err := run(ctx, dir, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"); err == nil {
 		if b, ok := strings.CutPrefix(strings.TrimSpace(out), "origin/"); ok && b != "" {
 			return b, "origin/HEAD"
+		}
+	}
+	for _, b := range []string{"main", "master"} {
+		if _, err := run(ctx, dir, "show-ref", "--verify", "--quiet", "refs/remotes/origin/"+b); err == nil {
+			return b, "origin/" + b
 		}
 	}
 	if out, err := run(ctx, dir, "symbolic-ref", "--quiet", "--short", "HEAD"); err == nil {

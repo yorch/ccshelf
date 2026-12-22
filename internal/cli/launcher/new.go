@@ -16,6 +16,7 @@ import (
 	"github.com/yorch/ccshelf/internal/claude"
 	"github.com/yorch/ccshelf/internal/cli/clicore"
 	"github.com/yorch/ccshelf/internal/config"
+	"github.com/yorch/ccshelf/internal/names"
 	"github.com/yorch/ccshelf/internal/profile"
 	"github.com/yorch/ccshelf/internal/ui"
 )
@@ -388,10 +389,6 @@ func (s *session) registryNames() []string {
 	return names
 }
 
-// writeNewFile keeps the exclusive project writer shared by new and its
-// regression tests.
-func writeNewFile(path string, data []byte) error { return profile.WriteNewProfile(path, data) }
-
 // writeNewProfileFile selects the exclusive writer for the destination kind.
 // A personal root may be reached through symlinks, as the reader allows;
 // project profiles keep the strict symlink-refusing writer.
@@ -451,7 +448,7 @@ func (s *session) newNamespaces(ctx context.Context, prepared bool, destination 
 		for i, sc := range s.cfg.Sources {
 			switch sc.Type {
 			case config.SourceGit:
-				label := fmt.Sprintf("sources[%d] (git %s)", i, ui.Sanitize(sc.URL))
+				label := fmt.Sprintf("source %d (git %s)", i+1, ui.Sanitize(sc.URL))
 				g, err := factory(gitOptions(sc, s.cfg.Trust.RequirePin))
 				if err == nil {
 					err = s.prepareNewCached(ctx, g, sc)
@@ -462,7 +459,7 @@ func (s *session) newNamespaces(ctx context.Context, prepared bool, destination 
 				}
 				s.addShared(label, g)
 			case config.SourcePlugin:
-				s.failSource(fmt.Sprintf("sources[%d] (plugin %s)", i, ui.Sanitize(sc.Plugin)), errors.New("plugin namespaces have no verified offline cache, so use the full terminal new wizard or --from <parent> to prepare sources as part of content gathering"), nil)
+				s.failSource(fmt.Sprintf("source %d (plugin %s)", i+1, ui.Sanitize(sc.Plugin)), errors.New("plugin namespaces have no verified offline cache, so use the full terminal new wizard or --from <parent> to prepare sources as part of content gathering"), nil)
 			}
 		}
 	}
@@ -525,7 +522,7 @@ func (s *session) prepareNewCached(ctx context.Context, g PreparedSource, sc con
 		return errors.New("no verified cached namespace (prepare the source explicitly)")
 	}
 	commits := s.lockedCommits(sc)
-	if fullSHA.MatchString(strings.ToLower(sc.Ref)) {
+	if names.FullSHA.MatchString(strings.ToLower(sc.Ref)) {
 		commits = append([]string{strings.ToLower(sc.Ref)}, commits...)
 	}
 	if cl, ok := g.(cachedLister); ok {

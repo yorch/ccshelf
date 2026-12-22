@@ -34,8 +34,8 @@ These changes weaken a security setting:
   - turning off pinning
   - trusting project profiles
   - installing updates automatically
-  - adding a source that tracks a branch, is not pinned or has a path that is
-    a variable
+  - adding a source that tracks a branch, is not pinned or has a path that
+    contains a variable
   - changing claude.path or the update source
 Nothing here fetches a source or records trust. Only "ccshelf init" creates
 the file.
@@ -160,6 +160,7 @@ type configUpdate struct {
 	BaseURL            string   `json:"base_url,omitempty"`
 	CosignIdentityRepo string   `json:"cosign_identity_repo,omitempty"`
 	AssetHosts         []string `json:"asset_hosts"`
+	RequireSignature   bool     `json:"require_signature"`
 }
 
 type configCatalog struct {
@@ -187,7 +188,7 @@ func configData(path string, exists bool, cfg *config.Config) configDoc {
 		Update: configUpdate{
 			Mode: cfg.Update.EffectiveMode(), Interval: config.FormatInterval(cfg.Update.EffectiveInterval()),
 			BaseURL: cfg.Update.BaseURL, CosignIdentityRepo: cfg.Update.CosignIdentityRepo,
-			AssetHosts: append([]string{}, cfg.Update.AssetHosts...),
+			AssetHosts: append([]string{}, cfg.Update.AssetHosts...), RequireSignature: cfg.Update.RequireSignature,
 		},
 		Catalog:        configCatalog{cfg.Catalog.RemoteURL},
 		Accounts:       []configAccount{},
@@ -215,6 +216,7 @@ func loadForShow(cc *clicore.Context) (cfg *config.Config, path string, exists b
 	}
 	if _, serr := os.Stat(path); serr != nil {
 		if errors.Is(serr, fs.ErrNotExist) {
+			cc.WarnMissingConfig()
 			return config.Default(), path, false, nil
 		}
 		return nil, "", false, ui.Failure(fmt.Errorf("checking %s: %w", ui.SanitizeLine(path), serr))
@@ -313,6 +315,9 @@ func printConfig(cc *clicore.Context, path string, exists bool, cfg *config.Conf
 			p("  %s: %s", kv[0], s(kv[1]))
 		}
 	}
+	if cfg.Update.RequireSignature {
+		p("  require_signature: true")
+	}
 	p("Accounts:")
 	if len(cfg.Accounts) == 0 {
 		p("  (none)")
@@ -355,10 +360,9 @@ func (l *launcher) configSourceCmd() *cobra.Command {
 order of "config source ls". The order carries no meaning. The command fetches
 nothing and records no trust. ccshelf fetches shared profiles when you first
 use them, and they need your trust then.`,
-		Args: cobra.NoArgs,
 	}
 	c.AddCommand(l.configSourceLsCmd(), l.configSourceAddCmd(), l.configSourcePinCmd(), l.configSourceRmCmd())
-	return c
+	return clicore.Group(c)
 }
 
 func (l *launcher) configSourceLsCmd() *cobra.Command {
@@ -460,6 +464,12 @@ func (l *launcher) sourceAdd(ctx context.Context, cc *clicore.Context, cmd *cobr
 		if src, err = sourceFromFlags(cmd, f); err != nil {
 			return err
 		}
+	case f.ref != "" || f.branch != "":
+		return ui.Usage(errors.New("--ref and --branch need --git-url"))
+	case f.marketplace != "":
+		return ui.Usage(errors.New("--marketplace needs --plugin"))
+	case f.path != "":
+		return ui.Usage(errors.New("--path needs --git-url or --plugin"))
 	case !canPrompt(cc):
 		return ui.Usage(ui.MissingFlags("give exactly one of --git-url (with --ref or --branch), --dir or --plugin", "--git-url|--dir|--plugin"))
 	}
@@ -474,8 +484,8 @@ func (l *launcher) sourceAdd(ctx context.Context, cc *clicore.Context, cmd *cobr
 			return err
 		}
 	}
-	if err := cfg.ValidateSource(src); err != nil {
-		return ui.Usage(withHint(fmt.Errorf("source: %s", strings.ReplaceAll(err.Error(), "sources[0]", fmt.Sprintf("source %d", len(cfg.Sources)+1))), "%s", sourceHint(src)))
+	if err := checkSource(cfg, src, len(cfg.Sources)+1); err != nil {
+		return err
 	}
 	for i, ex := range cfg.Sources {
 		if config.SameSource(ex, src) {
@@ -484,10 +494,21 @@ func (l *launcher) sourceAdd(ctx context.Context, cc *clicore.Context, cmd *cobr
 		}
 	}
 	cfg.Sources = append(cfg.Sources, src)
+	warnDirSource(cc, len(cfg.Sources), src)
 	return l.commitConfig(ctx, cc, &writePlan{
 		file: file, next: cfg, yes: f.yes, rec: rec,
 		note: "Nothing is fetched or trusted here. ccshelf fetches profiles from a shared source when you first use them, and they need your trust then.",
 	})
+}
+
+// checkSource checks source number n with the rules of the configuration file.
+// The usage error has the hint for that kind of source.
+func checkSource(cfg *config.Config, src config.SourceConfig, n int) error {
+	err := cfg.ValidateSource(src)
+	if err == nil {
+		return nil
+	}
+	return ui.Usage(withHint(fmt.Errorf("source: %s", strings.ReplaceAll(err.Error(), "sources[0]", fmt.Sprintf("source %d", n))), "%s", sourceHint(src)))
 }
 
 func sourceHint(src config.SourceConfig) string {
@@ -922,7 +943,7 @@ func (l *launcher) editConfig(ctx context.Context, cc *clicore.Context, printPat
 	}
 	if _, err := config.ParseUnexpanded(edited, copyPath); err != nil {
 		keep = true
-		return ui.Failure(withHint(fmt.Errorf("the edited configuration is invalid, so %s was not changed:\n%s", ui.SanitizeLine(path), ui.Sanitize(err.Error())),
+		return ui.Failure(withHint(fmt.Errorf("the edited configuration is invalid, so %s was not changed: %w", ui.SanitizeLine(path), err),
 			"your edit is kept in %s. A new ccshelf config edit starts from the current file, so copy your fix over from it", ui.SanitizeLine(copyPath)))
 	}
 	err = l.commitConfig(ctx, cc, &writePlan{file: file, nextRaw: edited, yes: yes, rec: rec})

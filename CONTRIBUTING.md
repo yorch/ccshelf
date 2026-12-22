@@ -32,7 +32,7 @@ just ci        # everything CI runs, locally
 
 - **Hermetic.** Tests use `t.TempDir()` and `t.Setenv` for `HOME`, `USERPROFILE`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, `APPDATA` and `LOCALAPPDATA`. No network. Tests that run git set `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM` to an empty file so your own git config cannot change results.
 - **Never the real Claude Code.** No test reads or writes `~/.claude` or `~/.claude.json`, installs plugins, or calls the real `claude` binary. Use the fake `claude` test double. The only real-`claude` test is behind the `realclaude` build tag and runs in the nightly workflow.
-- **Cross-platform.** Tests must pass on Linux, macOS and Windows (amd64 and arm64).
+- **Cross-platform.** Tests must pass on Linux, macOS and Windows (amd64 and arm64). The arm64 Linux and Windows CI legs are experimental: they do not run on pull requests and do not fail CI.
   - Use `filepath`, never hand-built path strings.
   - Do not rely on symlinks, `$TMPDIR` or a POSIX shell.
   - Skip OS-specific behavior with a clear reason.
@@ -66,7 +66,7 @@ Also: never bypass or probe managed policy by trial, no telemetry, and no networ
 - Wrap errors with context: `fmt.Errorf("reading profile %q: %w", name, err)`. No panics for expected conditions.
 - `context.Context` is the first parameter of anything that runs a process or blocks on I/O.
 - No `fmt.Print*` outside `cmd/` and `internal/ui`. No `log.Fatal`. A `depguard` rule against `os/exec` guards the packages that must not run processes.
-- Dependencies: the standard library plus `cobra`, `go-toml/v2`, `golang.org/x/term` and `golang.org/x/sys`. Discuss a new dependency before you add it.
+- Dependencies: the standard library plus `cobra`, `spf13/pflag`, `go-toml/v2`, `golang.org/x/term` and `golang.org/x/sys`. Discuss a new dependency before you add it.
 - Commands must work with flags alone. Prompts and pickers are an optional front-end, used only on a TTY (R6).
 
 ## Commit and pull request style

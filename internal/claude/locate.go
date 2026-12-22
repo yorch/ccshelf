@@ -52,7 +52,8 @@ func systemLocator() locator {
 // Locate finds the claude binary. Order: the explicit override, the
 // CCSHELF_CLAUDE environment variable, a PATH lookup, then
 // ~/.local/bin/claude (claude.exe on Windows). On Windows claude.exe is
-// preferred, and a lone .cmd/.bat shim yields a [ShimOnlyError].
+// preferred, and a lone .cmd/.bat shim yields a [ShimOnlyError]. A relative
+// override is resolved against the working directory.
 func Locate(override string) (string, error) {
 	return systemLocator().locate(override)
 }
@@ -87,7 +88,13 @@ func (l locator) explicit(src, p string) (string, error) {
 	if isShim(l.goos, p) {
 		return "", &ShimOnlyError{Path: p}
 	}
-	return p, nil
+	// Some calls run claude in another directory, where a relative path would
+	// not resolve.
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return "", fmt.Errorf("%s %q: %w", src, p, err)
+	}
+	return abs, nil
 }
 
 func (l locator) locate(override string) (string, error) {

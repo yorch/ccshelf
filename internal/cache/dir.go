@@ -24,7 +24,7 @@ var renameFn = os.Rename
 
 var (
 	dirFilePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
-	// dirNamePattern matches the directory names that [WriteDir] creates.
+	// dirNamePattern matches the directory names that [WriteDirChecked] creates.
 	dirNamePattern = regexp.MustCompile(`^[A-Za-z0-9_]+(-[A-Za-z0-9_]+)*-[0-9a-f]{64}$`)
 )
 
@@ -38,7 +38,7 @@ func DirName(prefix string, content []byte) (string, error) {
 	return prefix + "-" + hex.EncodeToString(sum[:]), nil
 }
 
-// WriteDir makes sure that the directory <dir>/<DirName(prefix, content)>
+// WriteDirChecked makes sure that the directory <dir>/<DirName(prefix, content)>
 // exists and holds exactly one entry: the regular file called file with the
 // bytes of content. It returns the path of the directory. The directory has
 // mode 0500 and the file 0400 (on Windows, the file gets the read-only
@@ -55,12 +55,8 @@ func DirName(prefix string, content []byte) (string, error) {
 // Windows and Unix do not agree on renaming over a directory that is not
 // empty. Processes that race to build the same directory all succeed: each
 // one checks the target again after a failed step and retries a few times.
-func WriteDir(dir, prefix, file string, content []byte) (string, error) {
-	p, _, err := WriteDirChecked(dir, prefix, file, content)
-	return p, err
-}
-
-// WriteDirChecked is [WriteDir]. It also reports modesIgnored: true when the
+//
+// It also reports modesIgnored: true when the
 // cache file system does not keep the read-only modes (some network and FAT
 // file systems ignore them). The content checks still passed in that case, so
 // the directory is usable but not read-only. The function probes the file
@@ -203,7 +199,7 @@ func replaceDir(dir, final, file string, content []byte) error {
 	return nil
 }
 
-// checkDir verifies the directory path as [WriteDir] describes, modes
+// checkDir verifies the directory path as [WriteDirChecked] describes, modes
 // included. It returns an error wrapping [os.ErrNotExist] when the directory is
 // absent and [ErrTampered] for any other difference.
 func checkDir(path, file string, content []byte) error {

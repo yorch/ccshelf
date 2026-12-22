@@ -1,4 +1,4 @@
-# ccshelf developer tasks. Needs Go, just and bash; python3 for the docs recipes.
+# ccshelf developer tasks. Needs Go, just and bash; python3 for the docs recipes; node for site-check.
 # Run `just` for the list. Override a variable with `just version=1.2.3 build`,
 # or set it in the environment (VERSION, COMMIT, DATE, REPO, COVER_MIN, SITE_URL).
 
@@ -90,7 +90,17 @@ docs:
 site-check:
     python3 -I scripts/test_check_site.py
     python3 -I scripts/test_build_docs.py
+    python3 -I -m unittest discover -s scripts -p 'test_sync_site_demo.py'
+    node scripts/test_site_js.js
     bash scripts/check-site.sh
+
+# Regenerate the website demo (assets/demo-data.js and the static block in index.html)
+site-demo:
+    bash scripts/regen-site-demo.sh --write
+
+# Fail if the website demo differs from real dry-run output
+site-demo-check:
+    bash scripts/regen-site-demo.sh --check
 
 # Build the deployable website (site/ plus the generated docs) into dist/site and validate it
 site-build:
@@ -127,6 +137,7 @@ action-test:
 
 # Fail if a workflow `uses:` is not pinned by full SHA
 pins-check:
+    python3 -I -m unittest discover -s scripts -p 'test_check_pins.py'
     scripts/check-pins.sh
 
 # Check relative Markdown links
@@ -153,5 +164,5 @@ clean:
     rm -rf {{dist}} coverage.out coverage.html
 
 # What CI runs
-ci: fmt-check vet lint test-race vuln pins-check action-test docs-check cli-reference-check links-check eol-check site-check examples-check
+ci: fmt-check vet lint test-race vuln pins-check action-test docs-check cli-reference-check links-check eol-check site-check site-demo-check examples-check
     @if command -v actionlint >/dev/null 2>&1; then actionlint; else echo "actionlint not installed; skipped (just tools)"; fi

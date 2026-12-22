@@ -1,14 +1,20 @@
 package config
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"net"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
+
+	toml "github.com/pelletier/go-toml/v2"
+
+	"github.com/yorch/ccshelf/internal/config/tomlkeys"
 )
 
 // Update.Mode values. The default, when [update] is absent, is UpdateOff:
@@ -62,11 +68,55 @@ type Update struct {
 	// still has to be https. Naming a host trusts it with the bytes (the
 	// SHA-256 and, with cosign, the signature are still checked).
 	AssetHosts []string `toml:"asset_hosts,omitempty"`
+	// RequireSignature makes a verified cosign signature mandatory for the
+	// automatic install and for "ccshelf update". False (the default) checks
+	// the signature only when cosign is on PATH.
+	RequireSignature bool `toml:"require_signature,omitempty"`
+}
+
+// ParseUpdate decodes and validates only the [update] section of
+// configuration text, so that a mistake elsewhere in the file cannot change
+// where releases come from or who must sign them. It is as strict as Parse
+// about [update] itself. Text that is not TOML is an error.
+func ParseUpdate(raw []byte, name string) (Update, error) {
+	raw = trimBOM(raw)
+	var doc struct {
+		Update Update `toml:"update"`
+	}
+	if err := toml.NewDecoder(bytes.NewReader(raw)).DisallowUnknownFields().Decode(&doc); err != nil {
+		var sm *toml.StrictMissingError
+		if !errors.As(err, &sm) {
+			return Update{}, fmt.Errorf("config %s: %w", name, describeDecode(err))
+		}
+		// Every other section is unknown to doc. Only keys of [update] count.
+		own := &toml.StrictMissingError{}
+		for _, e := range sm.Errors {
+			if k := e.Key(); len(k) > 0 && strings.EqualFold(k[0], "update") {
+				own.Errors = append(own.Errors, e)
+			}
+		}
+		if len(own.Errors) > 0 {
+			return Update{}, fmt.Errorf("config %s: %w", name, describeDecode(own))
+		}
+	}
+	issues, err := tomlkeys.Check(raw, doc)
+	if err != nil {
+		return Update{}, fmt.Errorf("config %s: %w", name, err)
+	}
+	var errs []error
+	for _, is := range issues {
+		errs = append(errs, fmt.Errorf("%s: %s", is.Path, is))
+	}
+	doc.Update.validate(func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) })
+	if len(errs) > 0 {
+		return Update{}, fmt.Errorf("config %s: %w", name, errors.Join(errs...))
+	}
+	return doc.Update, nil
 }
 
 // Present reports whether the user wrote anything in the [update] section.
 func (u Update) Present() bool {
-	return u.Mode != "" || u.Interval != "" || u.BaseURL != "" || u.CosignIdentityRepo != "" || len(u.AssetHosts) > 0
+	return u.Mode != "" || u.Interval != "" || u.BaseURL != "" || u.CosignIdentityRepo != "" || len(u.AssetHosts) > 0 || u.RequireSignature
 }
 
 // EffectiveMode returns the mode with the default applied.
@@ -105,7 +155,7 @@ func (u Update) EffectiveInterval() time.Duration {
 
 // validate adds every problem with the [update] section to add.
 func (u Update) validate(add func(string, ...any)) {
-	if u.Mode != "" && !contains(UpdateModes(), u.Mode) {
+	if u.Mode != "" && !slices.Contains(UpdateModes(), u.Mode) {
 		add("update.mode: %q is not one of %v", u.Mode, UpdateModes())
 	}
 	if u.Interval != "" {

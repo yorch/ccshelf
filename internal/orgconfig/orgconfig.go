@@ -7,8 +7,10 @@ import (
 	"io/fs"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	toml "github.com/pelletier/go-toml/v2"
 
@@ -284,7 +286,7 @@ func (c *Config) Validate() error {
 		}
 		seenM[m] = true
 	}
-	if len(c.Catalog.Title) > 200 || strings.ContainsAny(c.Catalog.Title, "\x00\r\n") {
+	if utf8.RuneCountInString(c.Catalog.Title) > 200 || strings.ContainsAny(c.Catalog.Title, "\x00\r\n") {
 		add("catalog.title: must be one line of at most 200 characters")
 	}
 	if !validReleaseTagPattern(c.Catalog.ReleaseTagPattern) {
@@ -352,20 +354,11 @@ func (c *Config) CheckPaths(root string) error {
 
 // IsProtectedPlugin reports whether the plugin id is listed under
 // [protect] plugins.
-func (c *Config) IsProtectedPlugin(id string) bool { return contains(c.Protect.Plugins, id) }
+func (c *Config) IsProtectedPlugin(id string) bool { return slices.Contains(c.Protect.Plugins, id) }
 
 // IsProtectedMCP reports whether the MCP server label is listed under
 // [protect] mcp.
-func (c *Config) IsProtectedMCP(label string) bool { return contains(c.Protect.MCP, label) }
-
-func contains(list []string, s string) bool {
-	for _, v := range list {
-		if v == s {
-			return true
-		}
-	}
-	return false
-}
+func (c *Config) IsProtectedMCP(label string) bool { return slices.Contains(c.Protect.MCP, label) }
 
 // unplainComponent returns the first slash separated component of p that is
 // empty or starts with ".", and whether there is one. It agrees with

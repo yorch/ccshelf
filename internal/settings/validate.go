@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yorch/ccshelf/internal/envpolicy"
+	"github.com/yorch/ccshelf/internal/names"
 )
 
 // MaxSize is the largest settings document [Validate] accepts.
@@ -125,7 +126,7 @@ func validEnabledPlugins(raw json.RawMessage) error {
 	}
 	var errs []error
 	for _, k := range sortedKeys(m) {
-		if !pluginIDPattern.MatchString(k) {
+		if !names.PluginID.MatchString(k) {
 			errs = append(errs, fmt.Errorf("%q is not a plugin id of the form name@marketplace", k))
 			continue
 		}
@@ -144,8 +145,8 @@ func validSkillOverrides(raw json.RawMessage) error {
 	}
 	var errs []error
 	for _, k := range sortedKeys(m) {
-		if len(k) > maxNameLen || !skillPattern.MatchString(k) {
-			errs = append(errs, fmt.Errorf("skill name %q must match %s", k, skillPattern))
+		if !names.Skill.MatchString(k) {
+			errs = append(errs, fmt.Errorf("skill name %q must match %s", k, names.Skill))
 			continue
 		}
 		var s string

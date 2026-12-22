@@ -129,11 +129,28 @@ func writeStateFile(path string, data []byte) error {
 	if err := f.Close(); err != nil {
 		return fmt.Errorf("closing %s: %w", tmp, err)
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := renameRetry(tmp, path, os.Rename); err != nil {
 		return fmt.Errorf("replacing %s: %w", path, err)
 	}
 	ok = true
 	return nil
+}
+
+// renameWait is how long renameRetry tries.
+const renameWait = 2 * time.Second
+
+// renameRetry calls rename again for a short time while the error says that
+// another process has a file open (renameBusy). Readers of a state file take
+// no lock, and Windows refuses to replace a file that a reader has open.
+func renameRetry(from, to string, rename func(from, to string) error) error {
+	deadline := time.Now().Add(renameWait)
+	for {
+		err := rename(from, to)
+		if err == nil || !renameBusy(err) || time.Now().After(deadline) {
+			return err
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 // lockWait is how long lockState waits for another process.

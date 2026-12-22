@@ -138,7 +138,7 @@ section>input[type=search]{display:block}
 <body>
 <div class="shell">
 <aside class="rail">
-<div class="brand"><h1>ccshelf</h1><p>Research and design notes. Claude Code 2.1.290. Generated from the Markdown in docs/ (source hash d83d215f).</p></div>
+<div class="brand"><h1>ccshelf</h1><p>Research and design notes. Claude Code 2.1.290. Generated from the Markdown in docs/ (source hash fee8f412).</p></div>
 <nav aria-label="Sections"><div id="tabs" role="tablist" aria-orientation="vertical"></div></nav>
 <div class="legend" aria-label="Confidence markers"><b>How sure we are</b><br><span class="lg gv" aria-hidden="true">&#9679;</span>verified in docs, gh or the CLI<br><span class="lg gr" aria-hidden="true">&#9680;</span>reported by a research agent<br><span class="lg gu" aria-hidden="true">&#9675;</span>unverified or inferred</div>
 <button class="themebtn" id="themebtn" type="button">Switch theme</button>
@@ -310,6 +310,13 @@ draw(false);
 <tr><td class="nw">D-63</td><td class="nw">2026-10-09</td><td><strong><code>show --json</code> and <code>diff</code> use the effective value of an MCP field that a profile does not set. <code>mcp.claudeai_connectors</code> is always present and is <code>keep</code> when unset. <code>mcp.strict</code> is <code>false</code> when unset. A new <code>mcp.defaults</code> array always lists the fields that fell back to a default, in the order <code>claudeai_connectors</code>, <code>strict</code>. <code>diff</code> shows no line for unset against the explicit default, and shows a real change as, for example, <code>keep -&gt; none</code>. The trust hash and the settings file still read the raw values.</strong></td><td>User decision. Text <code>show</code> already printed <code>(default)</code>. Unset behaves as <code>keep</code> because the launcher hides connectors only when the value is <code>none</code> (<code>internal/cli/launcher/run.go</code>). The change adds a field and stays in JSON envelope version 1. Helpers: <code>EffectiveConnectors</code>, <code>IsStrict</code>, <code>UnsetDefaults</code> in <code>internal/profile/manifest.go</code>.</td><td>High</td><td>A new MCP scalar gets a default that differs from unset, or a consumer needs to tell unset from the default in <code>diff</code></td></tr>
 <tr><td class="nw">D-64</td><td class="nw">2026-10-10</td><td><strong><code>account add</code> and <code>account rm</code> print a warning when a save drops comments. It goes to stderr after the write and says <code>wrote &lt;path&gt; without its comments</code>, with the backup path. It appears only when the write happens and the file that was read had a comment. <code>account rm --json</code> writes a JSON document of kind <code>account-rm</code>. It has <code>name</code>, <code>config_dir</code>, <code>was_default</code>, <code>directory_deleted</code> and <code>comments_dropped</code>. <code>account add --json</code> also has <code>comments_dropped</code>. Errors keep their text and exit codes.</strong></td><td>Follow-up to D-62. The save in D-62 dropped comments without a word, and <code>account rm</code> ignored <code>--json</code>. Code: <code>writableConfig.warnCommentsDropped</code> in <code>internal/cli/launcher/session.go</code>. Tests: <code>go test ./internal/cli/launcher -run Account</code>.</td><td>High</td><td>Comment-preserving TOML edit replaces the re-encoding</td></tr>
 <tr><td class="nw">D-65</td><td class="nw">2026-10-14</td><td><strong><code>run --install-missing</code> installs the plugins that a profile lists and claude does not. Amends the "never install silently" rule of <code>launcher.md</code> and <code>workflows.md</code>: it is opt-in, never silent, and never a default or a config key.</strong> A bare flag installs all missing plugins. <code>--install-missing=id,id</code> installs only the named plugins, each of which must be in <code>plugins.include</code>. In a terminal, ccshelf asks first (default no). <code>--yes</code> skips the question, also for a bare flag. Without a terminal and without <code>--yes</code>, it exits 2. <strong>Accepted risk (user decision):</strong> a bare flag with <code>--yes</code> installs plugins that no person read at that time. The trust check of the profile closure is the only gate, and it never meant consent to install code. Each command is printed first. It installs only from a marketplace that is already added and listed once (never <code>npm</code>, never <code>--marketplace</code>, never <code>-y</code>), lists and installs from the cache directory so a project cannot shadow a marketplace (SR3), refuses a profile that has a project-source file, and runs after the trust check. A refused or failed install is a warning and the run goes on as without the flag. <code>dry-run</code> has no such flag.</td><td>The user asked for it. An adversarial review (Opus subagent) found that install ran in the project directory, that a failed install aborted instead of degrading (R3), and that project sources were not guarded. The reviewer also warned that a bare flag with <code>--yes</code> installs unread code. The user chose to allow it. The other findings are fixed in the change.</td><td>User; behavior <span class="U">U</span> (not compiled or run in the authoring sandbox)</td><td>A report of a profile that installed something unexpected, or a Claude Code change to <code>plugin install</code></td></tr>
+<tr><td class="nw">D-66</td><td class="nw">2026-12-22</td><td><strong><code>catalog init</code> pins an untouched workflow without <code>--force</code>. Amends the rule that init never changes an existing file without <code>--force</code>.</strong> With both <code>--ccshelf-ref</code> and <code>--ccshelf-version</code>, a re-run rewrites a workflow only if it is byte-identical (LF or CRLF) to the output of the generator with the placeholder pin. It leaves an edited workflow alone and prints a note. <code>--force</code> never replaces a sidecar or <code>marketplace.json</code>.</td><td>User decision. The old advice to re-run did nothing, and <code>--force</code> reset completed sidecars (reproduced). Tests: <code>internal/scaffold/repin_test.go</code>.</td><td>User</td><td>The templates change often: files from an older release then no longer match</td></tr>
+<tr><td class="nw">D-67</td><td class="nw">2026-12-22</td><td><strong>Opt-in <code>[update] require_signature</code> (default false) for manual and automatic updates.</strong> No flag turns it off. An error outside <code>[update]</code> keeps the <code>[update]</code> settings and warns. An unreadable <code>[update]</code> stops the update before any network call.</td><td>User decision for the key. Before, any configuration error sent the update to the public upstream and its signer (reproduced).</td><td>User</td><td>cosign becomes a default requirement</td></tr>
+<tr><td class="nw">D-68</td><td class="nw">2026-12-22</td><td><strong>Amends D-51:</strong> a <code>dir</code> source path may not contain <code>$PWD</code> or <code>$OLDPWD</code> at any position, and any variable in the path counts as weakening. A <code>dir</code> source that is unavailable warns, as a <code>git</code> source does, and the other sources still load.</td><td><code>/$PWD/x</code> passed the D-51 check and expanded to the working directory (SR2). One unset variable stopped every command (reproduced).</td><td>High</td><td>The warnings prove noisy</td></tr>
+<tr><td class="nw">D-69</td><td class="nw">2026-12-22</td><td><strong>The lockfile key of a project profile includes a hash of the repository path.</strong> An old entry never matches, so each project profile needs trust once more.</td><td>Two repositories with the same profile name replaced the entry of each other at each switch (reproduced). It fails closed.</td><td>High</td><td>Users move repositories often</td></tr>
+<tr><td class="nw">D-70</td><td class="nw">2026-12-22</td><td><strong><code>on_blocked</code> also covers an included plugin that managed <code>enabledPlugins</code> sets to false.</strong> <code>run</code> warns, or exits 3 with <code>on_blocked = "fail"</code>.</td><td><code>doctor</code> reported this state as an error and <code>run</code> said nothing. Tested with the fake <code>claude</code> only.</td><td>Medium</td><td>A managed <code>false</code> stops winning over <code>--settings</code></td></tr>
+<tr><td class="nw">D-71</td><td class="nw">2026-12-22</td><td><strong>CAT042 treats a plugin's <code>bin/</code> directory as executable content and reads CODEOWNERS wildcards that GitHub does not document in both ways.</strong> A path passes only if both readings give it to the platform owners. Lint also follows symlinks to such content.</td><td>The plugins reference puts <code>bin/</code> on the PATH of the Bash tool <span class="V">V</span>. GitHub documents only <code>docs/*</code> as non-recursive.</td><td>High for <code>bin/</code>, medium for wildcards</td><td>GitHub documents the semantics</td></tr>
+<tr><td class="nw">D-72</td><td class="nw">2026-12-22</td><td><strong>Prompts also need a terminal on stderr.</strong> A redirected stderr gets no color, unless <code>ui.color</code> is <code>always</code>.</td><td>Prompts and escape codes went into log files while the process waited (reproduced).</td><td>High</td><td>A user needs prompts with stderr redirected</td></tr>
 </tbody></table>
 <h3 id="decisions-superseded-or-corrected">Superseded or corrected</h3>
 <table><thead><tr><th>ID</th><th>Was</th><th>Replaced by</th></tr></thead><tbody>
@@ -458,7 +465,7 @@ draw(false);
 <li class="task"><label><input type="checkbox" checked> MVP catalog: lint (owner, status, when_to_use) and a generated CATALOG.md</label></li>
 <li class="task"><label><input type="checkbox" checked> Nightly real-claude smoke test before any release</label></li>
 <li class="task"><label><input type="checkbox" checked> Built ahead of the evidence (see D-22): accounts, trust lockfile and git/plugin sources, compiled bundles, recommend, shell-init, static site, doctor, usage analytics.</label></li>
-<li class="task"><label><input type="checkbox"> Not built yet: the taxonomy and the Analytics join beyond the OTel and usage-API reader, and the marketplace-source check for plugin sources (the hook exists, the launcher does not pass it yet)</label></li>
+<li class="task"><label><input type="checkbox"> Not built yet: the taxonomy and the Analytics join beyond the OTel and usage-API reader</label></li>
 </ul>
 </section>
 
@@ -476,10 +483,10 @@ draw(false);
 <tr><td><strong>Tool repo</strong></td><td>This public repo: the Go source, schemas, docs, releases, the reusable Action and a starter template. Never holds org data.</td></tr>
 <tr><td><strong>Org data repo</strong></td><td>An adopting org's private repo (GHE Cloud or Server) holding its marketplace, plugins, profiles, sidecars, org config and CI. Also called the "profile catalog repo" in conversation.</td></tr>
 <tr><td><strong>Account</strong></td><td>A Claude Code identity and data directory (a separate <code>CLAUDE_CONFIG_DIR</code>). An independent axis from profiles: a profile chooses what is active, an account chooses who you are.</td></tr>
-<tr><td><strong>Profile source</strong></td><td>Where profile files come from: <code>dir</code> (the MVP), then <code>git</code> (after SR2), then <code>plugin</code>. Config key <code>[[sources]]</code> in the user's <code>config.toml</code>.</td></tr>
+<tr><td><strong>Profile source</strong></td><td>Where profile files come from: <code>dir</code>, <code>git</code> or <code>plugin</code>. Config key <code>[[sources]]</code> in the user's <code>config.toml</code>.</td></tr>
 <tr><td><strong>Masking</strong></td><td>Setting <code>enabledPlugins: false</code> (per plugin) in a generated <code>--settings</code> file for every installed plugin the profile doesn't list.</td></tr>
 <tr><td><strong>Capability</strong></td><td>One thing the launcher needs from Claude Code (settings masking, strict MCP config, <code>--plugin-dir</code>, ...). It probes each one and degrades per feature when managed policy blocks it.</td></tr>
-<tr><td><strong>Launcher, <code>core</code>, catalog (modules)</strong></td><td>The three Go packages in the tool repo: <code>profiles/</code> (launcher), <code>core/</code> (shared parsing and resolution) and <code>catalog/</code>.</td></tr>
+<tr><td><strong>Launcher, <code>core</code>, catalog (modules)</strong></td><td>The parts of the tool: the launcher, the catalog and the code they share. They are not three directories. All are packages under <code>internal/</code> (see <a href="#architecture">design/architecture.md</a>). <code>core</code> is the design name for the shared code.</td></tr>
 </tbody></table>
 </section>
 
@@ -487,13 +494,14 @@ draw(false);
 <h2>Architecture</h2>
 <p>Code layout of the tool repo, design principles and the Go stack. For the org data repo see <a href="#catalog">catalog-and-org-repo.md</a>.</p>
 <h3 id="architecture-code-layout-and-principles">Code layout and principles</h3>
-<p>One Go module builds one binary. The module has three packages, and none depends on another except on <code>core</code>:</p>
+<p>One Go module builds one binary. The <code>main</code> package is <code>cmd/ccshelf</code>, and all logic is in packages under <code>internal/</code>. The module has no public API. The packages, by part:</p>
 <ul>
-<li><code>core/</code>: read <code>marketplace.json</code> and installed state (<code>claude plugin list --json</code> for installed plugins, <code>--available</code> when the catalog needs uninstalled ones), resolve sets. Pure, no side effects.</li>
-<li><code>profiles/</code>: local per-terminal launcher. Depends on <code>core</code>.</li>
-<li><code>catalog/</code>: metadata lint + static catalog site, runs in CI. Depends on <code>core</code>.</li>
+<li><strong>Command line:</strong> <code>cli</code> (command tree and help), with <code>cli/clicore</code>, <code>cli/launcher</code>, <code>cli/orgcmd</code> and <code>cli/updatecmd</code>. <code>ui</code> handles prompts, output and exit codes.</li>
+<li><strong>Launcher:</strong> <code>profile</code>, <code>settings</code>, <code>envpolicy</code>, <code>cache</code>, <code>trust</code>, <code>policy</code>, <code>claude</code>, <code>config</code>, <code>account</code> and <code>shellinit</code>.</li>
+<li><strong>Catalog and org data repo:</strong> <code>catalog</code>, <code>marketplace</code>, <code>orgconfig</code>, <code>bundles</code>, <code>doctor</code>, <code>recommend</code>, <code>analytics</code> and <code>scaffold</code>.</li>
+<li><strong>Other:</strong> <code>update</code>, <code>version</code>, and the test-only <code>e2e</code> and <code>testutil</code>.</li>
 </ul>
-<p>Separate releases. Git plus CI is the registry. There is no server or database. <code>internal/update</code> (with <code>internal/cli/updatecmd</code>) implements the verified self-update. See <a href="#update">update.md</a>.</p>
+<p>Git plus CI is the registry. There is no server or database. <code>internal/update</code> (with <code>internal/cli/updatecmd</code>) implements the verified self-update. See <a href="#update">update.md</a>.</p>
 <h4 id="architecture-design-principles">Design principles</h4>
 <ol>
 <li><strong>Never write shared state</strong> (<code>~/.claude/settings.json</code>, <code>~/.claude.json</code>, plugin cache). The launcher writes only its own generated files (content-addressed, in its own cache dir, see <a href="#platform">platform.md</a>) and starts <code>claude</code>. This is what makes concurrent terminals safe and what mcpick-style tools probably lack <span class="U">U</span>.</li>
@@ -503,18 +511,19 @@ draw(false);
 <li><strong>Catalog is derived</strong>, never a second source of truth: <code>marketplace.json</code> + per-plugin sidecar files + git data.</li>
 <li><strong>Lead the pitch with routing quality and clutter</strong>, not token cost.</li>
 </ol>
-<h3 id="architecture-go-stack-choices-proposed">Go stack choices (proposed)</h3>
+<h3 id="architecture-go-stack">Go stack</h3>
 <ul>
-<li>One <code>ccshelf</code> binary with subcommands (project and command name <code>ccshelf</code>, see <a href="#project">project.md</a>). Cobra or a small stdlib-based CLI parser. Stdlib <code>os/exec</code>, <code>encoding/json</code>, <code>html/template</code>, <code>embed</code>.</li>
-<li>TOML: a maintained library (<code>pelletier/go-toml/v2</code> or <code>BurntSushi/toml</code>). Pick one that preserves useful error positions.</li>
-<li>JSON Schema validation for manifests: a Go validator library, with schemas in <code>schema/</code> shared with editors.</li>
+<li>One <code>ccshelf</code> binary with subcommands (project and command name <code>ccshelf</code>, see <a href="#project">project.md</a>). The command tree uses <code>cobra</code> (with <code>pflag</code>). <code>golang.org/x/term</code> and <code>golang.org/x/sys</code> handle the terminal and the platform calls. The rest is the standard library.</li>
+<li>TOML: <code>github.com/pelletier/go-toml/v2</code>.</li>
+<li>The JSON Schemas in <code>schema/</code> are for editors. ccshelf validates files with its own Go code, and tests compare the two.</li>
 <li>Git access for <code>git</code> sources: shell out to the user's <code>git</code> (inherits credential helper/SSH config, important for GHE) rather than embedding a git library.</li>
-<li>Catalog frontend: generated static HTML plus one small vanilla JS file for filtering. Data in <code>catalog.json</code>.</li>
-<li>Release: <code>goreleaser</code>. CI matrix on <code>macos-latest</code>, <code>ubuntu-latest</code>, <code>windows-latest</code> (see <a href="#platform">platform.md</a>).</li>
-<li>Tests: golden files for generated settings, a fake <code>claude</code> binary built from <code>testdata/</code>, opt-in real-<code>claude</code> integration test.</li>
+<li>Catalog frontend: generated static HTML. Data in <code>catalog.json</code>.</li>
+<li>Release: <code>goreleaser</code>. CI runs the tests on macOS, Linux and Windows runners (see <a href="#platform">platform.md</a>).</li>
+<li>Tests: golden files for generated settings, a fake <code>claude</code> binary (<code>internal/testutil/fakeclaude</code>), opt-in real-<code>claude</code> integration test.</li>
+<li>CONTRIBUTING.md lists the dependencies and the rules for them.</li>
 </ul>
 <h3 id="architecture-repo-layout">Repo layout</h3>
-<p>Tool repo (this one): <code>core/ profiles/ catalog/ schema/ action/ site/ examples/ docs/</code>. Org data repo: see <a href="#catalog">catalog-and-org-repo.md</a>, "Layout".</p>
+<p>Tool repo (this one): <code>cmd/ internal/ schema/ action/ scripts/ site/ examples/ docs/</code>. Org data repo: see <a href="#catalog">catalog-and-org-repo.md</a>, "Layout".</p>
 </section>
 
 <section id="launcher">
@@ -532,14 +541,13 @@ draw(false);
 </ul></li>
 <li><strong>Look at the machine</strong> (read-only):
 <ul>
-<li><code>claude --version</code> for feature gating.</li>
 <li><code>claude plugin list --json</code> for installed plugin ids, install paths and scopes.</li>
 <li>Managed-settings files and other policy signals.</li>
-<li>Report profile plugins that aren't installed, with the install command. Never install silently. With <code>run --install-missing[=id,id]</code> (D-65), print the install commands, ask (or take <code>--yes</code>), then run <code>claude plugin install --scope user &lt;id&gt;</code> for each plugin whose marketplace is already added.</li>
+<li>Report profile plugins that aren't installed, with the install command. Never install silently. With <code>run --install-missing[=id,id]</code> (D-65), print the install commands, ask (or take <code>--yes</code>), then run <code>claude plugin install --scope user &lt;id&gt;</code> for each plugin whose marketplace is already added. The policy check comes first: ccshelf does not install a plugin that managed policy blocks, and installs nothing when policy stops the launch.</li>
 </ul></li>
 <li><strong>Compile into generated files</strong>:
 <ul>
-<li>A settings file. Its <code>enabledPlugins</code> sets <code>false</code> for every installed plugin not in the profile (default-deny, regenerated each run so new installs don't leak). It sets <code>true</code> for the profile's plugins (whether <code>true</code> is needed is untested). The file also has <code>skillOverrides</code> for standalone skills, and <code>env</code>/<code>model</code>/<code>outputStyle</code>/<code>effort</code> defaults.</li>
+<li>A settings file. Its <code>enabledPlugins</code> sets <code>false</code> for every installed plugin not in the profile (default-deny, regenerated each run so new installs don't leak). It sets <code>true</code> for the profile's plugins (whether <code>true</code> is needed is untested). The file also has <code>skillOverrides</code> for standalone skills, and <code>env</code>/<code>model</code>/<code>outputStyle</code> defaults. <code>effort</code> is not a settings key. The launcher passes it as a flag.</li>
 <li>An MCP config file when the profile uses <code>strict</code> (its servers, or an empty list).</li>
 <li>The launcher names files by a hash of their content and writes them atomically into its cache dir, so concurrent runs share or never collide.</li>
 </ul>
@@ -552,12 +560,15 @@ draw(false);
   "env": { "CCSHELF_PROFILE": "sre" }
 }</code></pre></li>
 <li><strong>Build the command line</strong>:
-<pre><code>claude --settings &lt;cache&gt;/settings-&lt;hash&gt;.json
-       --mcp-config &lt;cache&gt;/mcp-&lt;hash&gt;.json                       # only if the profile adds MCP servers
+<pre><code>claude --mcp-config &lt;cache&gt;/mcp-&lt;hash&gt;.json                       # only if the profile adds MCP servers
+       --strict-mcp-config                                         # if the profile uses strict
+       --setting-sources project,local                             # if inherit_user_settings = false
        --append-system-prompt-file &lt;path&gt;                          # if the profile sets one
        --add-dir &lt;cache&gt;/instructions-&lt;hash&gt;                       # if the profile has instructions
-       --model opus --effort high                                  # if the profile sets them
+       --effort high                                               # if the profile sets it
+       --settings &lt;cache&gt;/settings-&lt;hash&gt;.json                     # always, and always last
        --resume                                                    # passthrough args</code></pre>
+<p>The order matters. <code>--mcp-config</code> and <code>--add-dir</code> are variadic in <code>claude</code>: each one takes every argument up to the next option. If one of them came last, <code>claude</code> would read a prompt that the user passes through as one more config file or directory, and would exit 1 <span class="R">R</span> (2.1.354). <code>--settings</code> takes exactly one value, so it always ends the generated part. The launcher does not write a <code>--</code> separator, because <code>claude</code> would then read passthrough options as text. A profile <code>model</code> is the <code>model</code> key of the settings file, not a flag.</p>
 <p>With instructions, the launcher also sets <code>CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1</code> in the environment of <code>claude</code> and in the <code>env</code> of the generated settings file. The settings entry is needed because a settings <code>env</code> value beats the process environment, and the <code>--settings</code> file beats project and user settings <span class="V">V</span> (<a href="#instr0">stage 0 addendum</a>). Managed settings beat <code>--settings</code>. If managed settings turn the variable off, the instructions do not load. The launcher cannot change that (R3). It reads the managed <code>env</code> entry of this one variable and prints a warning at launch. Other managed <code>env</code> entries are not read. The detection is best effort. It does not see server-managed settings. Under <code>managedSourcesBehavior: "merge"</code>, the reader of ccshelf lets the <code>env</code> map of a higher tier replace the whole <code>env</code> map of a lower tier. How Claude Code merges <code>env</code> across tiers is <span class="U">U</span>. A profile cannot set the variable itself, because the profile env allowlist refuses <code>CLAUDE_CODE_</code> names. A profile without instructions gets no new key. The directory <code>&lt;cache&gt;/instructions-&lt;hash&gt;</code> holds one file, <code>CLAUDE.md</code>, with the joined instructions of the profile (mode 0500 for the directory and 0400 for the file). The name carries the SHA-256 of the content. Without the variable, <code>--add-dir</code> does not load CLAUDE.md <span class="V">V</span> (<a href="#instr0">stage 0 note</a>). Claude Code can edit an added directory <span class="V">V</span>. The launcher builds the directory read-only (directory mode 0500, file mode 0400; on Windows the file gets the read-only attribute and the directory stays writable <span class="U">U</span>). This stops an accidental write only. The same user can change the modes. Before every launch the launcher therefore checks that the directory is a real directory (no link or junction) that the user owns, with mode 0500 on Unix, and that it holds exactly one regular file named <code>CLAUDE.md</code> (no link, mode 0400 on Unix) with the expected bytes. If the check fails, the launcher rebuilds the directory in a temporary directory and renames it into place. If the content is right and the modes are wrong, the launcher probes the cache file system with a temporary file. If the file system ignores file modes (some network and FAT file systems), the launcher accepts the directory on the content check alone, does not rebuild it (a rebuild would replace the directory under running sessions) and prints one warning that the directory is not read-only. A directory with wrong content is rebuilt on every file system. A <code>--add-dir</code> in the passthrough arguments gets a warning, because the variable also loads CLAUDE.md files from the directories that the user adds.</p>
 <p>The generated settings file hides plugins, skills, connectors and other MCP servers (<code>enabledPlugins</code>, <code>skillOverrides</code>, <code>disableClaudeAiConnectors</code>, <code>deniedMcpServers</code> with full server names). So the core path uses no sideload flags. The launcher <strong>validates the generated JSON before every launch</strong>, because Claude Code ignores an invalid settings file silently (exit 0, no message). With <code>inherit_user_settings = false</code> it adds <code>--setting-sources project,local</code> (this drops the user layer, and the launcher re-adds only what the profile sets). If policy blocks a flag or key, behavior follows <code>[policy] on_blocked</code> (<code>warn</code> drops that part, <code>fail</code> refuses).</p></li>
 <li><strong>Start <code>claude</code> and step aside</strong>: <code>exec</code> on Unix, spawn and wait on Windows (see <a href="#platform">platform.md</a>, "Starting <code>claude</code>"). Passthrough works for non-interactive use: <code>ccshelf run sre -- -p "summarize this repo"</code>.</li>
@@ -565,7 +576,7 @@ draw(false);
 </ol>
 <p>Concurrency: two terminals produce two command lines pointing at two immutable files, so neither reads anything the other wrote (tested on macOS with three parallel sessions).</p>
 <p>What breaks if Claude Code changes the instructions route: the route depends on <code>--add-dir</code>, on the variable <code>CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD</code> and on the rule that an added directory loads <code>CLAUDE.md</code>. If Claude Code removes or renames the variable, the instructions are silently absent from the session. The stage 0 runs used <code>-p</code> mode only <span class="V">V</span>. For interactive mode the docs say the same CLAUDE.md hierarchy loads, but no interactive run was made <span class="U">U</span>. The built-in Explore and Plan subagents skip CLAUDE.md, so they do not see the instructions <span class="V">V</span>. In <code>-p</code> mode without compaction, Claude Code did not read the added CLAUDE.md again during the session, not even for a subagent that started later <span class="V">V</span>. After compaction, the docs say that Claude Code re-injects the project-root CLAUDE.md from disk <span class="V">V</span>, so an added-directory CLAUDE.md may be read from disk again, and an edit during a session could then reach that session <span class="U">U</span>. The read-only directory and the check before launch repair the file for the next launch. They do not protect the running session. Open points, all <span class="U">U</span>: whether Claude Code reloads skills or rules from the added directory during a session; whether a user <code>settings.json</code> env value of 0 turns the loading off (inferred from the precedence, not run); and whether the CLAUDE.md files of project <code>permissions.additionalDirectories</code> load when the variable is set. A real-<code>claude</code> check of the init event cannot show the instructions, so the opt-in integration test must ask the model for a marker phrase.</p>
-<p>What breaks if Claude Code changes: the design depends on <code>--settings</code> honoring <code>enabledPlugins</code>, <code>skillOverrides</code>, <code>disableClaudeAiConnectors</code> and <code>deniedMcpServers</code>, and on <code>claude plugin list --json</code>. Gate on <code>claude --version</code>, and run the real-<code>claude</code> init-event test in CI against new releases.</p>
+<p>What breaks if Claude Code changes: the design depends on <code>--settings</code> honoring <code>enabledPlugins</code>, <code>skillOverrides</code>, <code>disableClaudeAiConnectors</code> and <code>deniedMcpServers</code>, and on <code>claude plugin list --json</code>. ccshelf does not read the Claude Code version and does not gate a feature on it. Run the real-<code>claude</code> init-event test against new releases.</p>
 <h3 id="launcher-2-what-is-shared-between-profiles">2. What is shared between profiles</h3>
 <p>Without an account (section 3), the launcher never sets <code>CLAUDE_CONFIG_DIR</code>, so all profiles use the same <code>~/.claude</code> and <code>~/.claude.json</code>. Profiles in one account share the rows below. Auth and parallel runs were tested. The rest is inferred from how <code>CLAUDE_CONFIG_DIR</code> is documented.</p>
 <table><thead><tr><th>Thing</th><th>Shared?</th><th>Notes</th></tr></thead><tbody>
@@ -620,7 +631,7 @@ config_dir = "~/.claude-personal"</code></pre>
 <li><strong><code>ccshelf account add &lt;name&gt;</code></strong> adds an account. The steps:
 <ol>
 <li>It checks the name: lower-case letters, digits and hyphens, at most 32. An account is a name, never a path.</li>
-<li>It checks the directory (<code>--dir</code>, default <code>~/.claude-&lt;name&gt;</code>). The directory must be absolute after <code>~</code> and <code>$VAR</code> expansion. It must not be <code>~/.claude</code>, inside it or above it. It must not go through a symlink or belong to another account. If it exists, it must be empty or already this account's directory.</li>
+<li>It checks the directory (<code>--dir</code>, default <code>~/.claude-&lt;name&gt;</code>). The directory must be absolute after <code>~</code> and <code>$VAR</code> expansion. It must not be <code>~/.claude</code>, inside it or above it. It must not go through a symlink or belong to another account. If it exists, it must be empty or already this account's directory. For another directory with content (for example one that <code>account rm</code> kept), the error tells you to add <code>config_dir</code> under <code>[accounts.&lt;name&gt;]</code> with <code>ccshelf config edit</code>.</li>
 <li>It creates the directory with mode 0700 and saves the account in <code>config.toml</code>. <code>--default</code> also sets <code>default_account</code>.</li>
 <li>It prints the one-time steps that you run yourself: start <code>claude</code> with the variable set, <code>/login</code>, then the marketplace adds (<code>--marketplace</code>, repeatable) and plugin installs (<code>--plugin name@marketplace</code>, repeatable) inside the account.</li>
 </ol></li>
@@ -729,7 +740,6 @@ on_change = "prompt"          # prompt | fail. What to do when the resolved clos
 <p>Still undecided:</p>
 <ul>
 <li>Whether the data-only plugin approach works smoothly when <code>strictKnownMarketplaces</code> or other policy applies (untested).</li>
-<li>How to report a profile that lists a plugin the user hasn't installed. Current design: report and print the install command, never install silently.</li>
 </ul>
 <h3 id="profiles-creating-profiles-ccshelf-new">Creating profiles (<code>ccshelf new</code>)</h3>
 <p><code>ccshelf new &lt;name&gt;</code> writes exactly one TOML file and nothing else. With the default <code>--scope user</code>, it goes to the user profiles directory (the XDG/APPDATA location above). With <code>--scope project</code>, it goes to the nearest Git working-tree root's <code>.ccshelf/profiles/</code> (a <code>.git</code> directory and a worktree's <code>.git</code> file both count). Outside a Git repository, <code>--scope project</code> uses the current directory. Discovery creates nothing and grants no trust.</p>
@@ -799,12 +809,13 @@ strict = true                 # Only the servers above load: every other known M
 
 # ---- Session defaults ----
 [session]
-model = "opus"                # Passed to claude as the model for this profile (optional).
+model = "opus"                # Passed to claude as the model for this profile (optional). An alias, a model name or a
+                              # provider id (for example an Amazon Bedrock ARN), at most 128 characters.
 effort = "high"               # low | medium | high | xhigh | max (optional).
 output_style = "Explanatory"  # Claude Code output style (optional). Written as outputStyle in the generated settings.
                               # Case-sensitive. A name that Claude Code does not know gives the Default style, without an error.
 append_system_prompt_file = "prompts/frontend.md"   # Appended via --append-system-prompt-file. The path must stay inside the
-                              # profile's source root (no .., no symlinks).
+                              # profile's source root (no .., no symlinks, no control or invisible formatting characters).
 inherit_user_settings = true  # true: keep your ~/.claude/settings.json and mask plugins per key.
                               # false: use --setting-sources project,local (drops user plugins,
                               # skills, MCP, hooks, model) and re-add only what the profile sets.
@@ -826,7 +837,8 @@ inherit = true                # true (default): the files come after the files o
 # ---- Policy behavior ----
 [policy]
 on_blocked = "warn"           # warn | fail. What to do when org policy blocks something the profile
-                              # needs (e.g. disableSideloadFlags). The launcher never bypasses policy.</code></pre>
+                              # needs (e.g. disableSideloadFlags, or a plugin of include that managed
+                              # enabledPlugins sets to false). The launcher never bypasses policy.</code></pre>
 <h4 id="profiles-output-style">Output style</h4>
 <p><code>session.output_style</code> sets the Claude Code output style of the session. The launcher writes it as <code>outputStyle</code> in the generated settings file, next to <code>model</code>. A command-line settings file wins over the <code>outputStyle</code> of a project <span class="V">V</span> (<a href="#style0">stage 0 note</a>). The docs rank it above the user settings too <span class="R">R</span>, but no run checked that. Managed policy settings win over the command-line settings file <span class="R">R</span>, and the launcher does not try to change that (R3).</p>
 <p>Rules:</p>
@@ -861,7 +873,7 @@ on_blocked = "warn"           # warn | fail. What to do when org policy blocks s
 <li>The resolver refuses every <code>@</code> that is followed by a character that is not white space or a backslash. Claude Code expands such a token into the content of another file. The extractor of Claude Code 2.1.295 lexes the file with a Markdown lexer, skips code and code span tokens, and runs the pattern <code>(?:^|\s)@(...)</code> on each text token <span class="V">V</span> (<a href="#instr0">stage 0 note</a>). The check does not copy the lexer. It looks at the raw characters and has no exemption for code spans, fenced blocks or other Markdown structure. Thus the tokenization does not matter. Two cases stay allowed: an <code>@</code> after a letter or a digit (an email address) and an <code>@</code> after an odd number of backslashes. The one remaining assumption is that no Markdown construct makes a text token start directly after a letter or a digit that precedes the <code>@</code> in the raw text <span class="R">R</span>. A differential run against the extractor supports it.</li>
 <li>The check refuses the character references <code>&amp;#64;</code>, <code>&amp;#x40;</code> and <code>&amp;commat;</code> too, as defense in depth.</li>
 <li>Limitation: the rule refuses <code>@</code> inside code too. Write <code>\@types/node</code> or <code>\@property</code> to keep the character. Inside code the backslash stays visible. A later change may relax the rule when evidence supports it.</li>
-<li>The resolver also refuses a file with a leading byte order mark, with a first line of <code>---</code> (front matter, which Claude Code reads in memory files), or with a carriage return that is not part of a CRLF line end. Each message names the line and what to change.</li>
+<li>The resolver also refuses a file that is not valid UTF-8, a file with a leading byte order mark, a file with a first line of <code>---</code> (front matter, which Claude Code reads in memory files), and a file with a carriage return that is not part of a CRLF line end. Each message names the line and what to change.</li>
 <li>The resolver runs the check on each file and again on the joined text, because a fence can start in one file and end in the next.</li>
 <li>The generated <code>CLAUDE.md</code> starts with the line <code># Instructions from the ccshelf profile &lt;name&gt;</code> and a blank line. The header keeps the file from starting with front matter. The closure holds the header as the item <code>00 header</code>, so a new header text needs trust again. The size limit does not count the header.</li>
 <li>A project profile may not set <code>[instructions]</code>, and it may not extend a profile of another kind that sets it (SR2).</li>
@@ -876,9 +888,9 @@ on_blocked = "warn"           # warn | fail. What to do when org policy blocks s
 <p>Command set and the interactive and flag-based interaction model (R6).</p>
 <h3 id="cli-cli-sketch">CLI sketch</h3>
 <ul>
-<li><code>run &lt;profile&gt; [--refresh] [-- claude args]</code> (<code>--refresh</code> checks tracked branches for a new commit now)</li>
+<li><code>run [--refresh] &lt;profile&gt; [-- claude args]</code> (<code>--refresh</code> checks tracked branches for a new commit now). Flags of ccshelf go before the profile name</li>
 <li><code>ls</code></li>
-<li><code>show &lt;p&gt;</code> (resolved closure, overrides, token estimate)</li>
+<li><code>show &lt;p&gt;</code> (resolved closure and overrides. A token estimate is not built)</li>
 <li><code>diff &lt;a&gt; &lt;b&gt;</code></li>
 <li><code>dry-run &lt;p&gt;</code> (prints exact <code>claude</code> command)</li>
 <li><code>init</code> (create config, optionally from an org data repo URL, pinned with <code>--ref</code> or tracking <code>--branch</code>)</li>
@@ -904,7 +916,7 @@ on_blocked = "warn"           # warn | fail. What to do when org policy blocks s
 <li><strong>Flags are the contract.</strong> Every command is fully usable with flags and arguments alone, for scripts, CI, shell aliases and documentation. Interactive mode is an additional front-end over the same command definitions, never the only way to do something.</li>
 <li><strong>When interactive mode is used.</strong> Only when all of these are true:
 <ul>
-<li>both stdin and stdout are terminals</li>
+<li>stdin, stdout and stderr are all terminals (prompts go to stderr)</li>
 <li><code>--no-interactive</code> is not set</li>
 <li>the <code>CI</code> environment variable is not set</li>
 <li>the terminal is not <code>dumb</code>.</li>
@@ -917,13 +929,20 @@ on_blocked = "warn"           # warn | fail. What to do when org policy blocks s
 <li><strong>Machine-readable output.</strong>
 <ul>
 <li>Read commands (<code>ls</code>, <code>show</code>, <code>search</code>, <code>doctor</code>, <code>diff</code>) support <code>--json</code> (stable schema, versioned) and a plain text format.</li>
-<li><code>show --json</code> and <code>diff</code> use the effective value of a field that a profile does not set. In <code>mcp</code>, <code>claudeai_connectors</code> is <code>keep</code> and <code>strict</code> is <code>false</code>, and the <code>defaults</code> array lists the fields that fell back to these values. A profile that leaves a field unset and a profile that sets the default value give the same <code>diff</code> result.</li>
+<li><code>show --json</code> and <code>diff</code> use the effective value of a field that a profile does not set. In <code>mcp</code>, <code>claudeai_connectors</code> is <code>keep</code> and <code>strict</code> is <code>false</code>, and the <code>defaults</code> array lists the fields that fell back to these values. A profile that leaves a field unset and a profile that sets the default value give the same <code>diff</code> result. <code>diff</code> also compares the definition of each MCP server and the value of each environment variable that both profiles have. It prints only the name of an entry that differs (<code>changed</code> in <code>--json</code>), never the value.</li>
 <li>The CLI honors <code>NO_COLOR</code> and <code>--no-color</code>.</li>
+<li>When stderr is not a terminal, the CLI writes no color codes to it, unless <code>ui.color</code> is <code>always</code>.</li>
 <li>Color is never the only carrier of meaning.</li>
 <li><code>--plain</code> gives a line-oriented prompt mode for screen readers and dumb terminals.</li>
 </ul></li>
 <li><strong>Stable exit codes</strong> (0 success, 1 failure, 2 usage error, 3 blocked by policy, 4 needs trust, 130 interrupted), documented, so scripts can react.</li>
-<li><strong>Shell completion</strong> for bash, zsh, fish and PowerShell comes from the same command definitions.</li>
+<li><strong>Shell completion</strong> for bash, zsh, fish and PowerShell comes from the same command definitions. It also completes profile and account names:
+<ul>
+<li>It reads the configuration, local directory sources and a trusted project folder only. It does not fetch, prompt or write.</li>
+<li>It does not offer the profiles of <code>git</code> or <code>plugin</code> sources.</li>
+<li>An error gives no candidates.</li>
+</ul></li>
+<li><strong>Command groups.</strong> A group such as <code>account</code> or <code>config source</code> prints its help when it has no argument. An unknown subcommand exits 2.</li>
 </ol>
 <h4 id="cli-keyboard-prompts-d-46">Keyboard prompts (D-46)</h4>
 <p><code>Select</code> and <code>MultiSelect</code> questions use an inline keyboard picker when stdin is a capable, file-backed terminal. The keys:</p>
@@ -951,12 +970,13 @@ on_blocked = "warn"           # warn | fail. What to do when org policy blocks s
 <p>The full <code>init</code> and <code>new</code> wizards gather only what flags did not provide. Then they print a sanitized summary of exactly what they will write and ask a <strong>default-no</strong> confirmation (<code>Write this configuration?</code>, <code>Create this profile? (does not grant trust)</code>). The command-local <code>--yes</code> answers only that write question. It never accepts trust, and on its own it neither starts nor suppresses the wizard. Declining, aborting or cancelling before the gate writes nothing (the wizard re-checks a canceled read immediately before the first write). A declined confirmation is a failure with the command's own message (<code>canceled: nothing was written</code> for <code>new</code>, <code>configuration not written</code> for <code>init</code>). An abort or cancel keeps the interrupted code.</p>
 <p>The equivalent command replays the run prompt-free:</p>
 <ul>
-<li><code>init</code> records <code>--update-mode &lt;effective&gt; --yes</code> (plus <code>--force</code> and <code>--config</code> when used).</li>
+<li><code>init</code> records <code>--update-mode &lt;effective&gt; --yes</code> (plus <code>--force</code> when used).</li>
 <li><code>new</code> records <code>--scope</code>, <code>--yes</code> and <code>--no-interactive</code> with its content flags.</li>
 </ul>
+<p>Every equivalent command repeats <code>--config</code> when it was given.</p>
 <p>A partial-flag run prints no equivalent command because it asked nothing.</p>
 <h4 id="cli-config-change-the-configuration-after-init-d-50"><code>config</code>: change the configuration after <code>init</code> (D-50)</h4>
-<p><code>init</code> stays the only command that creates <code>config.toml</code> (and the only one that replaces a whole file, with <code>--force</code>). Everything after setup goes through <code>ccshelf config</code>, which works with flags alone:</p>
+<p><code>init</code> stays the only command that creates <code>config.toml</code> (and the only one that replaces a whole file, with <code>--force</code>). <code>init --force</code> keeps the previous file as <code>config.toml.bak</code>, also when that file is invalid. It keeps the <code>[update]</code> section and names the other settings that it drops. When the file is invalid, it cannot name them, and it keeps <code>[update]</code> only if it can read that section. <code>init</code> checks the sources and the account before it writes anything. Everything after setup goes through <code>ccshelf config</code>, which works with flags alone:</p>
 <ul>
 <li><code>config path</code></li>
 <li><code>config show</code> (sources numbered from 1, <code>--json</code> kind <code>config</code>)</li>
@@ -979,6 +999,7 @@ on_blocked = "warn"           # warn | fail. What to do when org policy blocks s
 <li><code>trust.require_pin</code> turned off</li>
 <li><code>trust.trust_project_profiles</code> turned on</li>
 <li><code>update.mode</code> set to <code>install</code></li>
+<li><code>update.require_signature</code> turned off</li>
 <li>a new or re-pinned git source whose ref is not a tag or full commit id (possible only while <code>require_pin</code> is off)</li>
 <li>a git source that is added with <code>--branch</code>, or switched to a branch or to another branch (D-55). The branch can move, but every new commit still needs trust.</li>
 </ul>
@@ -990,7 +1011,7 @@ on_blocked = "warn"           # warn | fail. What to do when org policy blocks s
 <li>a new <code>update.asset_hosts</code> entry</li>
 <li>the <code>marketplace</code> of an existing plugin source</li>
 <li>the URL of an existing git source (compared by position when the number of sources is unchanged, so a removal is not flagged, but a one-step swap of sources is flagged, conservatively)</li>
-<li>any new <code>dir</code> source whose path starts with <code>$</code> (the variable is read at every run).</li>
+<li>any new <code>dir</code> source whose path contains a variable, anywhere in the path (ccshelf reads the variable at every run).</li>
 </ul>
 <p>These changes are not weakening:</p>
 <ul>
@@ -999,6 +1020,8 @@ on_blocked = "warn"           # warn | fail. What to do when org policy blocks s
 <li>removing a source</li>
 <li>adding a pinned source (a new source still needs trust before any of its profiles run).</li>
 </ul></li>
+<li><strong>Unavailable <code>dir</code> sources.</strong> <code>config source add</code> and <code>init</code> accept a <code>dir</code> source whose variable is not set or whose folder does not exist, and print a warning. In a later command such a source is unavailable, like a git source that cannot be fetched: the command prints a warning and the other sources still work.</li>
+<li><strong>Missing <code>--config</code> file.</strong> A command that only reads the configuration uses the defaults when the file does not exist. It prints a warning when <code>--config</code> names that file. The exit code does not change.</li>
 <li><strong>Branches (D-55).</strong> <code>init --git-url</code>, <code>config source add --git-url</code> and <code>config source pin</code> take <code>--branch &lt;name&gt;</code> instead of <code>--ref</code>. Giving both is a usage error (exit 2). <code>pin</code> can switch a source between a tag or commit and a branch, and it clears the other key. In a wizard, the question for a tag or commit also accepts <code>branch:NAME</code>, and the printed equivalent command uses <code>--branch</code>. <code>init</code> also prints the weakening warning for a branch. It never asks for <code>--yes</code> because of it, because <code>init</code> keeps its meaning for <code>--yes</code> (the write in the full wizard). <code>run</code> and <code>dry-run</code> take <code>--refresh</code> (see <a href="#profiles">profiles.md</a>, "Tracking a branch"). <code>trust.branch_check_interval</code> takes a duration from 1h to 8760h and is not a weakening change.</li>
 <li><strong>Files.</strong>
 <ul>
@@ -1248,13 +1271,20 @@ mcp_registry = "mcp/registry.toml"</code></pre>
 /ccshelf.toml               @acme/platform
 /bundles/                          @acme/platform
 /.github/                          @acme/platform   # workflows and CODEOWNERS themselves; without this a plugin team can edit them
-/plugins/*/hooks/                  @acme/platform   # hooks and MCP in plugins are code on developer machines
-/plugins/*/.mcp.json               @acme/platform
 
 # each team owns its plugin source
 /plugins/design-kit/               @acme/web
-/plugins/sre-kit/                  @acme/sre</code></pre>
+/plugins/sre-kit/                  @acme/sre
+
+# plugin content that is code on developer machines; last, because the last matching rule wins
+/plugins/*/hooks/                  @acme/platform
+/plugins/*/.mcp.json               @acme/platform
+/plugins/*/.lsp.json               @acme/platform
+/plugins/*/monitors/               @acme/platform
+/plugins/*/bin/                    @acme/platform   # Claude Code adds bin/ to the PATH of the Bash tool {V}
+/plugins/*/.claude-plugin/         @acme/platform   # a manifest can declare hooks and servers inline</code></pre>
 <p><code>ccshelf catalog init</code> writes this file for a new repo (see below). <code>ccshelf lint</code> can check that every <code>plugins/&lt;name&gt;/</code> folder has a <code>CODEOWNERS</code> line and that the sidecar <code>owner</code> matches it. Note that listing several owners on one <code>CODEOWNERS</code> line requires approval from any one of them. To require both teams, use branch-protection rules or rulesets.</p>
+<p>With <code>lint.platform_owners</code> set, CAT042 reports plugin files that run code and can miss platform review: hooks, MCP, LSP and monitor configuration (also when the marketplace entry names the file), the scripts they run, and <code>bin/</code>. When such a path goes through a symlink, lint checks the link and the path that it leads to, because Git stores the link as a file. GitHub documents that <code>docs/*</code> does not reach nested files <span class="V">V</span>. It does not document this for a last segment such as <code>sre-*</code> <span class="V">V</span>. For such a pattern, lint accepts a path only when both readings give it to a platform owner.</p>
 <h3 id="catalog-ci-workflows-thin-wrappers-around-the-pinned-tool">CI workflows (thin wrappers around the pinned tool)</h3>
 <table><thead><tr><th>Workflow</th><th>Trigger</th><th>Steps</th></tr></thead><tbody>
 <tr><td><code>validate.yml</code></td><td>pull request</td><td><code>claude plugin validate .</code>, <code>ccshelf lint</code>, <code>ccshelf compile --check</code>, then <code>ccshelf catalog build</code> and upload the preview as an artifact</td></tr>
@@ -1265,7 +1295,7 @@ mcp_registry = "mcp/registry.toml"</code></pre>
 <p>All steps call the same pinned binary from the public tool repo (R2, R5), through the Action or a release download (see "Reusable CI" above).</p>
 <p><strong>Workflow security (SR5).</strong> The rules for these workflows (permissions, secrets, <code>${{ }}</code> handling, review rulesets, catalog rendering and PR previews) are in <a href="#security">security.md</a>, SR5.</p>
 <h3 id="catalog-setting-up-the-data-repo-ccshelf-catalog-init-decided-2026-10-06-d-41">Setting up the data repo: <code>ccshelf catalog init</code> (decided 2026-10-06, D-41)</h3>
-<p><code>ccshelf catalog init [dir]</code> bootstraps a <strong>new</strong> org data repo in an empty directory. Or it retrofits an <strong>existing</strong> marketplace repo (one that has <code>.claude-plugin/marketplace.json</code> and/or <code>plugins/</code>) without changing anything that is already there. It is the organization's one-time setup. <code>ccshelf init</code> stays each developer's own configuration. The behavior below is implemented, and unit, golden and end-to-end tests cover it.</p>
+<p><code>ccshelf catalog init [dir]</code> bootstraps a <strong>new</strong> org data repo in an empty directory. Or it retrofits an <strong>existing</strong> marketplace repo (one that has <code>.claude-plugin/marketplace.json</code> and/or <code>plugins/</code>) without changing anything that is already there, except to pin a workflow that nobody edited (below). It is the organization's one-time setup. <code>ccshelf init</code> stays each developer's own configuration. The behavior below is implemented, and unit, golden and end-to-end tests cover it.</p>
 <h4 id="catalog-modes-and-the-plan">Modes and the plan</h4>
 <p>The command detects the mode:</p>
 <ul>
@@ -1275,11 +1305,11 @@ mcp_registry = "mcp/registry.toml"</code></pre>
 <p><code>--mode new|adopt</code> forces the mode (<code>new</code> on a directory with content is a usage error). The command always builds a <strong>plan</strong> first and prints it, one line per file. Then (without <code>--dry-run</code>) it writes the plan:</p>
 <table><thead><tr><th>Action</th><th>Meaning</th></tr></thead><tbody>
 <tr><td><code>create</code></td><td>The file does not exist. The command writes it (mode 0644, directories 0755, LF endings, no timestamps).</td></tr>
-<tr><td><code>skip-exists</code></td><td>The file exists and is left alone. The reason says <code>up to date</code> when it already equals what would be written, else <code>exists; left alone</code> (or <code>never rewritten</code> for <code>marketplace.json</code>).</td></tr>
+<tr><td><code>skip-exists</code></td><td>The file exists and is left alone. The reason says <code>up to date</code> when it already equals what would be written, else <code>exists; left alone</code> (or <code>never rewritten</code> for <code>marketplace.json</code> and sidecars).</td></tr>
 <tr><td><code>needs-merge</code></td><td><code>.github/CODEOWNERS</code> (or the CODEOWNERS that GitHub reads from the root or <code>docs/</code>), <code>.gitattributes</code> or <code>.gitignore</code> exists and lacks generated rules or lines. The file is not touched. The lines to add are in the plan and, with <code>--write-suggestions</code>, in <code>&lt;file&gt;.ccshelf-suggested</code> next to it. For CODEOWNERS the check is semantic (an existing catch-all <code>*</code> owned by a platform owner already covers the platform paths). The suggestion tells you to put a missing catch-all at the <strong>top</strong> of the file, because GitHub applies the last matching rule.</td></tr>
-<tr><td><code>overwrite</code></td><td>Only with <code>--force</code>: the old bytes are first saved as <code>&lt;file&gt;.bak</code> (an existing <code>.bak</code> stops the run), then the file is replaced atomically. <code>marketplace.json</code> is never rewritten, even with <code>--force</code>.</td></tr>
+<tr><td><code>overwrite</code></td><td>With <code>--force</code>, or for a re-pin (below): the old bytes are first saved as <code>&lt;file&gt;.bak</code> (an existing <code>.bak</code> stops the run), then the file is replaced atomically. <code>marketplace.json</code> and sidecars are never rewritten, even with <code>--force</code>.</td></tr>
 </tbody></table>
-<p>Adopt mode never edits, appends to or deletes an existing file. It creates only missing files, and the second run with the same flags changes nothing and says <code>nothing to do</code>. A re-run without the value flags works as well, because the command reads the values back from the existing <code>marketplace.json</code> and <code>ccshelf.toml</code>. A re-run after adding plugins creates their sidecars and suggests their CODEOWNERS lines. That is how you keep the generated files up to date:</p>
+<p>Adopt mode never edits, appends to or deletes an existing file, with one exception: the <strong>re-pin</strong>. A run with <code>--ccshelf-ref</code> and <code>--ccshelf-version</code> rewrites <code>validate.yml</code> or <code>catalog.yml</code> when the file is exactly what the command writes with a placeholder pin (LF or CRLF line ends, which the new file keeps). The command compares with the runner label and the branch of this run. It saves <code>&lt;file&gt;.bak</code> first, shows the change in the plan and asks for the usual confirmation. It leaves an edited workflow alone, with a note to set the pin by hand. It leaves a workflow with another real pin alone (only <code>--force</code> replaces it). While a workflow still has the placeholder pin, the command says that the setup is not complete, never <code>nothing to do</code>. It also notes an existing <code>validate.yml</code> or <code>catalog.yml</code> that does not use ccshelf. Otherwise adopt mode creates only missing files, and the second run with the same flags changes nothing and says <code>nothing to do</code>. A re-run without the value flags works as well, because the command reads the values back from the existing <code>marketplace.json</code> and <code>ccshelf.toml</code>. A re-run after adding plugins creates their sidecars and suggests their CODEOWNERS lines. That is how you keep the generated files up to date:</p>
 <ol>
 <li>Edit freely.</li>
 <li>Run it again.</li>
@@ -1332,8 +1362,8 @@ profiles/example.toml.sample          only with --example-profile: an all-commen
 <li>Put the real SHA and tag in.</li>
 <li>Delete the <code>guard</code> job and the <code>needs: guard</code> line (the TODO comment says so).</li>
 </ol>
-<p>The plan lists the TODO with the names of the workflow files that were actually written (the command leaves an existing workflow alone and does not list it). <code>ccshelf lint</code> does not read workflows or the README, so these markers are not CAT048: the guard job is the check.</p>
-<p><code>--runner-label</code> sets the fallback of <code>runs-on: ${{ vars.RUNNER_LABEL || '&lt;label&gt;' }}</code>. <code>--default-branch</code> sets <code>branches:</code> of <code>catalog.yml</code>, and the README names it. Its default is <code>main</code>. In adopt mode the default is the branch of the existing repository. The command reads it read-only from <code>origin/HEAD</code>, else <code>HEAD</code>, through the hardened git helper, and only when the target itself is a repository root. <code>validate.yml</code> runs for pull requests to any branch, and <code>release.yml</code> compares with <code>github.event.repository.default_branch</code> at run time.</p>
+<p>You can also run the command again with <code>--ccshelf-ref</code> and <code>--ccshelf-version</code> (the re-pin above). The plan lists a TODO with the names of the workflow files that were written, and one for the existing workflows that still have the placeholder pin. <code>ccshelf lint</code> does not read workflows or the README, so these markers are not CAT048: the guard job is the check.</p>
+<p><code>--runner-label</code> sets the fallback of <code>runs-on: ${{ vars.RUNNER_LABEL || '&lt;label&gt;' }}</code>. <code>--default-branch</code> sets <code>branches:</code> of <code>catalog.yml</code>, and the README names it. Its default is <code>main</code>. In adopt mode the default is the branch of the existing repository. The command reads it read-only from <code>origin/HEAD</code>, else <code>origin/main</code>, else <code>origin/master</code>, else <code>HEAD</code>, through the hardened git helper, and only when the target itself is a repository root. <code>validate.yml</code> runs for pull requests to any branch, and <code>release.yml</code> compares with <code>github.event.repository.default_branch</code> at run time.</p>
 <p>The workflows contain no host name besides the action reference, and no user value reaches a <code>run:</code> block. The only values written into YAML are the pin, the runner label and the branch, each restricted to characters that need no quoting. <code>release.yml</code> is GitHub Enterprise Server correct. It sets <code>GH_HOST</code> to the host of <code>github.server_url</code>. It passes the token both as <code>GH_TOKEN</code> and <code>GH_ENTERPRISE_TOKEN</code> (<code>gh</code> uses the first for its default host and the second for every other host). <code>catalog.yml</code> calls the REST API at <code>github.api_url</code>. A test checks the generated workflows with actionlint (and shellcheck) in every pin state.</p>
 <h4 id="catalog-safety">Safety</h4>
 <ul>
@@ -1377,7 +1407,7 @@ profiles/example.toml.sample          only with --example-profile: an all-commen
 <li><code>--git-init</code> runs <code>git init</code> without the system template directory, so no sample hooks are copied.</li>
 <li>The default-branch detection reads the repository.</li>
 </ul>
-<p>The command never commits to, fetches from or pushes the repository. <code>--git-init</code> inside the work tree of another repository still works but warns that it creates a nested repository.</p></li>
+<p>The command never commits to, fetches from or pushes the repository. <code>--git-init</code> inside the work tree of another repository still works but warns that it creates a nested repository. Without <code>--git-init</code>, a target below the root of a repository also gets a note, because GitHub ignores a <code>.github/</code> directory there.</p></li>
 </ul>
 <h4 id="catalog-single-source-of-the-templates">Single source of the templates</h4>
 <p>The templates live in <code>internal/scaffold/templates/</code> and are embedded into the binary, so they are the one source of the workflows, <code>.gitattributes</code> and <code>.gitignore</code>. The starter under <code>examples/org-data-repo/</code> keeps its own copies of exactly those files (so it stays a complete, copyable repository). A test in <code>internal/scaffold</code> fails when they drift. <code>go test ./internal/scaffold -run Example -update</code> regenerates them with the fictional <code>acme</code> parameters. The rest of the starter (plugins, profiles, CODEOWNERS with several teams, <code>ccshelf.toml</code> with <code>[protect]</code>, the README) is hand-written, and only <code>scripts/check-examples.sh</code> checks it. This is less fragile than the two alternatives:</p>
@@ -1424,6 +1454,7 @@ profiles/example.toml.sample          only with --example-profile: an all-commen
 <ul>
 <li>Every non-personal source needs explicit trust. The launcher loads org profiles only from sources already trusted by the org (a pinned git ref, an explicit git branch, later an allowlisted marketplace). Project sources (a <code>.ccshelf/</code> folder in a cloned repo) are <strong>off by default</strong>, and the user trusts them per repo (path plus hash, like direnv <code>allow</code>). A project source can never define MCP commands, env, prompt text or instructions. Otherwise a malicious repository could run code through the launcher while skipping Claude Code's own workspace trust and per-server MCP approval.</li>
 <li>The lockfile (<code>~/.config/ccshelf/lock.json</code>) hashes the <strong>fully resolved closure</strong>: the profile, its <code>extends</code> parents, the MCP registry entries it references, the prompt file bytes and the source commit SHA. A change to <code>mcp/registry.toml</code> that alters what <code>figma</code> runs changes the hash.</li>
+<li>The lockfile has one entry per profile and source. The source of a project profile includes a hash of the real path of its folder, so two repositories with a profile of the same name have separate entries. An entry from an older ccshelf without that hash never matches, and the profile needs trust once more.</li>
 <li>For a closure that includes a non-personal (org or project) source, every change needs trust again: <code>ccshelf trust &lt;profile&gt;</code> shows a diff and asks. This includes identity-only edits such as <code>description</code>, <code>when_to_use</code>, <code>model</code> or <code>effort</code>. A personal-only closure is always trusted. A closure never trusted before still prompts on a terminal.</li>
 <li>The diff lists risky items first and marks them:
 <ul>
@@ -1498,7 +1529,7 @@ profiles/example.toml.sample          only with --example-profile: an all-commen
 <ul>
 <li>Is downloaded over HTTPS without credentials.</li>
 <li>Must match the SHA-256 in <code>checksums.txt</code> of the same release.</li>
-<li>Must also pass <code>cosign verify-blob</code> against the release workflow's exact identity when cosign is installed (<code>--require-signature</code> makes cosign mandatory).</li>
+<li>Must also pass <code>cosign verify-blob</code> against the release workflow's exact identity when cosign is installed (<code>--require-signature</code> or <code>[update] require_signature = true</code> makes cosign mandatory).</li>
 <li>Is extracted as the single expected entry into a private file next to the binary.</li>
 <li>Is run once with <code>version --json</code> before it replaces anything.</li>
 <li>Never replaces a binary a package manager owns.</li>
@@ -1507,7 +1538,7 @@ profiles/example.toml.sample          only with --example-profile: an all-commen
 <p><strong>Smaller items to track:</strong></p>
 <ul>
 <li>Trust fatigue (show a risk-only summary).</li>
-<li><code>ccshelf init --org &lt;url&gt;</code> must only write source entries and never trust anything.</li>
+<li><code>ccshelf init --git-url &lt;url&gt;</code> must only write source entries and never trust anything.</li>
 <li>An account must be a name, never a path.</li>
 <li>Employer approval before the repo goes public.</li>
 <li>Outside contributors' code running in corporate CI is why SHA pinning is mandatory.</li>
@@ -1534,7 +1565,7 @@ profiles/example.toml.sample          only with --example-profile: an all-commen
 
 <section id="platform">
 <h2>Platform: GitHub, GHE and cross-platform support</h2>
-<p>Requirements R1 (macOS, Linux, Windows) and R2 (GHE Cloud and Server, GitHub Actions), with the design assessment for each. Only macOS has run the real <code>claude</code> (Stage 0). The ccshelf test suite uses a fake <code>claude</code>. It passes on macOS and, in Docker (<code>golang:1.27</code>), on Linux arm64 and amd64 (amd64 emulated), as root and as a normal user <span class="V">V</span>. Windows code compiles and vets but has never run on Windows.</p>
+<p>Requirements R1 (macOS, Linux, Windows) and R2 (GHE Cloud and Server, GitHub Actions), with the design assessment for each. Only macOS has run the real <code>claude</code> (Stage 0). The ccshelf test suite uses a fake <code>claude</code>. It passes on macOS and, in Docker (<code>golang:1.27</code>), on Linux arm64 and amd64 (amd64 emulated), as root and as a normal user <span class="V">V</span>. CI runs the test suite on a <code>windows-latest</code> runner. No developer machine has run the Windows code.</p>
 <h3 id="platform-stack-and-platform-decisions">Stack and platform decisions</h3>
 <p>Decided by the user (2026-10-06): <strong>Go</strong> for the implementation, and <strong>GitHub / GitHub Enterprise (GHE) and GitHub Actions</strong> for hosting and CI.</p>
 <h4 id="platform-what-ghe-github-actions-imply-design-assessment-not-yet-tested-against-the-user-s-ghe">What GHE + GitHub Actions imply (design assessment; not yet tested against the user's GHE)</h4>
@@ -1592,9 +1623,9 @@ profiles/example.toml.sample          only with --example-profile: an all-commen
 </ul>
 <h4 id="platform-how-it-changes-the-design">How it changes the design</h4>
 <table><thead><tr><th>Area</th><th>Unix-only assumption in earlier drafts</th><th>Change</th></tr></thead><tbody>
-<tr><td>Starting <code>claude</code></td><td><code>exec claude</code> everywhere</td><td><strong>Unix: <code>exec</code></strong>: replace the launcher process, so job control, Ctrl+Z, <code>fg</code>, resize, SIGHUP and exit codes behave exactly as for plain <code>claude</code>. A spawn-and-wait parent would hang the terminal when Claude Code suspends itself. <strong>Windows: no <code>exec</code></strong>. Spawn a child with inherited stdio, ignore Ctrl+C in the launcher (the child shares the console), forward termination and return the child's exit code. Map signal deaths to 128+n. Test Ctrl+Z, <code>fg</code>, resize and SIGHUP on Unix.</td></tr>
-<tr><td>Generated files</td><td>Per-process files under <code>$TMPDIR</code>, deleted on exit</td><td>With <code>exec</code>, nobody can delete the files afterwards. Also, <code>--settings</code> and related flags apply to backgrounded, resumed and respawned sessions. So a launch-time cleanup can delete a file a live session still uses. Use <strong>content-addressed files</strong> (name = hash of the resolved config) in the launcher's cache dir. Identical content is reused, so concurrent runs never collide. Write atomically (temp file + rename). If the file already exists, skip the rename, which also avoids Windows failures on open files. <strong>Garbage-collect by age only (weeks)</strong> and skip paths referenced by running sessions (<code>claude agents --json --all</code>). Validate the generated JSON before launch (see <a href="#stage0">stage0.md</a>, "Corrections after the review round").</td></tr>
-<tr><td>Finding <code>claude</code></td><td><code>PATH</code> lookup</td><td>Use PATH lookup (handles <code>.exe</code>/<code>.cmd</code>), use <code>~/.local/bin</code> as a fallback, and allow an override (config or env). npm installs on Windows give a <code>.cmd</code> shim, which needs care when spawning.</td></tr>
+<tr><td>Starting <code>claude</code></td><td><code>exec claude</code> everywhere</td><td><strong>Unix: <code>exec</code></strong>: replace the launcher process, so job control, Ctrl+Z, <code>fg</code>, resize, SIGHUP and exit codes behave exactly as for plain <code>claude</code>. A spawn-and-wait parent would hang the terminal when Claude Code suspends itself. <strong>Windows: no <code>exec</code></strong>. Spawn a child with inherited stdio, ignore Ctrl+C in the launcher (the child shares the console), forward termination and return the child's exit code. The child runs in a job object, so it ends when the launcher is killed. When <code>claude</code> ends by itself, processes that it left running stay <span class="U">U</span>. Map signal deaths to 128+n. Test Ctrl+Z, <code>fg</code>, resize and SIGHUP on Unix.</td></tr>
+<tr><td>Generated files</td><td>Per-process files under <code>$TMPDIR</code>, deleted on exit</td><td>With <code>exec</code>, nobody can delete the files afterwards. Also, <code>--settings</code> and related flags apply to backgrounded, resumed and respawned sessions. So a launch-time cleanup can delete a file a live session still uses. Use <strong>content-addressed files</strong> (name = hash of the resolved config) in the launcher's cache dir. Identical content is reused, so concurrent runs never collide. Write atomically (temp file + rename). If the file already exists, skip the rename, which also avoids Windows failures on open files. <strong>Garbage-collect by age only (30 days).</strong> The launcher does not ask which sessions run. A session that is longer than that may lose a generated file, and a new launch rebuilds it (<a href="#security">security.md</a>). Validate the generated JSON before launch (see <a href="#stage0">stage0.md</a>, "Corrections after the review round").</td></tr>
+<tr><td>Finding <code>claude</code></td><td><code>PATH</code> lookup</td><td>Use PATH lookup (handles <code>.exe</code>/<code>.cmd</code>), use <code>~/.local/bin</code> as a fallback, and allow an override. The order is: <code>--claude</code>, then <code>claude.path</code> in <code>config.toml</code>, then <code>CCSHELF_CLAUDE</code>, then <code>PATH</code>, then <code>~/.local/bin</code>. npm installs on Windows give a <code>.cmd</code> shim, which needs care when spawning.</td></tr>
 <tr><td>Paths in profile files</td><td><code>~/...</code> and <code>/</code></td><td>Accept <code>~</code> and forward slashes. Normalize backslashes on read. Always write forward slashes into generated JSON. Never build paths by string concatenation.</td></tr>
 <tr><td>Launcher's own dirs</td><td><code>~/.config/ccshelf/</code></td><td>Config: <code>$XDG_CONFIG_HOME</code> or <code>~/.config/ccshelf</code> on macOS/Linux, <code>%APPDATA%\ccshelf</code> on Windows. Cache: <code>~/.cache/ccshelf</code> or <code>%LOCALAPPDATA%\ccshelf</code>. Docs examples show the Unix form.</td></tr>
 <tr><td>Shell aliases</td><td><code>alias cf=...</code></td><td>Aliases don't exist in PowerShell/cmd. <code>ccshelf shell-init</code> emits bash/zsh/fish functions and PowerShell functions. cmd gets <code>.cmd</code> shims.</td></tr>
@@ -1612,7 +1643,7 @@ profiles/example.toml.sample          only with --example-profile: an all-commen
 <p>All six: <strong>darwin/arm64, darwin/amd64, linux/amd64, linux/arm64, windows/amd64, windows/arm64</strong>.</p>
 <ul>
 <li><strong>Build:</strong> Go cross-compiles all six from one runner (<code>goreleaser</code>).</li>
-<li><strong>Test in CI:</strong> run unit and fake-<code>claude</code> integration tests natively wherever a hosted runner exists: macOS arm64 and Intel, Ubuntu x64 and Windows x64. Ubuntu arm64 and Windows arm64 runners are reportedly available for public repos. Verify this before committing to them. Targets without a native runner are at minimum compile-checked, and flagged "built, not natively tested" in the release notes until a runner is available.</li>
+<li><strong>Test in CI:</strong> run unit and fake-<code>claude</code> integration tests natively wherever a hosted runner exists: macOS arm64 and Intel, Ubuntu x64 and Windows x64. Ubuntu arm64 and Windows arm64 runners are reportedly available for public repos. Verify this before committing to them. CI has both arm64 legs as experimental: they do not run on pull requests, and their failure does not fail the workflow. Targets without a native runner are at minimum compile-checked, and flagged "built, not natively tested" in the release notes until a runner is available.</li>
 <li><strong>Publish:</strong> release archives for all six, a Homebrew tap (macOS and Linux), and Scoop and WinGet (Windows). Binaries need macOS notarization and Windows signing, or the package manager must cover that.</li>
 <li><strong>Not covered by CI:</strong> the real-<code>claude</code> integration test (opt-in, see "Testing" above). So the Linux and Windows behavior of <code>claude</code> itself (credentials, <code>cmd /c</code> for <code>npx</code>, managed-settings paths) must be verified manually or in a self-hosted job before we claim support.</li>
 </ul>
@@ -1884,6 +1915,10 @@ profiles/example.toml.sample          only with --example-profile: an all-commen
 <li>Strict validation of every input.</li>
 <li>No <code>eval</code>, no downloaded text executed.</li>
 </ul>
+<p>Added for an installer that is piped into a shell:</p>
+<ul>
+<li>A download that is cut off runs nothing. <code>install.sh</code> is one brace group and <code>install.ps1</code> is one <code>try</code> statement after its parameters, so the shell sees a syntax error. <code>sh</code> then exits non-zero. A cut inside the first line of <code>install.sh</code>, or an empty download, still exits 0 with nothing installed.</li>
+</ul>
 <p>Added for an installer that writes into a user directory:</p>
 <ul>
 <li>The archive's entries are allowlisted before extraction (<code>ccshelf</code> plus optionally <code>LICENSE</code> and <code>README.md</code>, regular files only).</li>
@@ -1950,11 +1985,11 @@ profiles/example.toml.sample          only with --example-profile: an all-commen
 <tr><td><code>--version vX.Y.Z</code></td><td>Install that release. An older one than the running version needs <code>--allow-downgrade</code> (exit 2 otherwise). Cannot be combined with <code>--prerelease</code>.</td></tr>
 <tr><td><code>--prerelease</code></td><td>Let the search for "latest" include pre-releases.</td></tr>
 <tr><td><code>--dry-run</code></td><td>Show what would be downloaded, verified and replaced. Changes nothing, downloads nothing (the release metadata is still fetched).</td></tr>
-<tr><td><code>--require-signature</code></td><td>Fail (exit 1) unless cosign is on <code>PATH</code> (see below). Checked first: before any network access, the dry run and the confirmation (only <code>--check</code>, which changes nothing, ignores it).</td></tr>
+<tr><td><code>--require-signature</code></td><td>Fail (exit 1) unless cosign is on <code>PATH</code> (see below). Checked first: before any network access, the dry run and the confirmation (only <code>--check</code>, which changes nothing, ignores it). <code>[update] require_signature = true</code> does the same without the flag, and no flag turns that setting off.</td></tr>
 <tr><td><code>--rollback</code></td><td>Restore the previous binary. No network. The backup is checked first (see "Rollback" in Replacing the running binary).</td></tr>
 <tr><td><code>--yes</code></td><td>Skip the confirmation only. There is no trust decision in an update, so unlike <code>trust --yes</code> nothing is being accepted that a flag could not name.</td></tr>
 <tr><td><code>--force</code></td><td>Also replace a package-managed or development build, reinstall the running version, and (with <code>--rollback</code>) restore a backup that could not be checked. It never implies a downgrade: if the latest release is older than the running version, <code>--force</code> alone still refuses (exit 2).</td></tr>
-<tr><td><code>--allow-downgrade</code></td><td>Allow installing a release older than the running version, whether named with <code>--version</code> or the newest one offered (for example a release that was withdrawn or a mirror that lags). Only this flag does.</td></tr>
+<tr><td><code>--allow-downgrade</code></td><td>Allow installing a release older than the running version, whether named with <code>--version</code> or the newest one offered (for example a release that was withdrawn or a mirror that lags). Only this flag does, and it needs no <code>--force</code>.</td></tr>
 </tbody></table>
 <p>Exit codes follow <a href="#cli">cli.md</a>:</p>
 <ul>
@@ -1967,7 +2002,7 @@ profiles/example.toml.sample          only with --example-profile: an all-commen
 <ol>
 <li><code>ccshelf 0.1.0 -&gt; 0.2.0</code>, the release notes URL and the path that will be replaced.</li>
 <li>A plain yes/no confirmation (default no). There is no typed word, because nothing risky is being accepted.</li>
-<li>The line <code>Equivalent: ccshelf update --version v0.2.0 --yes</code>. It repeats every flag that widened what the update may do (<code>--force</code>, <code>--allow-downgrade</code>, <code>--require-signature</code>), so that replaying it does the same thing. The <code>sudo</code> command printed for an unwritable directory does too.</li>
+<li>The line <code>Equivalent: ccshelf update --version v0.2.0 --yes</code>. It repeats every flag that widened what the update may do (<code>--force</code>, <code>--allow-downgrade</code>, <code>--require-signature</code>), and your <code>--config</code>, so that replaying it does the same thing. The <code>sudo</code> command printed for an unwritable directory does too.</li>
 </ol>
 <p>Without a terminal and without <code>--yes</code>, it exits 2 naming <code>--yes</code>. When there is nothing to do ("up to date"), no confirmation is needed and it exits 0.</p>
 <h3 id="update-flow">Flow</h3>
@@ -1987,6 +2022,9 @@ profiles/example.toml.sample          only with --example-profile: an all-commen
      |
   lock           &lt;cache&gt;/update.lock, an exclusive OS lock; a second update fails with exit 1
      |
+  recheck        run the installed binary with `version --json`: if it is no longer the running
+                 version, another update ran since the judge step, and this one stops (exit 1)
+     |
   download       &lt;web&gt;/&lt;repo&gt;/releases/download/&lt;tag&gt;/checksums.txt, then the archive
                  (caps, redirect policy, SHA-256 computed while writing)
      |
@@ -2000,7 +2038,7 @@ profiles/example.toml.sample          only with --example-profile: an all-commen
      |
   replace        Unix: hard-link the old binary to &lt;name&gt;.old, then one atomic rename over it.
                  Windows: rename the running exe to &lt;name&gt;.old, rename the new file into place.</code></pre>
-<p>Discovery, download and extraction use stdlib only (<code>net/http</code>, <code>archive/tar</code>, <code>archive/zip</code>, <code>crypto/sha256</code>). The only processes started are cosign, the version check of the downloaded file and, for <code>--rollback</code>, the same <code>version --json</code> check of the <code>.old</code> backup. All of them start from <code>internal/update</code>, the one package besides the launcher and the git helpers allowed to import <code>os/exec</code> (<code>.golangci.yml</code>, depguard).</p>
+<p>Discovery, download and extraction use stdlib only (<code>net/http</code>, <code>archive/tar</code>, <code>archive/zip</code>, <code>crypto/sha256</code>). The only processes started are cosign, the version checks of the installed and the downloaded file and, for <code>--rollback</code>, the same <code>version --json</code> check of the <code>.old</code> backup. All of them start from <code>internal/update</code>, the one package besides the launcher and the git helpers allowed to import <code>os/exec</code> (<code>.golangci.yml</code>, depguard).</p>
 <h3 id="update-where-releases-come-from">Where releases come from</h3>
 <p><code>internal/version.Repo</code> (default <code>yorch/ccshelf</code>, set by <code>-ldflags</code> in <code>.goreleaser.yaml</code> and the justfile) names the repository. With no <code>[update] base_url</code> the source is github.com: API <code>https://api.github.com</code>, downloads <code>https://github.com/&lt;repo&gt;/releases/download/&lt;tag&gt;/&lt;asset&gt;</code>.</p>
 <p><code>base_url</code> only decides where bytes are fetched from. It never decides who must have signed them (see the cosign row below).</p>
@@ -2013,6 +2051,14 @@ profiles/example.toml.sample          only with --example-profile: an all-commen
 <li>A path only of the form <code>/owner/repo</code>.</li>
 </ul>
 <p>A plain-http loopback URL is accepted only in a binary built with <code>-tags e2eloopback</code> (below). Asset names are built from the validated version (<code>ccshelf_&lt;version&gt;_&lt;os&gt;_&lt;arch&gt;.tar.gz</code>, <code>.zip</code> on Windows, exactly the goreleaser <code>name_template</code>). The download URL is built from the base URL, never copied from the API response.</p>
+<p>The command never replaces a broken <code>[update]</code> section with the defaults, because that would change the download source and the signer silently:</p>
+<ul>
+<li>If the error is elsewhere in <code>config.toml</code>, the command prints a warning and still uses <code>[update]</code>. So a mistake in another section does not block a repair.</li>
+<li>If <code>[update]</code> itself is not valid, or the file is not TOML or cannot be read, the command stops (exit 1) before it contacts any server. The hint names the way to continue with the defaults on purpose: <code>--config /dev/null</code> (<code>--config NUL</code> on Windows).</li>
+<li>If <code>--config</code> names a file that does not exist, the command stops in the same way (exit 1, same hint). When the default file does not exist, the command uses the defaults.</li>
+<li><code>--rollback</code> continues in all of these cases, because it downloads nothing.</li>
+<li>The automatic update does nothing when the file has any error.</li>
+</ul>
 <p>Two settings exist for a server whose layout differs. Both are explicit trust decisions in <code>config.toml</code>, validated and closed like the rest of <code>[update]</code>:</p>
 <ul>
 <li><code>asset_hosts = ["assets.ghe.example.com"]</code> adds exact lower-case hostnames (no scheme, port, path, wildcard or IP address, at most 8) to the hosts a release download may be redirected to, for a GHES with subdomain isolation or separate storage. A redirect must still be https, and an exact match is required (neither a subdomain nor a lookalike passes). The extra hosts are shown in <code>--dry-run</code>. A host listed here is trusted with the bytes. The SHA-256 and, with cosign, the signature are still verified. When a redirect is refused the error says to list the host there.</li>
@@ -2029,11 +2075,11 @@ profiles/example.toml.sample          only with --example-profile: an all-commen
 <tr><td><code>checksums.txt</code> is parsed strictly: every line <code>&lt;sha256&gt;  &lt;file&gt;</code>, and <strong>exactly one</strong> line for the archive</td><td>A swapped or ambiguous list</td><td><code>ParseChecksums</code></td></tr>
 <tr><td>SHA-256 of the archive equals that line (constant-time compare)</td><td>Corruption, a replaced asset</td><td><code>VerifySHA256</code></td></tr>
 <tr><td><strong>cosign</strong>, if on <code>PATH</code>: <code>cosign verify-blob --bundle checksums.txt.sigstore.json --certificate-identity https://github.com/&lt;signer&gt;/.github/workflows/release.yml@refs/tags/&lt;tag&gt; --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt</code>. The identity is exact, never a regular expression. The tag is the one being installed. <code>&lt;signer&gt;</code> is the repository this binary was built from (<code>internal/version.Repo</code>, or <code>[update] cosign_identity_repo</code>), <strong>never</strong> derived from <code>base_url</code>: a mirror, or a <code>base_url</code> naming someone else's repository, moves bytes but cannot change who must have signed them. A failure, or a missing bundle while cosign is present, stops the update. cosign is found only in absolute <code>PATH</code> entries (a <code>.</code> or empty entry is ignored) and runs with a scrubbed environment (<code>PATH</code>, home and temp directories, proxy and CA variables only)</td><td>A compromised release asset set, a build not made by the release workflow, a tag squatted by someone else</td><td><code>cosign.go</code></td></tr>
-<tr><td><code>--require-signature</code></td><td>A user who wants the signature check to be mandatory</td><td><code>Updater.CheckSignatureRequirement</code> (called by the command first, and again by <code>Apply</code>)</td></tr>
+<tr><td><code>--require-signature</code>, or <code>[update] require_signature = true</code> (off by default, also covers the automatic install)</td><td>A user who wants the signature check to be mandatory</td><td><code>Updater.CheckSignatureRequirement</code> (called by the command first, and again by <code>Apply</code>)</td></tr>
 <tr><td>Archive shape: only the binary entry is extracted. <code>LICENSE</code> and <code>README.md</code> (which goreleaser adds) are tolerated and skipped. Any other entry, a directory, a symlink or hard link, a path with a separator, <code>..</code>, a drive or an absolute path, a duplicate, an oversize entry, more than 16 entries: the update fails</td><td>Path traversal, link tricks, a bomb</td><td><code>ExtractBinary</code></td></tr>
 <tr><td>The new file is run with <code>version --json</code> (scrubbed environment, <code>CCSHELF_NO_UPDATE_CHECK=1</code>) and must report the target version</td><td>A wrong-architecture or wrong-version build that would brick the install</td><td><code>RunVersion</code></td></tr>
 </tbody></table>
-<p>What is <strong>not</strong> verified: the GitHub build provenance attestation. <code>gh attestation verify</code> needs <code>gh</code> and the network, and the manual steps are in SECURITY.md. Also, cosign needs the Sigstore trusted root, so with cosign installed the update also needs access to the Sigstore TUF mirror (the same limitation as the manual check). Without cosign the SHA-256 and the HTTPS channel are the root of trust: an attacker who can replace both <code>checksums.txt</code> and the archive on the release host defeats it. Install cosign and use <code>--require-signature</code> where that matters. Binaries are not notarized or Authenticode-signed yet.</p>
+<p>What is <strong>not</strong> verified: the GitHub build provenance attestation. <code>gh attestation verify</code> needs <code>gh</code> and the network, and the manual steps are in SECURITY.md. Also, cosign needs the Sigstore trusted root, so with cosign installed the update also needs access to the Sigstore TUF mirror (the same limitation as the manual check). Without cosign the SHA-256 and the HTTPS channel are the root of trust: an attacker who can replace both <code>checksums.txt</code> and the archive on the release host defeats it. Install cosign and use <code>--require-signature</code> or <code>require_signature = true</code> where that matters. Binaries are not notarized or Authenticode-signed yet.</p>
 <h3 id="update-install-method-detection">Install-method detection</h3>
 <p>A table in <code>internal/update/detect.go</code>, a pure function of the path(s) of the executable (as invoked and with symlinks resolved), the OS, <code>GOBIN</code>/<code>GOPATH</code>, the home directory and a container flag:</p>
 <table><thead><tr><th>Kind</th><th>Recognized by (any path, case-insensitive)</th><th>Command shown</th></tr></thead><tbody>
@@ -2046,7 +2092,7 @@ profiles/example.toml.sample          only with --example-profile: an all-commen
 <tr><td>manual</td><td>everything else (<code>/usr/local/bin</code>, <code>~/.local/bin</code>, the install script's directory, ...)</td><td>none: ccshelf may replace itself</td></tr>
 </tbody></table>
 <p><code>/usr/local/bin</code> is deliberately manual: it is where people put a downloaded binary by hand. A <strong>development build</strong> (<code>dev</code>, an empty version, a Go pseudo-version, <code>+dirty</code>, anything that is not semver) is refused too. <code>--force</code> overrides both and says so in <code>--help</code>. A symlinked executable is followed only if the current user owns the target's directory (Unix). Whether it can be written is probed just before a replacement (never by <code>--check</code>, <code>--dry-run</code> or the cached notice, which write nothing). On Linux, <code>os.Executable</code> already returns the resolved path. So this rule matters mostly where the OS reports the path as invoked (macOS), and for the <code>.old</code> and temporary files. Otherwise the update is refused.</p>
-<p>When the directory is not writable the command prints the exact elevated command (<code>sudo /usr/local/bin/ccshelf update --yes --version v0.2.0</code>, or the Administrator-terminal form on Windows) and exits 1. ccshelf never elevates itself.</p>
+<p>When the directory is not writable the command prints the exact elevated command (<code>sudo -H /usr/local/bin/ccshelf update --yes --version v0.2.0 --config /home/me/.config/ccshelf/config.toml</code>, or the Administrator-terminal form on Windows) and exits 1. <code>--config</code> appears when you passed it or when the default file exists. Without it, an elevated process with another home directory would ignore your <code>[update]</code> settings. <code>-H</code> gives root its own home directory, because ccshelf refuses a cache directory that another user owns. ccshelf never elevates itself.</p>
 <h3 id="update-replacing-the-running-binary">Replacing the running binary</h3>
 <ul>
 <li><strong>Unix.</strong> The new file is created next to the executable (same directory, so the same file system) with mode 0600. It is filled, <code>fsync</code>ed, then given the old binary's permission bits (0755 if it was not executable). The old binary is hard-linked to <code>&lt;name&gt;.old</code> (a copy if linking fails), then one <code>rename(2)</code> puts the new file over the old name. At every instant the name is a complete binary. The running process keeps its old inode.</li>
@@ -2079,7 +2125,8 @@ mode = "off"        # off (default) | notify | install
 interval = "24h"    # Go duration, minimum 1h
 base_url = ""       # GitHub Enterprise Server only (see above)
 # cosign_identity_repo = "owner/repo"   # a fork that signs its own releases (a trust decision)
-# asset_hosts = ["assets.ghe.example.com"]   # extra download redirect hosts (a trust decision)</code></pre>
+# asset_hosts = ["assets.ghe.example.com"]   # extra download redirect hosts (a trust decision)
+# require_signature = true   # stop when cosign is not there to verify the signature (default false)</code></pre>
 <p><code>interval</code> accepts digits and the units <code>ns us ms s m h</code> only (<code>24h</code>, <code>1h30m</code>, <code>1.5h</code>). A sign, a bare <code>.5h</code> or <code>µs</code> is refused, exactly as the JSON schema pattern says.</p>
 <p>There is no <code>channel</code>: automatic updates follow stable releases only. <code>ccshelf init</code> asks once, on a terminal, only when <code>[update]</code> is absent: "Check for updates once a day and tell me when one exists?" (default no). It prints the equivalent <code>--update-mode notify</code> flag and writes the answer (<code>notify</code> or <code>off</code>), so it does not ask again. In flags-only mode, <code>init</code> never changes it. <code>--update-mode off|notify|install</code> is the way to set it, and <code>init --force</code> keeps an existing <code>[update]</code> section.</p>
 <p>When it acts, after a command that <strong>succeeded</strong>, for every command except <code>run</code>, <code>dry-run</code>, <code>update</code>, <code>shell-init</code>, <code>completion</code>, <code>version</code> and <code>--help</code>:</p>
@@ -2101,7 +2148,7 @@ base_url = ""       # GitHub Enterprise Server only (see above)
 <li>The copy is not a package-managed or development build.</li>
 <li>The directory is writable.</li>
 </ul>
-<p>It has its own 60 s budget (an archive is downloaded). It prints a progress line and one result line (terminal only, like everything automatic): <code>ccshelf updated to 0.1.1 (...). The new version takes effect the next time you run ccshelf</code>. The running process is not replaced. A new major (or a new 0.x minor) is only announced, like <code>notify</code>.</p></li>
+<p>It has its own 60 s budget (an archive is downloaded). It prints a progress line and one result line (terminal only, like everything automatic): <code>ccshelf updated to 0.1.1 (verified: ...). The previous version is kept as .... The new version takes effect the next time you run ccshelf</code>. The result line says whether the signature was checked. With <code>require_signature = true</code> and no cosign on <code>PATH</code>, it installs nothing and prints one line with the reason. The command that you ran is not affected. The running process is not replaced. A new major (or a new 0.x minor) is only announced, like <code>notify</code>.</p></li>
 <li><code>run</code> and <code>dry-run</code> (which <code>exec</code> claude and must stay fast) make <strong>no network call</strong>. In <code>notify</code> mode they print the cached notice from the state file, once per 24 hours. In <code>install</code> mode they print nothing.</li>
 </ul>
 <p>State is <code>update-state.json</code> in the cache directory (0700 directory, 0600 file, written atomically, never followed through a symlink): <code>last_check</code>, <code>latest</code> and <code>notified_at</code>. No identifier of the user or machine is stored or sent. A corrupt, unknown-keyed, oversized or implausible file (a time in the future, a version that does not parse) is ignored and treated as a first run.</p>
@@ -2114,9 +2161,12 @@ base_url = ""       # GitHub Enterprise Server only (see above)
 <tr><td>Release or asset missing for this platform</td><td>Exit 1 naming the file. Nothing changed.</td></tr>
 <tr><td>Checksum mismatch, bad or missing signature, bad archive, wrong version inside</td><td>Exit 1, <code>nothing was changed</code>.</td></tr>
 <tr><td>Directory not writable</td><td>Exit 1 with the exact <code>sudo ...</code> (or Administrator) command.</td></tr>
-<tr><td>Another update running</td><td>Exit 1 (silent for the automatic path).</td></tr>
+<tr><td>Another update running, or one that finished after this update was planned</td><td>Exit 1 (silent for the automatic path). Nothing changed.</td></tr>
+<tr><td><code>config.toml</code> has an error outside <code>[update]</code></td><td>A warning. The command uses <code>[update]</code>.</td></tr>
+<tr><td><code>[update]</code> cannot be read, or the <code>--config</code> file does not exist</td><td>Exit 1 before any network access, with a hint. <code>--rollback</code> still works.</td></tr>
+<tr><td><code>require_signature = true</code> without cosign</td><td>Exit 1 before any network access. Automatic path: one line, nothing installed.</td></tr>
 <tr><td>A download redirected to a host that is not allowed</td><td>Exit 1. The hint says to list the exact hostname in <code>[update] asset_hosts</code> if you trust it.</td></tr>
-<tr><td>Latest release older than the running version</td><td><code>update</code> says up to date. <code>--force</code> alone refuses (exit 2, names <code>--allow-downgrade</code>).</td></tr>
+<tr><td>Latest release older than the running version</td><td><code>update</code> says up to date. <code>--allow-downgrade</code> installs it. <code>--force</code> alone refuses (exit 2, names <code>--allow-downgrade</code>).</td></tr>
 <tr><td>Package manager or development build</td><td>Exit 1 with the command to run, or <code>--force</code>.</td></tr>
 <tr><td>No <code>.old</code> for <code>--rollback</code></td><td>Exit 1.</td></tr>
 <tr><td>Downloaded file killed mid-way (crash)</td><td>The old binary is untouched. Stale <code>.ccshelf-update-*</code> files are cleaned on a later update.</td></tr>
@@ -2227,7 +2277,7 @@ claude&gt; ...</code></pre>
 </ul></div>
 <div class="pane" id="workflows-pane-2"><h3 id="workflows-h-2">2. See exactly what will happen before running</h3>
 <pre><code>$ ccshelf dry-run frontend
-claude --settings ~/.cache/ccshelf/settings-9f3a1c27.json --mcp-config ~/.cache/ccshelf/mcp-5be02d41.json
+claude --mcp-config ~/.cache/ccshelf/mcp-5be02d41.json --settings ~/.cache/ccshelf/settings-9f3a1c27.json
 
 $ ccshelf show frontend
 resolved from: base -&gt; frontend

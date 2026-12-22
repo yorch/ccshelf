@@ -206,6 +206,8 @@ func TestBuildErrors(t *testing.T) {
 		{"model control", Spec{Model: "a\x00b"}, "model"},
 		{"model long", Spec{Model: strings.Repeat("m", 129)}, "model"},
 		{"model odd chars", Spec{Model: "opus;rm"}, "model"},
+		{"model leading dash", Spec{Model: "-opus"}, "model"},
+		{"skill long", Spec{OffSkills: []string{strings.Repeat("s", 257)}}, "skill"},
 		{"env long", Spec{Env: map[string]string{"FIGMA_TOKEN_REF": strings.Repeat("a", 5000)}}, "too long"},
 		{"profile in env", Spec{Profile: "a", Env: map[string]string{"CCSHELF_PROFILE": "b"}}, "launcher sets env"},
 		{"profile in env alone", Spec{Env: map[string]string{"CCSHELF_PROFILE": "b"}}, "launcher sets env"},
@@ -467,6 +469,18 @@ func TestPolicyLocked(t *testing.T) {
 	eq(t, res.Masked, []string{"c@m"})
 	if _, err := Build(Spec{PolicyLocked: []string{"nomarket"}}); err == nil || !strings.Contains(err.Error(), "policy-locked") {
 		t.Errorf("bad id: %v", err)
+	}
+}
+
+func TestPolicyBlocked(t *testing.T) {
+	inst := []claude.Plugin{plug("a@m"), plug("b@m")}
+	res, err := Build(Spec{Installed: inst, Include: []string{"a@m", "b@m", "gone@m"}, PolicyBlocked: []string{"b@m", "gone@m"}, Protected: []string{"b@m"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eq(t, res.Enabled, []string{"a@m"})
+	if v, ok := res.Doc.EnabledPlugins["b@m"]; ok || len(res.Missing) != 0 || len(res.Protected) != 0 {
+		t.Fatalf("blocked plugin: written %v %v, missing %v, protected %v", ok, v, res.Missing, res.Protected)
 	}
 }
 

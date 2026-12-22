@@ -271,6 +271,9 @@ Users install a release with `scripts/install.sh` (Linux and macOS, POSIX `sh`) 
 - Strict validation of every input.
 - No `eval`, no downloaded text executed.
 
+Added for an installer that is piped into a shell:
+- A download that is cut off runs nothing. `install.sh` is one brace group and `install.ps1` is one `try` statement after its parameters, so the shell sees a syntax error. `sh` then exits non-zero. A cut inside the first line of `install.sh`, or an empty download, still exits 0 with nothing installed.
+
 Added for an installer that writes into a user directory:
 - The archive's entries are allowlisted before extraction (`ccshelf` plus optionally `LICENSE` and `README.md`, regular files only).
 - Only the one binary is extracted, by streaming, under a size cap.

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yorch/ccshelf/internal/config"
 	"github.com/yorch/ccshelf/internal/ui"
 )
 
@@ -581,5 +582,40 @@ func TestInitUpdateMode(t *testing.T) {
 	// --force, so the equivalent command runs without reopening the wizard.
 	if eq := h.errb.String(); !strings.Contains(eq, "--update-mode install") || !strings.Contains(eq, "--yes") || !strings.Contains(eq, "--force") {
 		t.Errorf("the equivalent command must replay the kept update mode, --yes and --force:\n%s", h.errb)
+	}
+}
+
+func TestInitForceKeepsUpdateOfAnInvalidFile(t *testing.T) {
+	h := newHarness(t)
+	const upd = "[update]\nbase_url = \"https://ghe.example.com\"\ncosign_identity_repo = \"acme/ccshelf\"\nrequire_signature = true\n"
+	h.writeConfig(upd + "[launch]\nbogus = 1\n")
+	h.mustRun("init", "--force")
+	cfg, err := config.Load(filepath.Join(h.configDir(), "config.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u := cfg.Update; u.BaseURL != "https://ghe.example.com" || u.CosignIdentityRepo != "acme/ccshelf" || !u.RequireSignature {
+		t.Errorf("update = %+v", u)
+	}
+	if !strings.Contains(h.errb.String(), "It keeps only the [update] section") {
+		t.Errorf("stderr: %s", h.errb)
+	}
+	h.writeConfig(upd + "bogus = 1\n")
+	h.mustRun("init", "--force")
+	if !strings.Contains(h.errb.String(), "It cannot read the [update] section, so this drops that section too") {
+		t.Errorf("stderr: %s", h.errb)
+	}
+}
+
+func TestInitExistsHintNamesTheConfigFile(t *testing.T) {
+	h := newHarness(t)
+	h.mustRun("init")
+	if code := h.run("init"); code != ui.ExitFailure || !strings.Contains(h.errb.String(), "ccshelf init --force (it drops") {
+		t.Fatalf("code %d: %s", code, h.errb)
+	}
+	other := filepath.Join(t.TempDir(), "x.toml")
+	h.mustRun("--config", other, "init")
+	if code := h.run("--config", other, "init"); code != ui.ExitFailure || !strings.Contains(h.errb.String(), "ccshelf init --force --config ") {
+		t.Fatalf("code %d: %s", code, h.errb)
 	}
 }

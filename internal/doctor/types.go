@@ -68,6 +68,9 @@ type ProfileView struct {
 // Input is everything the checks look at. Only Catalog is required. A check
 // whose input is missing is skipped and listed in Report.Skipped.
 type Input struct {
+	// Listed are the ids (name@marketplace) of every marketplace entry,
+	// generated bundles included.
+	Listed  []string
 	Catalog *catalog.Catalog
 	// NoCatalogReason says why Catalog is nil, for the DOC000 skip entry; empty
 	// gives the generic reason.

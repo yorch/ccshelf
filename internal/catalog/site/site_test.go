@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -236,77 +235,6 @@ func TestAppJSSyntax(t *testing.T) {
 	}
 }
 
-func TestWrite(t *testing.T) {
-	c := fixtureCatalog(t)
-	dir := filepath.Join(t.TempDir(), "out", "site")
-	if err := Write(dir, c); err != nil {
-		t.Fatal(err)
-	}
-	want := fileMap(t, c)
-	for name, content := range want {
-		b, err := os.ReadFile(filepath.Join(dir, name))
-		if err != nil || string(b) != content {
-			t.Errorf("%s: %v", name, err)
-		}
-		if runtime.GOOS != "windows" {
-			st, _ := os.Stat(filepath.Join(dir, name))
-			if st.Mode().Perm() != 0o644 {
-				t.Errorf("%s mode = %v", name, st.Mode().Perm())
-			}
-		}
-	}
-	if runtime.GOOS != "windows" {
-		if st, _ := os.Stat(dir); st.Mode().Perm() != 0o755 {
-			t.Errorf("dir mode = %v", st.Mode().Perm())
-		}
-	}
-	// A second run overwrites and leaves no temporary files behind.
-	if err := Write(dir, c); err != nil {
-		t.Fatal(err)
-	}
-	ents, _ := os.ReadDir(dir)
-	if len(ents) != 4 {
-		t.Errorf("want 4 files, found %d", len(ents))
-	}
-}
-
-func TestWriteRefusals(t *testing.T) {
-	c := fixtureCatalog(t)
-	f := filepath.Join(t.TempDir(), "file")
-	if err := os.WriteFile(f, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := Write(f, c); err == nil {
-		t.Error("a file as output directory must fail")
-	}
-	// A directory in the way of a target file.
-	d := t.TempDir()
-	if err := os.Mkdir(filepath.Join(d, "index.html"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := Write(d, c); err == nil {
-		t.Error("a directory where index.html belongs must fail")
-	}
-	if runtime.GOOS == "windows" {
-		return
-	}
-	// A symlink at a target path is refused, and its destination untouched.
-	outside := filepath.Join(t.TempDir(), "victim")
-	if err := os.WriteFile(outside, []byte("keep"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	d2 := t.TempDir()
-	if err := os.Symlink(outside, filepath.Join(d2, "app.js")); err != nil {
-		t.Fatal(err)
-	}
-	if err := Write(d2, c); err == nil {
-		t.Error("symlink target must be refused")
-	}
-	if b, _ := os.ReadFile(outside); string(b) != "keep" {
-		t.Error("the symlink destination was modified")
-	}
-}
-
 func TestRenderEmptyCatalog(t *testing.T) {
 	m := fileMap(t, &catalog.Catalog{Version: 1})
 	if !strings.Contains(m["index.html"], "<title>Plugin catalog</title>") {
@@ -332,8 +260,32 @@ func TestWriteForBrowser(t *testing.T) {
 	if os.Getenv("CCSHELF_SITE_HOSTILE") != "" {
 		c = hostileCatalog()
 	}
-	if err := Write(out, c); err != nil {
+	if err := os.MkdirAll(out, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	for name, data := range fileMap(t, c) {
+		if err := os.WriteFile(filepath.Join(out, name), []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	t.Logf("wrote %s", out)
+}
+
+func TestIsGenerated(t *testing.T) {
+	for name, data := range fileMap(t, fixtureCatalog(t)) {
+		want := name != "catalog.json"
+		if got := IsGenerated(name, []byte(data)); got != want {
+			t.Errorf("IsGenerated(%s) = %v, want %v", name, got, want)
+		}
+		if got := IsGenerated(name, []byte(strings.ReplaceAll(data, "\n", "\r\n"))); got != want {
+			t.Errorf("CRLF: IsGenerated(%s) = %v, want %v", name, got, want)
+		}
+	}
+	for name, data := range map[string]string{
+		"index.html": "<!doctype html><script src=\"app.js\"></script>", "app.js": "alert(1)\n", "style.css": ":root {}\n", "other": "",
+	} {
+		if IsGenerated(name, []byte(data)) {
+			t.Errorf("hand-written %s counts as generated", name)
+		}
+	}
 }

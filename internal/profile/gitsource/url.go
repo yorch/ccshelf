@@ -14,10 +14,7 @@ import (
 // ErrBadURL is wrapped by every URL validation failure.
 var ErrBadURL = errors.New("unacceptable git URL")
 
-var (
-	helperLike = regexp.MustCompile(`^[A-Za-z0-9+.-]+::`)
-	fullSHA    = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
-)
+var helperLike = regexp.MustCompile(`^[A-Za-z0-9+.-]+::`)
 
 // validateURL checks raw. The rules are those of config.ValidateGitURL (the
 // same ones the configuration applies), so a URL that reaches a Source can
@@ -31,16 +28,6 @@ func validateURL(raw string, allowLocal bool) error {
 	}
 	err := config.ValidateGitURL(raw)
 	if err == nil {
-		// git must never see a host that reads as an option
-		if i := strings.Index(raw, "://"); i >= 0 {
-			host := raw[i+3:]
-			if at := strings.LastIndexByte(host, '@'); at >= 0 {
-				host = host[at+1:]
-			}
-			if strings.HasPrefix(host, "-") {
-				return bad("the host starts with \"-\"")
-			}
-		}
 		return nil
 	}
 	msg := strings.ReplaceAll(err.Error(), raw, "<url>") // never echo what may hold a credential

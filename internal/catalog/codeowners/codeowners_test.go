@@ -153,6 +153,11 @@ func TestPatternSemantics(t *testing.T) {
 		{"f?o.txt", "f/o.txt", false},
 		{"f?o.txt", "fo.txt", false},
 		{"/a*b/c", "axxb/c", true},
+		// Only a last segment that is exactly "*" stops at direct children.
+		{"/plugins/sre-*", "plugins/sre-kit/hooks/hooks.json", true},
+		{"/plugins/s?e-kit", "plugins/sre-kit/hooks/hooks.json", true},
+		{"/plugins/sre-*", "plugins/web-kit/x", false},
+		{"/plugins/*", "plugins/sre-kit/x", false},
 		{"/a*b/c", "ax/xb/c", false},
 		{`\#hash`, "#hash", true},
 		{`\#hash`, "hash", false},
@@ -259,5 +264,32 @@ func TestFind(t *testing.T) {
 	write(".github/CODEOWNERS", strings.Repeat("#", MaxSize+1))
 	if _, _, err = Find(root); err == nil {
 		t.Error("oversized file should fail")
+	}
+}
+
+func TestLostTo(t *testing.T) {
+	platform := func(owners []string) bool { return len(owners) == 1 && owners[0] == "@p" }
+	const file = "plugins/sre-kit/hooks/hooks.json"
+	tests := []struct {
+		name, src string
+		lost      bool
+	}{
+		{"team wildcard after the platform rule", "/plugins/*/hooks/ @p\n/plugins/sre-* @t\n", true},
+		{"platform rule last", "/plugins/sre-* @t\n/plugins/*/hooks/ @p\n", false},
+		{"star stops at direct children", "/plugins/*/hooks/ @p\n/plugins/* @t\n", false},
+		{"platform wildcard that may not reach nested files", "/plugins/sre-kit/ @t\n/plugins/sre-* @p\n", true},
+		{"platform in both readings", "* @p\n/plugins/sre-* @p\n", false},
+		{"wildcard names the file itself", "/plugins/sre-kit/ @t\n/plugins/sre-kit/hooks/*.json @p\n", false},
+		{"no rule", "/docs/ @p\n", true},
+		{"rule without owners", "* @p\n/plugins/sre-*\n", true},
+	}
+	for _, tt := range tests {
+		f, err := Parse([]byte(tt.src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if owners, lost := f.LostTo(file, platform); lost != tt.lost {
+			t.Errorf("%s: lost = %v (owners %v), want %v", tt.name, lost, owners, tt.lost)
+		}
 	}
 }

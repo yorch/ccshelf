@@ -178,7 +178,7 @@ func TestInteractiveConfirm(t *testing.T) {
 		t.Error("not updated")
 	}
 	// R6: the equivalent flag command.
-	has(t, h.errb.String(), "Equivalent: ccshelf update --version v0.2.0 --yes")
+	has(t, h.errb.String(), "Equivalent: ccshelf update --version v0.2.0 --yes --config ")
 	if len(sc.Asked) != 1 || !strings.Contains(sc.Asked[0], "0.2.0") {
 		t.Errorf("asked %v", sc.Asked)
 	}
@@ -348,15 +348,14 @@ func TestFailuresChangeNothing(t *testing.T) {
 	})
 	t.Run("the real network is never reached", func(t *testing.T) {
 		h := newHarness(t, "0.1.0")
-		// A broken config falls back to the defaults, which name github.com;
-		// the test client refuses it.
-		if err := os.WriteFile(h.cfgPath, []byte("[update]\nbase_url = \"http://not-https.example.com\"\n"), 0o600); err != nil {
+		// Without [update], the defaults name github.com. The test client
+		// refuses it.
+		if err := os.WriteFile(h.cfgPath, nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
 		if code := h.run("update", "--check"); code != ui.ExitFailure {
 			t.Errorf("exit = %d", code)
 		}
-		has(t, h.errb.String(), "ignoring the configuration file")
 		has(t, h.errb.String(), "test network guard")
 	})
 }
@@ -421,7 +420,7 @@ func TestNotWritableGivesTheExactCommand(t *testing.T) {
 	if code := h.run("update", "--yes"); code != ui.ExitFailure {
 		t.Fatalf("exit = %d, want 1\n%s", code, h.errb)
 	}
-	has(t, h.errb.String(), "hint: you cannot write to "+h.binDir+", so run: sudo "+h.exe+" update --yes --version v0.2.0")
+	has(t, h.errb.String(), "hint: you cannot write to "+h.binDir+", so run: sudo -H "+h.exe+" update --yes --version v0.2.0 --config "+h.cfgPath)
 	if downloads(h) != 0 {
 		t.Error("downloaded into an unwritable directory")
 	}
@@ -440,25 +439,25 @@ func TestElevatedAdvice(t *testing.T) {
 			"unix latest", "linux", "/usr/local/bin",
 			flags{},
 			&update.Plan{Exe: "/usr/local/bin/ccshelf", Target: update.Release{Tag: "v0.2.0"}},
-			"you cannot write to /usr/local/bin, so run: sudo /usr/local/bin/ccshelf update --yes --version v0.2.0",
+			"you cannot write to /usr/local/bin, so run: sudo -H /usr/local/bin/ccshelf update --yes --version v0.2.0",
 		},
 		{
 			"unix pinned", "darwin", "/opt/x y",
 			flags{version: "v0.5.0"},
 			&update.Plan{Exe: "/opt/x y/ccshelf", Target: update.Release{Tag: "v0.5.0"}},
-			"sudo '/opt/x y/ccshelf' update --yes --version v0.5.0",
+			"sudo -H '/opt/x y/ccshelf' update --yes --version v0.5.0",
 		},
 		{
 			"unix rollback", "linux", "/usr/local/bin",
 			flags{rollback: true},
 			nil,
-			"run: sudo /usr/local/bin/ccshelf update --rollback --yes",
+			"run: sudo -H /usr/local/bin/ccshelf update --rollback --yes",
 		},
 		{
 			"unix with every consent flag", "linux", "/usr/local/bin",
 			flags{force: true, allowDowngrade: true, requireSignature: true, version: "v0.1.0"},
 			&update.Plan{Exe: "/usr/local/bin/ccshelf", Target: update.Release{Tag: "v0.1.0"}},
-			"sudo /usr/local/bin/ccshelf update --yes --version v0.1.0 --force --allow-downgrade --require-signature",
+			"sudo -H /usr/local/bin/ccshelf update --yes --version v0.1.0 --force --allow-downgrade --require-signature",
 		},
 		{
 			"unix flags without a named version", "linux", "/usr/local/bin",
@@ -470,7 +469,7 @@ func TestElevatedAdvice(t *testing.T) {
 			"unix rollback forced", "linux", "/usr/local/bin",
 			flags{rollback: true, force: true},
 			nil,
-			"sudo /usr/local/bin/ccshelf update --rollback --yes --force",
+			"sudo -H /usr/local/bin/ccshelf update --rollback --yes --force",
 		},
 		{
 			"windows", "windows", `C:\Program Files\ccshelf`,
@@ -483,8 +482,12 @@ func TestElevatedAdvice(t *testing.T) {
 			if runtime.GOOS == "windows" && tc.goos != "windows" {
 				t.Skip("Unix shell command rendering is exercised on Unix runners")
 			}
-			cc := &clicore.Context{Env: &clicore.Env{GOOS: tc.goos}}
+			setConfigHome(t, t.TempDir()) // no configuration file
+			cc := &clicore.Context{Env: &clicore.Env{GOOS: tc.goos}, G: &clicore.Globals{}}
 			got := elevatedAdvice(cc, tc.dir, &tc.flags, tc.plan)
+			if strings.Contains(got, "--config") {
+				t.Errorf("advice names a configuration file that does not exist: %q", got)
+			}
 			if !strings.Contains(got, tc.want) {
 				t.Errorf("advice = %q, want it to contain %q", got, tc.want)
 			}
@@ -493,6 +496,138 @@ func TestElevatedAdvice(t *testing.T) {
 			}
 		})
 	}
+}
+
+func setConfigHome(t *testing.T, dir string) {
+	t.Helper()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("APPDATA", dir)
+}
+
+// The elevated process can have another home directory, so the printed command
+// names the configuration file: without it the download source and the signer
+// would silently become the defaults.
+func TestElevatedAdviceCarriesTheConfiguration(t *testing.T) {
+	dir := t.TempDir()
+	setConfigHome(t, dir)
+	path := filepath.Join(dir, "ccshelf", "config.toml")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := &clicore.Env{GOOS: runtime.GOOS}
+	plan := &update.Plan{Exe: "/usr/local/bin/ccshelf", Target: update.Release{Tag: "v0.2.0"}}
+	has(t, elevatedAdvice(&clicore.Context{Env: env, G: &clicore.Globals{}}, "/usr/local/bin", &flags{}, plan), path)
+	// A --config of the user is made absolute.
+	abs, err := filepath.Abs("mine.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := elevatedAdvice(&clicore.Context{Env: env, G: &clicore.Globals{ConfigPath: "mine.toml"}}, "/usr/local/bin", &flags{}, plan)
+	has(t, got, "--config")
+	has(t, got, abs)
+}
+
+// The latest release can be older than the running one (a withdrawn release).
+// --allow-downgrade alone installs it.
+func TestAllowDowngradeInstallsAnOlderLatest(t *testing.T) {
+	h := newHarness(t, "0.3.0")
+	h.publish("v0.2.0")
+	h.mustRun("update", "--yes")
+	has(t, h.errb.String(), "up to date")
+	if h.exeContent() != string(fakeBinary("0.3.0")) {
+		t.Fatal("a downgrade without --allow-downgrade")
+	}
+	h.mustRun("update", "--allow-downgrade", "--yes")
+	if h.exeContent() != string(fakeBinary("0.2.0")) {
+		t.Errorf("--allow-downgrade did not install the older latest: %q", h.exeContent())
+	}
+}
+
+// A mistake outside [update] must not move the download source or the signer
+// back to the defaults. A mistake in [update] stops the command.
+func TestBrokenConfigKeepsTheUpdateSettings(t *testing.T) {
+	appendConfig := func(t *testing.T, h *harness, text string) {
+		t.Helper()
+		b, err := os.ReadFile(h.cfgPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(h.cfgPath, append(b, text...), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Run("outside [update]", func(t *testing.T) {
+		h := newHarness(t, "0.1.0")
+		h.publish("v0.2.0")
+		h.writeConfig("cosign_identity_repo = \"acme/ccshelf\"\n")
+		appendConfig(t, h, "[launch]\nbogus = 1\n")
+		h.opt.LookCosign = func() (string, bool) { return "/usr/bin/cosign", true }
+		h.mustRun("update", "--dry-run")
+		has(t, h.errb.String(), "uses only its [update] section")
+		has(t, h.out.String(), h.srv.URL())
+		has(t, h.out.String(), "signer:   https://github.com/acme/ccshelf/")
+	})
+	for name, text := range map[string]string{"in [update]": "bogus = 1\n", "syntax": "[launch\n"} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, "0.2.0")
+			h.publish("v0.3.0")
+			appendConfig(t, h, text)
+			if code := h.run("update", "--yes"); code != ui.ExitFailure {
+				t.Fatalf("exit = %d, want 1\n%s", code, h.errb)
+			}
+			has(t, h.errb.String(), "cannot read the [update] settings")
+			has(t, h.errb.String(), "--config "+os.DevNull)
+			if h.hits() != 0 || h.exeContent() != string(fakeBinary("0.2.0")) {
+				t.Error("continued with the default source")
+			}
+			// The hint works: the defaults name github.com, which the test
+			// client refuses.
+			h.g.ConfigPath = os.DevNull
+			if code := h.run("update", "--check", "--config", os.DevNull); code != ui.ExitFailure {
+				t.Errorf("exit = %d", code)
+			}
+			has(t, h.errb.String(), "test network guard: refusing api.github.com")
+			// A rollback needs no download source.
+			if err := os.WriteFile(h.exe+".old", fakeBinary("0.1.0"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			h.mustRun("update", "--rollback", "--yes", "--config", h.cfgPath)
+			if h.exeContent() != string(fakeBinary("0.1.0")) {
+				t.Error("a broken configuration blocked the rollback")
+			}
+		})
+	}
+}
+
+// [update] require_signature makes cosign mandatory without a flag, and no
+// flag turns it off.
+func TestConfigRequireSignature(t *testing.T) {
+	h := newHarness(t, "0.1.0")
+	h.publish("v0.2.0")
+	h.writeConfig("require_signature = true\n")
+	for _, args := range [][]string{
+		{"update", "--yes"},
+		{"update", "--yes", "--force", "--allow-downgrade"},
+		{"update", "--yes", "--require-signature=false"},
+		{"update", "--dry-run"},
+	} {
+		if code := h.run(args...); code != ui.ExitFailure {
+			t.Fatalf("%v: exit = %d, want 1\n%s", args, code, h.errb)
+		}
+		has(t, h.errb.String(), "[update] require_signature needs cosign")
+	}
+	if h.hits() != 0 || h.exeContent() != string(fakeBinary("0.1.0")) {
+		t.Error("the update went on without a signature check")
+	}
+	h.mustRun("update", "--check")
+	h.writeConfig("require_signature = false\n")
+	if code := h.run("update", "--yes", "--require-signature"); code != ui.ExitFailure {
+		t.Errorf("the flag must win over a false setting: exit %d", code)
+	}
+	h.mustRun("update", "--yes")
 }
 
 func TestDowngradeIsRefusedBeforeAsking(t *testing.T) {
@@ -654,7 +789,10 @@ func TestEquivalentCommandReplays(t *testing.T) {
 		var args []string
 		for _, l := range strings.Split(printed, "\n") {
 			if rest, ok := strings.CutPrefix(l, "Equivalent: ccshelf "); ok {
-				args = strings.Fields(rest)
+				args = strings.Fields(rest) // no argument here holds a space
+				for i, a := range args {
+					args[i] = strings.Trim(a, `'"`) // a Windows path is quoted for its backslashes
+				}
 			}
 		}
 		if len(args) == 0 || args[0] != "update" {
@@ -710,4 +848,43 @@ func TestEquivalentCommandReplays(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A typo in --config must not select the default source and signer.
+func TestMissingExplicitConfigIsRefused(t *testing.T) {
+	h := newHarness(t, "0.2.0")
+	h.publish("v0.3.0")
+	typo := filepath.Join(t.TempDir(), "typo.toml")
+	for _, args := range [][]string{{"--check"}, {"--dry-run"}, {"--yes"}} {
+		if code := h.run(append([]string{"--config", typo, "update"}, args...)...); code != ui.ExitFailure {
+			t.Fatalf("%v: exit = %d, want 1\n%s", args, code, h.errb)
+		}
+		has(t, h.errb.String(), typo+" does not exist")
+		has(t, h.errb.String(), "--config "+os.DevNull)
+		hasNot(t, h.errb.String(), "test network guard") // no request was tried
+	}
+	// An empty file asks for the defaults on purpose. They name github.com,
+	// which the test client refuses.
+	empty := filepath.Join(t.TempDir(), "empty.toml")
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.run("--config", empty, "update", "--check")
+	has(t, h.errb.String(), "test network guard: refusing api.github.com")
+	// A rollback needs no download source.
+	if err := os.WriteFile(h.exe+".old", fakeBinary("0.1.0"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h.mustRun("--config", typo, "update", "--rollback", "--yes")
+	has(t, h.errb.String(), "a rollback does not use them")
+	if h.exeContent() != string(fakeBinary("0.1.0")) {
+		t.Error("not rolled back")
+	}
+}
+
+func TestMissingDefaultConfigUsesTheDefaults(t *testing.T) {
+	h := newHarness(t, "0.2.0")
+	setConfigHome(t, t.TempDir())
+	h.run("--config=", "update", "--check")
+	has(t, h.errb.String(), "test network guard: refusing api.github.com")
 }

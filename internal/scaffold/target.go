@@ -148,8 +148,12 @@ func resolveLoose(p string) string {
 	}
 }
 
+// foldCase is true where the default file system ignores letter case. It is a
+// variable so that tests can cover the fold on every system.
+var foldCase = runtime.GOOS == "windows" || runtime.GOOS == "darwin"
+
 func samePath(a, b string) bool {
-	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+	if foldCase {
 		return strings.EqualFold(a, b)
 	}
 	return a == b
@@ -159,6 +163,9 @@ func samePath(a, b string) bool {
 func within(p, dir string) bool {
 	if samePath(p, dir) {
 		return true
+	}
+	if foldCase {
+		p, dir = strings.ToLower(p), strings.ToLower(dir)
 	}
 	rel, err := filepath.Rel(dir, p)
 	if err != nil {

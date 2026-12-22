@@ -15,12 +15,7 @@ ccshelf.toml                       org configuration: lint rules, protected plug
 
 ## Set up (once)
 
-- [ ] **Pin ccshelf in the workflow.** `validate.yml` calls the `yorch/ccshelf/action`. In it:
-  1. Replace the all-zero commit SHA with the full 40-character commit SHA of the ccshelf release you chose, and keep its tag in the trailing comment.
-  2. Set `version:` to the same release.
-  3. Delete the `guard` job and the `needs: guard` line that sit above and inside the first job.
-
-  While the placeholder is there, the `guard` job fails with a clear `ccshelf is not pinned` error and the other job is skipped. Without the `guard` job, the runner would stop with "unable to resolve action", because it resolves every action of a job before it runs the first step. Prefer a commit that already holds the `action/pins.txt` line for your version: then the commit alone pins the binary. Optionally, set the repository variable `CCSHELF_SHA256_LINUX_AMD64` to the archive hash from the release's `checksums.txt`.
+- [x] **ccshelf is pinned** in the workflow. To upgrade, change the commit SHA, its trailing comment and `version:` together. Optionally, set the repository variable `CCSHELF_SHA256_LINUX_AMD64` to the archive hash from the release's `checksums.txt`.
 - [ ] **Protect the repository.** Require code-owner review on the default branch (`main`). The platform team owns `.github/`, so nobody else can change the workflow or CODEOWNERS.
 - [ ] **Decide who the platform owners are.** `@acme/platform` own everything that decides what runs on developer machines: profiles, the MCP registry, prompts, the workflow and this configuration.
 - [ ] **Choose which plugins and MCP servers nobody may mask.** List them under `[protect]` in `ccshelf.toml`.

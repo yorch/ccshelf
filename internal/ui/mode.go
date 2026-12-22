@@ -30,6 +30,9 @@ type Mode struct {
 	Interactive bool
 	// Color is true when ANSI color may be used on output.
 	Color bool
+	// NoErrColor turns color off for Status lines, which go to the error
+	// stream. It is true when that stream cannot show color.
+	NoErrColor bool
 	// Plain is true when only line-oriented prompts and ASCII output are used.
 	Plain bool
 	// JSON is true when machine-readable output was requested.
@@ -74,20 +77,22 @@ var terminalWidth = func(fd uintptr) int {
 
 // DetectMode implements rule 2 of the interaction model.
 //
-// Interactive is true only when stdin and stdout are both terminals,
+// Interactive is true only when stdin, stdout and stderr are all terminals
+// (prompts go to stderr),
 // --no-interactive is not set, ui.interactive is not "never", CI is not set
 // (any non-empty value counts as set, including "false" and "0") and TERM is not "dumb". Color
 // is off when NO_COLOR is set to any non-empty value (the no-color.org rule), --no-color is
 // given, TERM is "dumb" or stdout is not a terminal. ui.color = "always"
 // turns it on for a non-terminal stdout but never overrides NO_COLOR,
-// --no-color or a dumb terminal. --plain forces line-oriented prompts, and so
+// --no-color or a dumb terminal. Status lines on stderr have no color when
+// stderr is not a terminal, unless ui.color = "always". --plain forces line-oriented prompts, and so
 // does TERM=dumb. --json disables prompts and color.
 //
 // On Windows the console's virtual-terminal processing is enabled on a
 // best-effort basis. If that fails, the mode falls back to plain output
 // without color. env may be nil (os.Getenv). A nil file counts as not a
 // terminal.
-func DetectMode(env func(string) string, in, out *os.File, flags ModeFlags) Mode {
+func DetectMode(env func(string) string, in, out, errOut *os.File, flags ModeFlags) Mode {
 	if env == nil {
 		env = os.Getenv
 	}
@@ -97,7 +102,16 @@ func DetectMode(env func(string) string, in, out *os.File, flags ModeFlags) Mode
 	if outTerm {
 		vtOK = enableVT(out)
 	}
+	errTerm := errOut != nil && isTerminal(errOut.Fd())
+	errVT := true
+	if errTerm {
+		errVT = enableVT(errOut)
+	}
 	m := computeMode(env, inTerm, outTerm, vtOK, flags)
+	// A user who sends stderr to a file must get no escape codes in it, and
+	// no prompt that waits where nobody sees it.
+	m.Interactive = m.Interactive && errTerm && errVT
+	m.NoErrColor = (!errTerm && flags.ConfigColor != "always") || !errVT
 	if outTerm && !m.JSON {
 		m.Width = terminalWidth(out.Fd())
 	}

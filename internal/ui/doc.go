@@ -12,7 +12,7 @@
 //     and 7):
 //
 //     streams := ui.StdStreams()
-//     mode := ui.DetectMode(os.Getenv, os.Stdin, os.Stdout, ui.ModeFlags{
+//     mode := ui.DetectMode(os.Getenv, os.Stdin, os.Stdout, os.Stderr, ui.ModeFlags{
 //     NoInteractive: noInteractive, NoColor: noColor, Plain: plain, JSON: asJSON,
 //     ConfigColor: cfg.UI.Color, ConfigInteractive: cfg.UI.Interactive,
 //     })
@@ -41,8 +41,8 @@
 //
 //  4. Print results with Table, WriteJSON and Status. Within a JSON version
 //     fields may be added but never removed, renamed or retyped. Pass any
-//     text that came from a profile or catalog through Sanitize, and print
-//     environment maps with RedactEnv (SR4).
+//     text that came from a profile or catalog through Sanitize. Do not print
+//     the value of an environment variable that can hold a secret (SR4).
 //
 //  5. At the top of main, map errors to exit codes and report them:
 //

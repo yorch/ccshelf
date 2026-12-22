@@ -118,7 +118,10 @@ jobs:
         if: needs.changes.outputs.pins == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: scripts/check-pins.sh
+        run: |
+          set -euo pipefail
+          python3 -I -m unittest discover -s scripts -p 'test_check_pins.py'
+          scripts/check-pins.sh
       - name: actionlint (pinned release binary, checksum verified)
         if: needs.changes.outputs.pins == 'true'
         run: |
@@ -308,6 +311,11 @@ jobs:
           python3 -I -m unittest discover -s scripts -p 'test_gen_cli_reference.py'
       - name: The docs command reference matches the real binary
         run: bash scripts/gen-cli-reference.sh --check
+      - name: The website demo matches real dry-run output, and its script tests pass
+        run: |
+          python3 -I -m unittest discover -s scripts -p 'test_sync_site_demo.py'
+          node scripts/test_site_js.js
+          bash scripts/regen-site-demo.sh --check
       - name: The built website (docs pages included) has no external requests, broken links or missing metadata
         run: bash scripts/check-site.sh
       - name: The deploy build fills in the site address and the result still passes
@@ -358,6 +366,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: shellcheck the Action's installer and its tests
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          shellcheck -x action/scripts/install.sh action/test/run.sh
       - name: install.sh offline tests
         run: bash action/test/run.sh
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0

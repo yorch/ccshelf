@@ -12,6 +12,7 @@ import (
 
 	"github.com/yorch/ccshelf/internal/claude"
 	"github.com/yorch/ccshelf/internal/envpolicy"
+	"github.com/yorch/ccshelf/internal/names"
 )
 
 // Modes for [Spec.Mode].
@@ -42,19 +43,15 @@ var ErrProtectedConnector = errors.New("hiding claude.ai connectors would remove
 const connectorPrefix = "claude.ai "
 
 var (
-	modelPattern = regexp.MustCompile(`^[A-Za-z0-9._:/\[\]-]+$`)
 	// outputStylePattern is the same pattern as in internal/profile and in
 	// schema/profile.schema.json.
 	outputStylePattern = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9 ._:-]{0,62}[A-Za-z0-9._-])?$`)
-	pluginIDPattern    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9._-]*$`)
-	skillPattern       = regexp.MustCompile(`^[A-Za-z0-9._:-]+$`)
 	skillValues        = map[string]bool{"on": true, "name-only": true, "user-invocable-only": true, "off": true}
 )
 
 const (
 	maxNameLen        = 256
 	maxEnvValue       = 4096
-	maxModelLen       = 128
 	maxOutputStyleLen = 64
 )
 
@@ -74,6 +71,9 @@ type Spec struct {
 	// them with the installed plugins that report RequiredByOrg into
 	// Result.Locked. Build never writes them, true or false.
 	PolicyLocked []string
+	// PolicyBlocked lists included plugin ids that managed policy turns off.
+	// Build does not write them as true and does not report them as missing.
+	PolicyBlocked []string
 	// ProtectedMCP lists MCP server labels that must keep working (SR3).
 	// Build fails with [ErrProtectedMCP] when DenyMCP names one, and with
 	// [ErrProtectedConnector] when HideConnectors is set while one is a
@@ -178,17 +178,17 @@ func sortedUnique(list []string) []string {
 
 func checkIDs(what string, ids []string) error {
 	for _, id := range ids {
-		if !pluginIDPattern.MatchString(id) {
+		if !names.PluginID.MatchString(id) {
 			return fmt.Errorf("%s: %q is not a plugin id of the form name@marketplace", what, id)
 		}
 	}
 	return nil
 }
 
-func checkSkills(what string, names []string) error {
-	for _, n := range names {
-		if len(n) > maxNameLen || !skillPattern.MatchString(n) {
-			return fmt.Errorf("%s: skill name %q must match %s", what, n, skillPattern)
+func checkSkills(what string, skills []string) error {
+	for _, n := range skills {
+		if !names.Skill.MatchString(n) {
+			return fmt.Errorf("%s: skill name %q must match %s", what, n, names.Skill)
 		}
 	}
 	return nil
@@ -218,7 +218,7 @@ func Build(spec Spec) (*Result, error) {
 	for _, c := range []struct {
 		what string
 		ids  []string
-	}{{"include", spec.Include}, {"exclude", spec.Exclude}, {"protected", spec.Protected}, {"policy-locked", spec.PolicyLocked}} {
+	}{{"include", spec.Include}, {"exclude", spec.Exclude}, {"protected", spec.Protected}, {"policy-locked", spec.PolicyLocked}, {"policy-blocked", spec.PolicyBlocked}} {
 		if err := checkIDs(c.what, c.ids); err != nil {
 			return nil, err
 		}
@@ -300,8 +300,8 @@ func checkProfileEnv(env map[string]string) error {
 
 // checkModel applies the model-name rule shared by Build and Validate.
 func checkModel(m string) error {
-	if len(m) > maxModelLen || !modelPattern.MatchString(m) {
-		return fmt.Errorf("model %q is not a valid model name (at most %d characters matching %s)", m, maxModelLen, modelPattern)
+	if !names.Model.MatchString(m) {
+		return fmt.Errorf("model %q is not a valid model name (at most 128 characters matching %s)", m, names.Model)
 	}
 	return nil
 }
@@ -364,10 +364,10 @@ func buildMCP(spec Spec, doc *Doc) error {
 
 func buildPlugins(spec Spec, mode string, include, exclude, protected map[string]bool, res *Result) {
 	installed := map[string]claude.Plugin{}
-	locked := set(spec.PolicyLocked)
+	locked, blocked := set(spec.PolicyLocked), set(spec.PolicyBlocked)
 	var ids []string
 	for _, p := range spec.Installed {
-		if !pluginIDPattern.MatchString(p.ID) {
+		if !names.PluginID.MatchString(p.ID) {
 			res.Warnings = append(res.Warnings, fmt.Sprintf("installed plugin %q has an unusual id and was ignored", p.ID))
 			continue
 		}
@@ -435,7 +435,9 @@ func buildPlugins(spec Spec, mode string, include, exclude, protected map[string
 			continue
 		}
 		if include[id] {
-			plugins[id] = true
+			if !blocked[id] {
+				plugins[id] = true
+			}
 			continue
 		}
 		wouldMask := exclude[id] || mode == ModeAllowOnly
@@ -455,7 +457,7 @@ func buildPlugins(spec Spec, mode string, include, exclude, protected map[string
 		plugins[id] = false
 	}
 	for _, id := range sortedUnique(spec.Include) {
-		if _, ok := installed[id]; !ok {
+		if _, ok := installed[id]; !ok && !blocked[id] {
 			res.Missing = append(res.Missing, id)
 			res.Warnings = append(res.Warnings, fmt.Sprintf("plugin %s is not installed and was not written", id))
 		}

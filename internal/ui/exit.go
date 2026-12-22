@@ -87,11 +87,15 @@ func MissingFlags(hint string, flags ...string) *MissingFlagError {
 
 // Error implements error.
 func (e *MissingFlagError) Error() string {
+	noun := "flag"
+	if strings.Contains(e.Flag, ", ") {
+		noun = "flags"
+	}
 	switch {
 	case e.Flag != "" && e.Hint != "":
-		return fmt.Sprintf("missing required flag %s (%s)", e.Flag, e.Hint)
+		return fmt.Sprintf("missing required %s %s (%s)", noun, e.Flag, e.Hint)
 	case e.Flag != "":
-		return fmt.Sprintf("missing required flag %s", e.Flag)
+		return fmt.Sprintf("missing required %s %s", noun, e.Flag)
 	case e.Hint != "":
 		return fmt.Sprintf("a required value is missing (%s) and prompting is off", e.Hint)
 	default:
@@ -122,6 +126,55 @@ func CodeOf(err error) int {
 // hinter is implemented by errors that know how to fix themselves.
 type hinter interface{ Hint() string }
 
+// ErrorLine returns the message of err as one sanitized line.
+//
+// The members of an errors.Join tree are separated by "; ". This is the only
+// newline that ErrorLine keeps apart. It replaces each other newline, so a value
+// inside a message can never start a new output line. ErrorLine reports a
+// canceled context and ErrAborted as "interrupted". A nil err gives "".
+func ErrorLine(err error) string {
+	if err == nil {
+		return ""
+	}
+	// The sentinels are compared by identity: only the leaf is replaced, and
+	// the context that wraps it stays.
+	if err == context.Canceled || err == ErrAborted { //nolint:errorlint // see above
+		return "interrupted"
+	}
+	var kids []error
+	joined := false
+	switch u := err.(type) { //nolint:errorlint // walks the tree one level at a time
+	case interface{ Unwrap() error }:
+		if k := u.Unwrap(); k != nil {
+			kids = []error{k}
+		}
+	case interface{ Unwrap() []error }:
+		kids, joined = u.Unwrap(), true
+	}
+	var b strings.Builder
+	rest, found := err.Error(), 0
+	for _, k := range kids {
+		if k == nil {
+			continue
+		}
+		text := k.Error()
+		i := strings.Index(rest, text)
+		if text == "" || i < 0 {
+			continue
+		}
+		if between := rest[:i]; joined && found > 0 && between == "\n" {
+			b.WriteString("; ")
+		} else {
+			b.WriteString(SanitizeLine(between))
+		}
+		b.WriteString(ErrorLine(k))
+		rest = rest[i+len(text):]
+		found++
+	}
+	b.WriteString(SanitizeLine(rest))
+	return b.String()
+}
+
 // Report prints err to w as "error: ..." followed by hints. For a
 // MissingFlagError the exact missing flags are named. The message is
 // sanitized to one line so a hostile profile description can neither inject
@@ -131,7 +184,7 @@ func Report(w io.Writer, err error, mode Mode) {
 		return
 	}
 	var b strings.Builder
-	b.WriteString(Status(mode, LevelError, SanitizeLine(err.Error())))
+	b.WriteString(Status(mode, LevelError, ErrorLine(err)))
 	b.WriteString("\n")
 	var mf *MissingFlagError
 	if errors.As(err, &mf) {

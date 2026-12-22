@@ -26,7 +26,10 @@ type buildJSON struct {
 	Out   string   `json:"out"`
 	Files []string `json:"files"`
 	// Pruned lists the stale site files --no-site removed.
-	Pruned   []string    `json:"pruned,omitempty"`
+	Pruned []string `json:"pruned,omitempty"`
+	// Kept lists the site file names --no-site left because ccshelf did not
+	// generate those files.
+	Kept     []string    `json:"kept,omitempty"`
 	Plugins  int         `json:"plugins"`
 	Profiles int         `json:"profiles"`
 	Lint     lintSummary `json:"lint"`
@@ -42,13 +45,9 @@ func newCatalog(get clicore.Provider) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "catalog",
 		Short: "Set up the org data repo and build its plugin catalog",
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			return cmd.Help()
-		},
 	}
 	cmd.AddCommand(newCatalogInit(get), newCatalogBuild(get))
-	return cmd
+	return clicore.Group(cmd)
 }
 
 func newCatalogBuild(get clicore.Provider) *cobra.Command {
@@ -64,7 +63,8 @@ func newCatalogBuild(get clicore.Provider) *cobra.Command {
   - the static site (index.html, app.js, style.css), unless --no-site
 
 With --no-site, the command removes the files of an earlier site build from
---out. The command writes nothing outside --out. The output is published
+--out. It keeps a file with one of those names that ccshelf did not generate,
+and says so. The command writes nothing outside --out. The output is published
 files: directories 0755, files 0644.
 
 --out must not:
@@ -125,7 +125,7 @@ errors still produces its catalog (for previews), but the command exits 1.`,
 			if noSite {
 				prune = staleSiteFiles
 			}
-			pruned, err := writeOutput(target, files, prune)
+			pruned, kept, err := writeOutput(target, files, prune)
 			if err != nil {
 				return err
 			}
@@ -136,7 +136,7 @@ errors still produces its catalog (for previews), but the command exits 1.`,
 			sort.Strings(names)
 			n := rep.Counts()
 			data := buildJSON{
-				Out: target.dest, Files: names, Pruned: pruned, Plugins: len(cat.Plugins), Profiles: len(cat.Profiles),
+				Out: target.dest, Files: names, Pruned: pruned, Kept: kept, Plugins: len(cat.Plugins), Profiles: len(cat.Profiles),
 				Lint: lintSummary{Errors: n.Errors, Warnings: n.Warnings, Infos: n.Infos},
 			}
 			if c.Mode.JSON {
@@ -150,6 +150,9 @@ errors still produces its catalog (for previews), but the command exits 1.`,
 				}
 				for _, nme := range pruned {
 					fmt.Fprintf(out(c), "  removed the stale %s\n", nme)
+				}
+				for _, nme := range kept {
+					fmt.Fprintf(out(c), "  kept %s: ccshelf did not generate it, so delete it yourself if it is stale\n", nme)
 				}
 			}
 			if len(rep.Findings) > 0 {

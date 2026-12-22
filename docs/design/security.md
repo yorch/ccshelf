@@ -17,6 +17,7 @@ As defense in depth, the env policy first applies a denylist of known-dangerous 
 **SR2: trust the resolved closure, pinned by commit SHA.** A shared profile cannot carry permissions, hooks, auth or endpoint settings (SR1). But it still selects plugins and MCP servers that run code, so loading one is effectively running code from that source.
 - Every non-personal source needs explicit trust. The launcher loads org profiles only from sources already trusted by the org (a pinned git ref, an explicit git branch, later an allowlisted marketplace). Project sources (a `.ccshelf/` folder in a cloned repo) are **off by default**, and the user trusts them per repo (path plus hash, like direnv `allow`). A project source can never define MCP commands, env, prompt text or instructions. Otherwise a malicious repository could run code through the launcher while skipping Claude Code's own workspace trust and per-server MCP approval.
 - The lockfile (`~/.config/ccshelf/lock.json`) hashes the **fully resolved closure**: the profile, its `extends` parents, the MCP registry entries it references, the prompt file bytes and the source commit SHA. A change to `mcp/registry.toml` that alters what `figma` runs changes the hash.
+- The lockfile has one entry per profile and source. The source of a project profile includes a hash of the real path of its folder, so two repositories with a profile of the same name have separate entries. An entry from an older ccshelf without that hash never matches, and the profile needs trust once more.
 - For a closure that includes a non-personal (org or project) source, every change needs trust again: `ccshelf trust <profile>` shows a diff and asks. This includes identity-only edits such as `description`, `when_to_use`, `model` or `effort`. A personal-only closure is always trusted. A closure never trusted before still prompts on a terminal.
 - The diff lists risky items first and marks them:
   - every profile's controls (plugins, skills, MCP servers and controls, `extends`, account, `inherit_user_settings`, `session.env`, prompt file name, `on_blocked`)
@@ -84,7 +85,7 @@ The catalog site renders sidecar and marketplace text with `textContent` and a s
 **Updates (D-40).** The tool never contacts the network on its own. `ccshelf update` is explicit, and the automatic check (`[update] mode`) is off by default and opt-in. An update:
 - Is downloaded over HTTPS without credentials.
 - Must match the SHA-256 in `checksums.txt` of the same release.
-- Must also pass `cosign verify-blob` against the release workflow's exact identity when cosign is installed (`--require-signature` makes cosign mandatory).
+- Must also pass `cosign verify-blob` against the release workflow's exact identity when cosign is installed (`--require-signature` or `[update] require_signature = true` makes cosign mandatory).
 - Is extracted as the single expected entry into a private file next to the binary.
 - Is run once with `version --json` before it replaces anything.
 - Never replaces a binary a package manager owns.
@@ -93,7 +94,7 @@ The automatic `install` mode is limited to the same major version, stable releas
 
 **Smaller items to track:**
 - Trust fatigue (show a risk-only summary).
-- `ccshelf init --org <url>` must only write source entries and never trust anything.
+- `ccshelf init --git-url <url>` must only write source entries and never trust anything.
 - An account must be a name, never a path.
 - Employer approval before the repo goes public.
 - Outside contributors' code running in corporate CI is why SHA pinning is mandatory.

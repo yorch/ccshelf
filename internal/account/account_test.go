@@ -246,6 +246,16 @@ func TestAddExistingDirectories(t *testing.T) {
 	if _, err = Add(context.Background(), cfg, "mine", acct, Options{}); err != nil {
 		t.Errorf("existing account dir: %v", err)
 	}
+	// Another account name for it is refused, and the error says what to do.
+	other := filepath.Join(home, "other")
+	if err := os.MkdirAll(filepath.Join(other, "projects"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_, err = Add(context.Background(), cfg, "again", other, Options{})
+	var h interface{ Hint() string }
+	if !errors.Is(err, ErrDirInUse) || !errors.As(err, &h) || !strings.Contains(h.Hint(), "ccshelf config edit") {
+		t.Errorf("non-empty dir: %v", err)
+	}
 	// Same name, different directory: error.
 	if _, err = Add(context.Background(), cfg, "mine", filepath.Join(home, "elsewhere"), Options{}); err == nil {
 		t.Error("changing an account's directory accepted")

@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/yorch/ccshelf/internal/marketplace"
 )
 
 // normalized returns a copy whose slices are never nil, so JSON has [] and
@@ -134,7 +136,7 @@ func Markdown(c *Catalog) []byte {
 	if other := len(c.Plugins) - counts["active"] - counts["experimental"] - counts["deprecated"]; other > 0 {
 		fmt.Fprintf(&b, ", %d without a valid status", other)
 	}
-	fmt.Fprintf(&b, ". %d need platform review (hooks or MCP servers).\n\n", review)
+	fmt.Fprintf(&b, ". %d need platform review (they ship code that runs on developers' machines).\n\n", review)
 
 	// One table per category, current plugins only.
 	byCat := map[string][]Entry{}
@@ -216,14 +218,7 @@ func Markdown(c *Catalog) []byte {
 	if len(needs) > 0 {
 		b.WriteString("## Needs platform review\n\nThese plugins ship code that runs on developers' machines.\n\n")
 		for _, e := range needs {
-			var what []string
-			if e.HasHooks {
-				what = append(what, "hooks")
-			}
-			if e.HasMCP {
-				what = append(what, "MCP servers")
-			}
-			fmt.Fprintf(&b, "- %s: %s\n", markdownCode(e.Name), strings.Join(what, " and "))
+			fmt.Fprintf(&b, "- %s: %s\n", markdownCode(e.Name), marketplace.JoinAnd(e.ExecKinds()))
 		}
 		b.WriteString("\n")
 	}

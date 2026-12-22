@@ -33,8 +33,8 @@ Read these in order: `docs/README.md` (overview and glossary), `docs/DECISIONS.m
 - Language: **Go**. Build order: **evidence first, then trimmed scope**. See `docs/design/roadmap.md`. The order:
   1. Before product code: routing eval, adopt-or-build evaluation, bundle prototype and a Linux/Windows Stage 0.
   2. Then: an MVP launcher and catalog lint with `CATALOG.md`.
-- Org setup: `ccshelf catalog init [dir]` bootstraps or retrofits an org data repo. It never changes an existing file without `--force`. Its templates in `internal/scaffold/templates/` are the single source of the starter's workflows, `.gitattributes` and `.gitignore`. After you edit them, run `go test ./internal/scaffold -run 'Golden|Example' -update` and commit the regenerated files.
-- Profile sources: `dir` only in the MVP, then `git` (after SR2), then `plugin`.
+- Org setup: `ccshelf catalog init [dir]` bootstraps or retrofits an org data repo. It never changes an existing file without `--force`. The one exception: with `--ccshelf-ref` and `--ccshelf-version`, it pins a workflow that is still exactly as it wrote it with a placeholder pin. `--force` never replaces `marketplace.json` or a sidecar. Its templates in `internal/scaffold/templates/` are the single source of the starter's workflows, `.gitattributes` and `.gitignore`. After you edit them, run `go test ./internal/scaffold -run 'Golden|Example' -update` and commit the regenerated files.
+- Profile sources: `dir`, `git` and `plugin`. All three are implemented. They arrived in that order, `git` after SR2.
 - Profiles share auth, history and memory (no `CLAUDE_CONFIG_DIR` by default). Accounts are a separate axis (see `docs/design/launcher.md`).
 
 ## Working rules
@@ -137,8 +137,8 @@ Tools: the `asd-ste100` skill (`github.com/danyuchn/asd-ste100-skill`, MIT) appl
   - `docs/reference/cli.md` is generated from the real binary. After a command or flag change, regenerate it with `scripts/gen-cli-reference.sh --write` (CI runs `--check`).
   - The site does not render the report widgets (`<!-- widget: x -->`).
 
-## Go conventions (when code starts)
-- One module, one binary, packages `core/`, `profiles/`, `catalog/`. Start under `internal/` with no public API promise.
+## Go conventions
+- One module, one binary. The `main` package is `cmd/ccshelf`. All logic is in `internal/`, one package per concern, with no public API promise.
 - Platform differences via build tags. Use `filepath`, `os.UserConfigDir`/cache dirs, never string-concatenated paths.
 - Shell out to the user's `git` (inherits credential helpers and SSH config) rather than embedding a git library.
 - Tests: golden files for generated settings, a fake `claude` test double, CI matrix on macOS, Linux and Windows. A real-`claude` integration test is opt-in because it needs authentication.

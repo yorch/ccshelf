@@ -382,3 +382,35 @@ func TestDefaultBranch(t *testing.T) {
 		t.Errorf("origin/HEAD: %q %q", b, src)
 	}
 }
+
+// A pushed repository without origin/HEAD keeps its default branch while a
+// feature branch is checked out.
+func TestDefaultBranchPrefersOriginMain(t *testing.T) {
+	needGit(t)
+	ctx := context.Background()
+	dir := t.TempDir()
+	git(t, dir, nil, "init", "-q", "-b", "chore/add")
+	commit(t, dir, "x.txt", "1", "a@example.com", "2026-01-10T12:00:00Z")
+	for _, b := range []string{"master", "main"} {
+		git(t, dir, nil, "update-ref", "refs/remotes/origin/"+b, "HEAD")
+		if got, src := DefaultBranch(ctx, dir); got != b || src != "origin/"+b {
+			t.Errorf("got %q from %q, want %q", got, src, b)
+		}
+	}
+}
+
+func TestChangedSinceInSubdirectory(t *testing.T) {
+	needGit(t)
+	top := t.TempDir()
+	ctx := context.Background()
+	git(t, top, nil, "init", "-q", "-b", "main")
+	commit(t, top, "org/plugins/a/x.txt", "1", "a@example.com", "2026-01-10T12:00:00Z")
+	commit(t, top, "org/plugins/b/x.txt", "1", "a@example.com", "2026-01-10T12:00:00Z")
+	git(t, top, nil, "tag", "v1.0.0")
+	commit(t, top, "org/plugins/a/x.txt", "2", "a@example.com", "2026-01-11T12:00:00Z")
+	commit(t, top, "plugins/b/x.txt", "2", "a@example.com", "2026-01-11T12:00:00Z") // outside the org data repo
+	got, err := ChangedSince(ctx, filepath.Join(top, "org"), "v1.0.0", []string{"plugins/a", "plugins/b"})
+	if err != nil || !reflect.DeepEqual(got, []string{"plugins/a"}) {
+		t.Errorf("changed = %v, %v", got, err)
+	}
+}

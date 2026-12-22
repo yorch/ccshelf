@@ -10,6 +10,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -129,7 +130,7 @@ func (c *Config) SetSetting(key, value string) error {
 	}
 	switch st.Kind {
 	case KindBool, KindEnum:
-		if !contains(st.Values, value) {
+		if !slices.Contains(st.Values, value) {
 			return fmt.Errorf("%s: %q is not one of %s", key, value, strings.Join(st.Values, ", "))
 		}
 	case KindDuration:
@@ -296,13 +297,14 @@ func (s SourceConfig) SourceLocation() string {
 //   - turns trust.trust_project_profiles on
 //   - sets update.mode to install (a new binary is installed without a
 //     separate step)
+//   - turns update.require_signature off
 //   - adds a git source (or changes the ref of one) so that its ref is not a
 //     tag or full commit id, which can only happen while require_pin is off
 //   - adds a git source that tracks a branch, or switches one to a branch (or
 //     to another branch). The branch can move without notice, but every new
 //     commit still needs trust before it runs (D-55)
-//   - adds a dir source whose path starts with $ (ccshelf reads the variable
-//     at every run, so what it names can change without a config change)
+//   - adds a dir source whose path contains $ (ccshelf reads the variable at
+//     every run, so what it names can change without a config change)
 //   - changes what is trusted to supply code or releases: claude.path,
 //     update.base_url, update.cosign_identity_repo, a new update.asset_hosts
 //     entry, the marketplace of an existing plugin source, or the URL of an
@@ -325,6 +327,9 @@ func Weakening(before, after *Config) []string {
 	if before.Update.Mode != UpdateInstall && after.Update.Mode == UpdateInstall {
 		out = append(out, "update.mode is install: new releases are installed automatically")
 	}
+	if before.Update.RequireSignature && !after.Update.RequireSignature {
+		out = append(out, "update.require_signature is off: a release can be installed without a signature check")
+	}
 	if before.Claude.Path != after.Claude.Path {
 		out = append(out, "claude.path changed: ccshelf will start a different claude binary")
 	}
@@ -335,7 +340,7 @@ func Weakening(before, after *Config) []string {
 		out = append(out, "update.cosign_identity_repo changed: releases signed by a different repository are accepted")
 	}
 	for _, h := range after.Update.AssetHosts {
-		if !contains(before.Update.AssetHosts, h) {
+		if !slices.Contains(before.Update.AssetHosts, h) {
 			out = append(out, fmt.Sprintf("update.asset_hosts gained %s: release downloads may be redirected to it", h))
 		}
 	}
@@ -347,8 +352,8 @@ func Weakening(before, after *Config) []string {
 				}
 			}
 		}
-		if s.Type == SourceDir && strings.HasPrefix(s.Path, "$") && !containsSource(before.Sources, s) {
-			out = append(out, fmt.Sprintf("dir source %s starts with a variable, which is read at every run", s.Path))
+		if s.Type == SourceDir && strings.Contains(s.Path, "$") && !containsSource(before.Sources, s) {
+			out = append(out, fmt.Sprintf("the path of dir source %s contains a variable, which is read at every run", s.Path))
 		}
 	}
 	if len(before.Sources) == len(after.Sources) {

@@ -75,7 +75,7 @@ func TestPluginList(t *testing.T) {
 	r = do(t, nil, "plugin", "list", "--json", "--available")
 	var obj struct {
 		Installed []claude.Plugin
-		Available []claude.AvailablePlugin
+		Available []struct{ PluginID string }
 	}
 	if err := json.Unmarshal([]byte(r.stdout), &obj); err != nil || len(obj.Installed) != 5 || len(obj.Available) != 2 {
 		t.Fatalf("%v %+v", err, r)
@@ -606,5 +606,31 @@ func TestMarketplaceList(t *testing.T) {
 	}, &out, &errb)
 	if strings.TrimSpace(out.String()) != "null" {
 		t.Errorf("a non-array file must be printed verbatim: %q", out.String())
+	}
+}
+
+func TestVariadicFlagsSwallowAPrompt(t *testing.T) {
+	cfg := write(t, "mcp.json", `{"mcpServers":{"a":{}}}`)
+	cfg2 := write(t, "mcp2.json", `{"mcpServers":{"b":{}}}`)
+	dir := t.TempDir()
+	for _, args := range [][]string{{"--mcp-config", cfg, "fix the bug"}, {"--add-dir", dir, "fix the bug"}} {
+		r := do(t, nil, args...)
+		if r.code != 1 || !strings.Contains(r.stderr, `"fix the bug" was read as a value of `+args[0]) {
+			t.Errorf("%v: %+v", args, r)
+		}
+	}
+	for _, args := range [][]string{
+		{"--mcp-config", cfg, cfg2, "--add-dir", dir, dir, "--settings", "{}", "fix the bug"},
+		{"--mcp-config", cfg, "--strict-mcp-config", "fix the bug"},
+		{"--add-dir=" + dir, "fix the bug"},
+		{"fix the bug", "--add-dir", dir},
+		{"-p", "fix the bug", "--mcp-config", cfg},
+	} {
+		if o, msg := parseArgs(args); msg != "" || !slices.Equal(o.positional, []string{"fix the bug"}) {
+			t.Errorf("%v: prompt %q, error %q", args, o.positional, msg)
+		}
+	}
+	if o, _ := parseArgs([]string{"--mcp-config", cfg, cfg2, "-c"}); !slices.Equal(o.mcpConfig, []string{cfg, cfg2}) {
+		t.Errorf("mcp configs %v", o.mcpConfig)
 	}
 }

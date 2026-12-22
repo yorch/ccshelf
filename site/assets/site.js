@@ -136,6 +136,7 @@
     }
 
     if (DEMO && DEMO.profiles && picker && typedEl && outEl && warnEl && lineEl && jsonEl && fileEl && srcEl && summaryEl && caret) {
+      picker.hidden = false; /* without this script the radios would change nothing */
       var cap = DEMO.captured || {};
       var capCommit = document.getElementById('cap-commit');
       var capDate = document.getElementById('cap-date');

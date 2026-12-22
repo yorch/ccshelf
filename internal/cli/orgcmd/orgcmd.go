@@ -52,6 +52,8 @@ type repo struct {
 	root    string
 	cfg     *orgconfig.Config
 	catalog *catalog.Catalog
+	// noCatalogWhy says why the configured sources gave no catalog data, or "".
+	noCatalogWhy string
 }
 
 // openRepo finds the root (--root or the working directory) and loads
@@ -112,6 +114,9 @@ func openCatalogRepo(ctx context.Context, c *clicore.Context, opt Options) (r *r
 	cd, perr := opt.Catalog(ctx, c)
 	if perr != nil {
 		if errors.Is(perr, clicore.ErrNoCatalog) {
+			if why, ok := strings.CutPrefix(perr.Error(), clicore.ErrNoCatalog.Error()+": "); ok {
+				r.noCatalogWhy = strings.Replace(why, "`ccshelf trust`", "`ccshelf trust <profile>` for one profile of that source", 1)
+			}
 			return r, "", nil
 		}
 		return nil, "", fmt.Errorf("reading the configured org source: %w", perr)
@@ -146,6 +151,10 @@ func notOrgRepo(err error, withSource bool, extra ...string) error {
 		return nil
 	}
 	hint := "run it inside an org data repo, or pass --root <dir>" + strings.Join(extra, "")
+	var nc *noCatalogError
+	if errors.As(err, &nc) {
+		return withHintErr(err, ui.SanitizeLine(nc.why)+". Or "+hint)
+	}
 	if withSource {
 		hint += ". You can also configure catalog.remote_url in config.toml, or configure the organization's git source and run \"ccshelf ls\" once"
 	}
@@ -337,10 +346,24 @@ func requireCatalog(r *repo, what string) error {
 // .claude-plugin/marketplace.json) cannot be read. lint and compile fail in
 // that case; the commands that read the catalog do the same, so a wrong
 // --root or working directory is never mistaken for an empty catalog.
+// noCatalogError is the "not an org data repo" failure when a configured
+// source exists but gave no catalog data.
+type noCatalogError struct {
+	err error
+	why string
+}
+
+func (e *noCatalogError) Error() string { return e.err.Error() }
+func (e *noCatalogError) Unwrap() error { return e.err }
+
 func requireMarketplace(r *repo, rep *lint.Report) error {
 	for _, f := range rep.Findings {
 		if f.Code == "CAT001" {
-			return ui.Failure(fmt.Errorf("%s is not an org data repo: %s", ui.SanitizeLine(r.root), ui.SanitizeLine(f.Message)))
+			err := fmt.Errorf("%s is not an org data repo: %s", ui.SanitizeLine(r.root), ui.SanitizeLine(f.Message))
+			if r.noCatalogWhy != "" {
+				err = &noCatalogError{err: err, why: r.noCatalogWhy}
+			}
+			return ui.Failure(err)
 		}
 	}
 	return nil

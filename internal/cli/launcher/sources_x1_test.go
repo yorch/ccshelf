@@ -202,7 +202,7 @@ func TestNeverLoadedSourceProtectsNothingButWarns(t *testing.T) {
 	if !h.pluginWritten("seo-tools@acme") {
 		t.Errorf("masking was expected without any known protect list: %v", h.settingsOf(h.startArgs)["enabledPlugins"])
 	}
-	for _, want := range []string{"LOUD WARNING", "nothing is known", "offline"} {
+	for _, want := range []string{"No protection applies", "nothing is known", "offline"} {
 		if !strings.Contains(h.errb.String(), want) {
 			t.Errorf("stderr lacks %q:\n%s", want, h.errb)
 		}

@@ -38,6 +38,7 @@ case "$out" in "" | / | . | .. | site | site/) echo "build-site: refusing out_di
 /bin/rm -rf "$out"
 mkdir -p "$out"
 cp -R site/. "$out/"
+/bin/rm -f "$out/README.md" # notes for maintainers, not a page of the website
 
 old_repo=$(sed -n 's/.*<a id="repo" href="\([^"]*\)".*/\1/p' site/index.html | head -n 1)
 [ -n "$old_repo" ] || { echo "build-site: no id=\"repo\" link in site/index.html" >&2; exit 1; }

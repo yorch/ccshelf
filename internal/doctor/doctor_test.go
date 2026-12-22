@@ -590,3 +590,27 @@ func TestGolden(t *testing.T) {
 		}
 	}
 }
+
+func TestMissingUpstreamKnowsBundles(t *testing.T) {
+	c := cat(entry("here", nil))
+	installed := []claude.Plugin{{ID: "profile-web@acme", Marketplace: "acme"}, {ID: "gone@acme", Marketplace: "acme"}}
+	fs, _ := run1(t, "DOC007", Input{Catalog: c, Installed: installed, Listed: []string{"here@acme", "profile-web@acme"}})
+	if !reflect.DeepEqual(plugins(fs), []string{"gone@acme"}) {
+		t.Errorf("DOC007 = %+v", fs)
+	}
+}
+
+func TestPlatformReviewIgnoresUncoveredPlainPlugin(t *testing.T) {
+	c := cat(entry("plain", nil))
+	org := orgconfig.Default()
+	org.Lint.PlatformOwners = []string{"@acme/platform"}
+	rep := &lint.Report{Findings: []lint.Finding{{Code: "CAT044", Plugin: "plain"}}}
+	if fs, _ := run1(t, "DOC010", Input{Catalog: c, Lint: rep, Org: org}); len(fs) != 0 {
+		t.Errorf("a plugin without hooks or servers: %+v", fs)
+	}
+	// CAT042 after CAT044 (an LSP server) still counts.
+	rep.Findings = append(rep.Findings, lint.Finding{Code: "CAT042", Plugin: "plain"})
+	if fs, _ := run1(t, "DOC010", Input{Catalog: c, Lint: rep, Org: org}); len(fs) != 1 {
+		t.Errorf("CAT042: %+v", fs)
+	}
+}

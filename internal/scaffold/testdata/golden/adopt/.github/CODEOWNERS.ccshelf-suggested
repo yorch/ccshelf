@@ -16,4 +16,6 @@
 /plugins/*/hooks/                  @legacy/platform
 /plugins/*/.mcp.json               @legacy/platform
 /plugins/*/.lsp.json               @legacy/platform
+/plugins/*/monitors/               @legacy/platform
+/plugins/*/bin/                    @legacy/platform
 /plugins/*/.claude-plugin/         @legacy/platform

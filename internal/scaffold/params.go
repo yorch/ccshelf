@@ -71,7 +71,7 @@ type Params struct {
 	// (--default-branch). An empty value means "main".
 	DefaultBranch string
 	// BranchSource says where DefaultBranch was taken from when the caller
-	// detected it instead of being told ("origin/HEAD" or "HEAD"). The plan
+	// detected it instead of being told ("origin/HEAD", "origin/main", "origin/master" or "HEAD"). The plan
 	// notes it. It is empty for an explicit value.
 	BranchSource string
 	// Skip holds the groups not to generate.

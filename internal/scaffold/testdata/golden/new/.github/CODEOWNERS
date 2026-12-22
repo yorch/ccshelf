@@ -19,9 +19,11 @@
 /docs/                             @acme/platform
 /.github/                          @acme/platform
 
-# Hooks, MCP and LSP servers and plugin manifests (which can declare them inline) are code on
-# developer machines: platform-reviewed, and last on purpose.
+# Hooks, MCP and LSP servers, monitors, bin/ and plugin manifests (which can declare them
+# inline) are code on developer machines: platform-reviewed, and last on purpose.
 /plugins/*/hooks/                  @acme/platform
 /plugins/*/.mcp.json               @acme/platform
 /plugins/*/.lsp.json               @acme/platform
+/plugins/*/monitors/               @acme/platform
+/plugins/*/bin/                    @acme/platform
 /plugins/*/.claude-plugin/         @acme/platform

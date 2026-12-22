@@ -72,17 +72,21 @@
     { id: 'profiles', label: 'Profiles' }
   ];
 
+  // The hash is the whole state, so a key that it does not name goes back to its
+  // default. It returns false for an anchor such as "#results", which says
+  // nothing about the state.
   function readHash() {
     var h = '';
     try { h = window.location.hash.replace(/^#/, ''); } catch (err) { h = ''; }
-    if (!h || h.indexOf('=') < 0) { return; }
+    if (h && h.indexOf('=') < 0) { return false; }
     var p;
-    try { p = new URLSearchParams(h); } catch (err) { return; }
+    try { p = new URLSearchParams(h); } catch (err) { return false; }
     Object.keys(state).forEach(function (k) {
       var v = p.get(k);
-      if (v !== null) { state[k] = v.slice(0, 200); }
+      state[k] = v === null ? (k === 'view' ? 'plugins' : '') : v.slice(0, 200);
     });
     if (!VIEWS.some(function (v) { return v.id === state.view; })) { state.view = 'plugins'; }
+    return true;
   }
 
   function writeHash() {
@@ -138,8 +142,14 @@
     return { name: str(p.name), description: str(p.description), owner: str(p.owner), status: str(p.status), whenToUse: list(p.when_to_use) };
   });
 
+  function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+
+  // The search and filters need this script, so the page ships them hidden.
+  document.getElementById('controls').hidden = false;
+  document.getElementById('hint').hidden = false;
+
   document.title = str(data.title) || document.title;
-  var meta = plugins.length + ' plugins';
+  var meta = plural(plugins.length, 'plugin', 'plugins');
   if (str(data.generated_at)) { meta += ', generated ' + str(data.generated_at); }
   if (str(data.latest_tag)) { meta += ', latest tag ' + str(data.latest_tag); }
   metaEl.textContent = meta;
@@ -192,6 +202,13 @@
     render();
   }
 
+  // Shows one plugin by name, with no filter that could hide it.
+  function showPlugin(name) {
+    state.q = name; state.status = ''; state.category = ''; state.tag = ''; state.owner = ''; state.view = 'plugins';
+    syncControls();
+    render();
+  }
+
   function chipButton(label, onClick, title) {
     var b = el('button', { cls: 'chip', text: label, attrs: { type: 'button', title: title || '' } });
     b.addEventListener('click', onClick);
@@ -229,7 +246,7 @@
       if (p.supersededBy) {
         call.appendChild(document.createTextNode('Deprecated. Use '));
         var use = el('button', { cls: 'linkish', text: p.supersededBy, attrs: { type: 'button' } });
-        use.addEventListener('click', function () { state.q = p.supersededBy; state.status = ''; state.category = ''; state.tag = ''; state.owner = ''; state.view = 'plugins'; syncControls(); render(); });
+        use.addEventListener('click', function () { showPlugin(p.supersededBy); });
         call.appendChild(use);
         call.appendChild(document.createTextNode(' instead.'));
       } else {
@@ -248,7 +265,7 @@
       var ol = el('ul', { cls: 'chips' });
       p.overlapsWith.forEach(function (n) {
         var li = el('li');
-        li.appendChild(chipButton(n, function () { state.q = n; state.view = 'plugins'; syncControls(); render(); }, 'Search for ' + n));
+        li.appendChild(chipButton(n, function () { showPlugin(n); }, 'Search for ' + n));
         ol.appendChild(li);
       });
       fact(dl, 'Overlaps with', ol);
@@ -294,7 +311,7 @@
 
   function renderPlugins() {
     var shown = sorted(plugins.filter(matches));
-    countEl.textContent = shown.length + ' of ' + plugins.length + ' plugins';
+    countEl.textContent = shown.length + ' of ' + plural(plugins.length, 'plugin', 'plugins');
     clear(results);
     if (!shown.length) {
       results.appendChild(el('p', { cls: 'empty', text: 'No plugin matches. Try fewer words or clear the filters.' }));
@@ -330,11 +347,12 @@
   }
 
   function renderOverlaps() {
-    var groups = clusters().filter(function (g) { return g.some(matches); });
-    countEl.textContent = groups.length + ' groups of overlapping plugins';
+    var all = clusters();
+    var groups = all.filter(function (g) { return g.some(matches); });
+    countEl.textContent = plural(groups.length, 'group', 'groups') + ' of overlapping plugins';
     clear(results);
     if (!groups.length) {
-      results.appendChild(el('p', { cls: 'empty', text: 'No plugin declares an overlap.' }));
+      results.appendChild(el('p', { cls: 'empty', text: all.length ? 'No overlap group matches the search and filters. Clear the filters to see all groups.' : 'No plugin declares an overlap.' }));
       return;
     }
     groups.forEach(function (g) {
@@ -370,7 +388,9 @@
       var hay = [p.name, p.description, p.owner, p.whenToUse.join(' ')].join('\n').toLowerCase();
       return words.every(function (w) { return hay.indexOf(w) >= 0; });
     });
-    countEl.textContent = shown.length + ' of ' + profiles.length + ' profiles';
+    var filtered = Object.keys(selects).some(function (k) { return state[k] !== ''; });
+    countEl.textContent = shown.length + ' of ' + plural(profiles.length, 'profile', 'profiles') +
+      (filtered ? '. The category, tag, status and owner filters apply to plugins only.' : '');
     clear(results);
     if (!shown.length) {
       results.appendChild(el('p', { cls: 'empty', text: profiles.length ? 'No profile matches.' : 'This catalog lists no profiles.' }));
@@ -394,20 +414,24 @@
     results.appendChild(grid);
   }
 
-  function renderTabs() {
-    clear(tabsEl);
-    VIEWS.forEach(function (v) {
-      var b = el('button', { text: v.label, attrs: { type: 'button', 'aria-pressed': state.view === v.id ? 'true' : 'false' } });
-      b.addEventListener('click', function () { state.view = v.id; render(); });
-      tabsEl.appendChild(b);
-    });
-  }
+  // The tab buttons are built once: replacing a focused button moves the focus
+  // to the top of the page.
+  var tabs = VIEWS.map(function (v) {
+    var b = el('button', { text: v.label, attrs: { type: 'button' } });
+    b.addEventListener('click', function () { state.view = v.id; render(); });
+    tabsEl.appendChild(b);
+    return { id: v.id, button: b };
+  });
 
   function render() {
-    renderTabs();
+    tabs.forEach(function (t) { t.button.setAttribute('aria-pressed', state.view === t.id ? 'true' : 'false'); });
+    Object.keys(selects).forEach(function (k) { selects[k].disabled = state.view === 'profiles'; });
+    // A chip or link inside the results is about to be replaced: keep the focus on the results.
+    var focused = results.contains(document.activeElement);
     if (state.view === 'overlaps') { renderOverlaps(); }
     else if (state.view === 'profiles') { renderProfiles(); }
     else { renderPlugins(); }
+    if (focused) { results.focus(); }
     writeHash();
   }
 
@@ -437,7 +461,7 @@
     ev.preventDefault();
     qEl.focus();
   });
-  window.addEventListener('hashchange', function () { readHash(); syncControls(); render(); });
+  window.addEventListener('hashchange', function () { if (readHash()) { syncControls(); render(); } });
 
   readHash();
   syncControls();

@@ -6,13 +6,13 @@ The examples use a fictional organization called `acme` and fictional plugin nam
 
 ## 1. Install ccshelf
 
-Copy the install command for your platform from the [install section of the website](../site/index.html#install). There is one command for Linux and macOS (WSL counts as Linux) and one for Windows PowerShell. Both installers check the SHA-256 sum of the download before they install anything. They need no administrator rights. Then check the result:
+Copy the install command for your platform from the [install section of the README](../README.md#install). There is one command for Linux and macOS (WSL counts as Linux) and one for Windows PowerShell. Both installers check the SHA-256 sum of the download before they install anything. They need no administrator rights. Then check the result:
 
 ```sh
 ccshelf version
 ```
 
-You can also build from source. The install section of the [README](../README.md) shows how.
+You can also build from source. The same section shows how.
 
 ## 2. Install the plugins in Claude Code
 
@@ -107,6 +107,14 @@ An organization keeps its profiles in a git repository, the org data repo. Add i
 ```sh
 ccshelf init --git-url git@ghe.example.com:acme/claude-marketplace.git --ref v2026.10.1
 ```
+
+`init` creates the configuration file. If you already have one, add the source to it:
+
+```sh
+ccshelf config source add --git-url git@ghe.example.com:acme/claude-marketplace.git --ref v2026.10.1
+```
+
+`ccshelf init --force` replaces the whole file instead. It drops your accounts and other sources, and keeps the previous file as `config.toml.bak`.
 
 Then list the profiles and trust the one you want to use:
 

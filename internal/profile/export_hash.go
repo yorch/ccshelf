@@ -15,9 +15,8 @@ func HashItems(items []ClosureItem) string { return hashItems(items) }
 // ItemProfileControls closure item. The trust package stores it in the
 // lockfile so that a later change to what a profile can do (environment
 // names, plugin includes and excludes, inherit_user_settings, account, ...)
-// can be explained field by field, not only as a changed digest. It must stay
-// byte-identical to what Resolve hashes. The trust package's tests compare the
-// two.
+// can be explained field by field, not only as a changed digest. Resolve
+// hashes the same bytes.
 func ControlsJSON(m *Manifest) ([]byte, error) {
 	env := m.Session.Env
 	if env == nil {

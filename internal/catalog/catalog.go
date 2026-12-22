@@ -12,6 +12,7 @@ import (
 
 	"github.com/yorch/ccshelf/internal/catalog/gitdata"
 	"github.com/yorch/ccshelf/internal/catalog/lint"
+	"github.com/yorch/ccshelf/internal/marketplace"
 	"github.com/yorch/ccshelf/internal/orgconfig"
 )
 
@@ -68,7 +69,12 @@ type Entry struct {
 
 	HasHooks bool `json:"has_hooks,omitempty"`
 	HasMCP   bool `json:"has_mcp,omitempty"`
-	// NeedsPlatformReview is true when the plugin ships hooks or MCP servers.
+	HasLSP   bool `json:"has_lsp,omitempty"`
+	// HasMonitors and HasBin are explained in marketplace.PluginInfo.
+	HasMonitors bool `json:"has_monitors,omitempty"`
+	HasBin      bool `json:"has_bin,omitempty"`
+	// NeedsPlatformReview is true when the plugin ships anything that runs code
+	// on developers' machines: hooks, MCP or LSP servers, monitors or bin/.
 	NeedsPlatformReview bool `json:"needs_platform_review,omitempty"`
 	Skills              int  `json:"skills,omitempty"`
 	Agents              int  `json:"agents,omitempty"`
@@ -78,6 +84,14 @@ type Entry struct {
 	// ChangedSinceTag is true when the plugin directory changed since
 	// Catalog.LatestTag (git data only).
 	ChangedSinceTag bool `json:"changed_since_tag,omitempty"`
+}
+
+// ExecKinds names, for messages, what in the plugin runs code on developers'
+// machines.
+func (e Entry) ExecKinds() []string {
+	return (&marketplace.PluginInfo{
+		HasHooks: e.HasHooks, HasMCP: e.HasMCP, HasLSP: e.HasLSP, HasMonitors: e.HasMonitors, HasBin: e.HasBin,
+	}).ExecKinds()
 }
 
 // ProfileInfo describes a profile for the catalog. The profiles package parses
@@ -215,7 +229,8 @@ func entryFor(ref lint.PluginRef, d *lint.Data) Entry {
 	}
 	if info := ref.Info; info != nil && !info.External {
 		e.HasHooks, e.HasMCP = info.HasHooks, info.HasMCP
-		e.NeedsPlatformReview = info.HasHooks || info.HasMCP
+		e.HasLSP, e.HasMonitors, e.HasBin = info.HasLSP, info.HasMonitors, info.HasBin
+		e.NeedsPlatformReview = len(info.ExecKinds()) > 0
 		e.Skills, e.Agents, e.Commands = info.Skills, info.Agents, info.Commands
 		if e.Description == "" {
 			e.Description = Text(info.Description, maxDesc)

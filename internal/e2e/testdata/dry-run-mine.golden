@@ -1,1 +1,1 @@
-<CLAUDE> --settings <CACHE>/settings-<HASH>.json --effort high
+<CLAUDE> --effort high --settings <CACHE>/settings-<HASH>.json

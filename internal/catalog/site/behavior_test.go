@@ -18,6 +18,12 @@ type harnessOut struct {
 	Count    string              `json:"count"`
 	Meta     string              `json:"meta"`
 	Clusters []string            `json:"clusters"`
+	Headings []string            `json:"headings"`
+	Focus    string              `json:"focus"`
+	Empty    []string            `json:"empty"`
+	Disabled []string            `json:"disabled"`
+	Shown    []string            `json:"shown"`
+	Q        string              `json:"q"`
 	Plugins  struct {
 		Headings []string `json:"headings"`
 		Anchors  []string `json:"anchors"`
@@ -169,6 +175,97 @@ func TestAppRendersWithoutPlugins(t *testing.T) {
 	out := runApp(t, map[string]any{"version": 1, "plugins": []any{}}, "")
 	if out.Plugins.Count != "0 of 0 plugins" {
 		t.Errorf("count = %q", out.Plugins.Count)
+	}
+}
+
+func overlapCatalog() map[string]any {
+	return map[string]any{"version": 1, "plugins": []any{
+		plugin("alpha", map[string]any{"tags": []string{"web"}, "overlaps_with": []string{"beta"}}),
+		plugin("beta", map[string]any{"status": "deprecated", "superseded_by": "alpha"}),
+	}, "profiles": []any{map[string]any{"name": "p1"}}}
+}
+
+func TestAppKeepsFocus(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		steps []string
+		want  string
+	}{
+		{"view tab", []string{"Overlaps"}, "BUTTON Overlaps"},
+		{"second view tab", []string{"Overlaps", "Plugins"}, "BUTTON Plugins"},
+		{"overlap chip", []string{"chip:beta"}, "results"},
+		{"tag chip", []string{"chip:web"}, "results"},
+		{"replacement link", []string{"chip:alpha"}, "results"},
+	} {
+		if got := runApp(t, overlapCatalog(), "", tt.steps...).Focus; got != tt.want {
+			t.Errorf("%s: focus = %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
+
+func TestAppChipClearsFilters(t *testing.T) {
+	// The overlap chip of alpha must show beta, which lacks the tag filter.
+	out := runApp(t, overlapCatalog(), "tag=web", "chip:beta")
+	if !reflect.DeepEqual(out.Headings, []string{"beta"}) || out.Q != "beta" {
+		t.Errorf("headings = %q, q = %q, count = %q", out.Headings, out.Q, out.Count)
+	}
+}
+
+func TestAppEmptyStatesAndCounts(t *testing.T) {
+	out := runApp(t, overlapCatalog(), "", "Overlaps")
+	if out.Count != "1 group of overlapping plugins" {
+		t.Errorf("count = %q", out.Count)
+	}
+	out = runApp(t, overlapCatalog(), "view=overlaps&q=zzz")
+	if len(out.Empty) != 1 || !strings.HasPrefix(out.Empty[0], "No overlap group matches") {
+		t.Errorf("filtered empty text = %q", out.Empty)
+	}
+	out = runApp(t, map[string]any{"version": 1, "plugins": []any{plugin("solo", nil)}}, "view=overlaps")
+	if !reflect.DeepEqual(out.Empty, []string{"No plugin declares an overlap."}) {
+		t.Errorf("no overlaps text = %q", out.Empty)
+	}
+	if out.Meta != "1 plugin" {
+		t.Errorf("meta = %q", out.Meta)
+	}
+}
+
+func TestAppProfilesViewDisablesPluginFilters(t *testing.T) {
+	out := runApp(t, overlapCatalog(), "status=deprecated", "Profiles")
+	if len(out.Disabled) != 4 {
+		t.Errorf("disabled selects = %q, want all four", out.Disabled)
+	}
+	if out.Count != "1 of 1 profile. The category, tag, status and owner filters apply to plugins only." {
+		t.Errorf("count = %q", out.Count)
+	}
+	if out = runApp(t, overlapCatalog(), "", "Profiles", "Plugins"); len(out.Disabled) != 0 {
+		t.Errorf("selects stay disabled: %q", out.Disabled)
+	}
+}
+
+func TestAppHashReplacesState(t *testing.T) {
+	out := runApp(t, overlapCatalog(), "view=overlaps&q=zzz", "hash:view=overlaps&status=active")
+	if out.Q != "" || len(out.Clusters) != 1 {
+		t.Errorf("an old search survived the new address: q = %q, clusters = %q", out.Q, out.Clusters)
+	}
+	// The skip link is an anchor and does not change the state.
+	out = runApp(t, overlapCatalog(), "q=beta", "hash:results")
+	if out.Q != "beta" || out.Count != "1 of 2 plugins" {
+		t.Errorf("anchor reset the state: q = %q, count = %q", out.Q, out.Count)
+	}
+}
+
+func TestSearchControlsNeedScript(t *testing.T) {
+	page := fileMap(t, fixtureCatalog(t))["index.html"]
+	for _, need := range []string{`aria-label="Search and filter plugins" hidden>`, `<span id="hint" hidden>`} {
+		if !strings.Contains(page, need) {
+			t.Errorf("index.html lacks %q", need)
+		}
+	}
+	if css := fileMap(t, fixtureCatalog(t))["style.css"]; !strings.Contains(css, "[hidden] { display: none !important; }") {
+		t.Error("style.css can show a hidden element")
+	}
+	if out := runApp(t, overlapCatalog(), ""); !reflect.DeepEqual(out.Shown, []string{"controls", "hint"}) {
+		t.Errorf("the script did not unhide the controls: %q", out.Shown)
 	}
 }
 

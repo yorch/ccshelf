@@ -41,6 +41,10 @@ type Updater struct {
 	// Environ is the environment passed (scrubbed) to cosign and to the
 	// downloaded binary's version check.
 	Environ func() []string
+	// RequireSignature is the [update] require_signature setting: it makes a
+	// missing cosign an error for every request, also an automatic install. A
+	// Request can only add the requirement, never remove it.
+	RequireSignature bool
 	// StateDir is the private cache directory holding the lock, the state file
 	// and the download area.
 	StateDir string
@@ -259,17 +263,37 @@ func (u *Updater) cosign() (string, bool) {
 	return u.LookCosign()
 }
 
+// checkUnchanged fails when the binary at p.Exe is no longer the running
+// version. The plan (the downgrade verdict, what the user confirmed) was made
+// before the lock, so another update may have replaced the binary since then.
+// The caller holds the lock.
+func (u *Updater) checkUnchanged(ctx context.Context, p *Plan) error {
+	got, err := u.runVersion(ctx, p.Exe)
+	if err != nil {
+		return newErr(KindFailure, "nothing was changed. Try again", err, "checking the version of %s before replacing it", p.Exe)
+	}
+	if strings.TrimPrefix(got, "v") != strings.TrimPrefix(p.CurrentRaw, "v") {
+		return newErr(KindLocked, "nothing was changed. If you still want this update, run the command again", nil,
+			"%s changed from version %s to %s while this update waited", p.Exe, p.CurrentRaw, got)
+	}
+	return nil
+}
+
 // CheckSignatureRequirement fails with KindSignatureRequired when the request
-// demands a verified signature and cosign is not available. The command
+// or the configuration demands a verified signature and cosign is not available. The command
 // calls it before it plans, prints the dry run or asks for confirmation, so
 // that an update that cannot be verified as required never gets that far.
 // Apply checks again.
 func (u *Updater) CheckSignatureRequirement(req Request) error {
-	if !req.RequireSignature {
+	if !req.RequireSignature && !u.RequireSignature {
 		return nil
 	}
 	if _, ok := u.cosign(); ok {
 		return nil
+	}
+	if u.RequireSignature {
+		return newErr(KindSignatureRequired, "install cosign (https://docs.sigstore.dev/cosign/) and make sure it is on PATH. To allow updates without a signature check, remove require_signature from [update] in config.toml", nil,
+			"[update] require_signature needs cosign, which is not on PATH")
 	}
 	return newErr(KindSignatureRequired, "install cosign (https://docs.sigstore.dev/cosign/) and make sure it is on PATH, or run without --require-signature to rely on the SHA-256 check alone", nil,
 		"--require-signature needs cosign, which is not on PATH")
@@ -320,6 +344,9 @@ func (u *Updater) Apply(ctx context.Context, p *Plan, req Request, progress func
 		return nil, newErr(KindFailure, "", err, "locking the update")
 	}
 	defer release()
+	if err := u.checkUnchanged(ctx, p); err != nil {
+		return nil, err
+	}
 	RemoveStale(dir, u.now().Add(-time.Hour))
 
 	work, err := os.MkdirTemp(u.StateDir, "update-")

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -73,14 +74,8 @@ func TestResolveAndRead(t *testing.T) {
 	if !IsDir(root, "a/b") || IsDir(root, "a/f.txt") || !IsFile(root, "a/f.txt") || IsFile(root, "a/b") {
 		t.Error("IsDir/IsFile wrong")
 	}
-	if ok, err := Exists(root, "a/f.txt"); !ok || err != nil {
-		t.Errorf("Exists = %v, %v", ok, err)
-	}
-	if ok, err := Exists(root, "a/zzz"); ok || err != nil {
-		t.Errorf("Exists missing = %v, %v", ok, err)
-	}
-	if ok, err := Exists(root, "../zzz"); ok || err == nil {
-		t.Errorf("Exists escape = %v, %v", ok, err)
+	if _, err := Stat(root, "../zzz"); err == nil {
+		t.Error("Stat must refuse a path that leaves the root")
 	}
 	ents, err := ReadDir(root, "a")
 	if err != nil || len(ents) != 2 {
@@ -88,10 +83,20 @@ func TestResolveAndRead(t *testing.T) {
 	}
 }
 
-func TestSymlinkEscape(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("creating symlinks needs privileges on Windows")
+// needSymlinks skips only a Windows machine that cannot create symlinks. The CI
+// runners can.
+func needSymlinks(t *testing.T) {
+	t.Helper()
+	if err := os.Symlink("target", filepath.Join(t.TempDir(), "link")); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("creating symlinks needs privileges on Windows: %v", err)
+		}
+		t.Fatal(err)
 	}
+}
+
+func TestSymlinkEscape(t *testing.T) {
+	needSymlinks(t)
 	outside := t.TempDir()
 	if err := os.WriteFile(filepath.Join(outside, "secret"), []byte("s"), 0o600); err != nil {
 		t.Fatal(err)
@@ -119,5 +124,35 @@ func TestSymlinkEscape(t *testing.T) {
 	}
 	if b, err := ReadFile(root, "inside", 10); err != nil || string(b) != "ok" {
 		t.Errorf("symlink inside root = %q, %v", b, err)
+	}
+}
+
+func TestTrackedPaths(t *testing.T) {
+	needSymlinks(t)
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "p", "real"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// In this order: Windows needs the target to know that it is a directory.
+	for _, l := range [][2]string{
+		{"two", "../p/real"}, {"one", "two"}, {"loop", "loop"}, {"out", "../../.."}, {"abs", filepath.Join(root, "p", "real")},
+	} {
+		if err := os.Symlink(filepath.FromSlash(l[1]), filepath.Join(root, "p", l[0])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for rel, want := range map[string][]string{
+		"p/real/x": {"p/real/x"},
+		"p/none/x": {"p/none/x"},
+		"p/one/x":  {"p/one", "p/two", "p/real/x"},
+		"p/out/x":  {"p/out"},
+		"p/abs/x":  {"p/abs", "p/real/x"},
+	} {
+		if got := TrackedPaths(root, rel); !slices.Equal(got, want) {
+			t.Errorf("TrackedPaths(%q) = %q, want %q", rel, got, want)
+		}
+	}
+	if got := TrackedPaths(root, "p/loop/x"); len(got) != maxLinks {
+		t.Errorf("loop: %d paths", len(got))
 	}
 }

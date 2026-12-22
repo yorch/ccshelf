@@ -165,6 +165,9 @@ func writeCompileText(w io.Writer, d compileJSON) error {
 		for _, x := range d.Bundles {
 			fmt.Fprintf(&b, "  %s\n", ui.SanitizeLine(x.Path))
 		}
+		for _, p := range append(append([]string{}, d.Drift.Stale...), d.Drift.Extra...) {
+			fmt.Fprintf(&b, "  removed %s (no profile produces it)\n", ui.SanitizeLine(p))
+		}
 	default:
 		fmt.Fprintf(&b, "bundles are up to date (%s), nothing written\n", plural(len(d.Bundles), "bundle", "bundles"))
 	}

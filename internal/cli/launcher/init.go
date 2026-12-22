@@ -1,10 +1,12 @@
 package launcher
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -59,7 +61,7 @@ The full wizard asks once.`,
 	c.Flags().StringVar(&f.accountName, "account-name", "", "also create an account with this name (see: ccshelf account add)")
 	c.Flags().StringVar(&f.accountDir, "account-dir", "", "directory of that account (default ~/.claude-<name>)")
 	c.Flags().StringVar(&f.updateMode, "update-mode", "", "automatic update mode: off, notify or install (default: asked in the full wizard, otherwise off)")
-	c.Flags().BoolVar(&f.force, "force", false, "replace an existing configuration file")
+	c.Flags().BoolVar(&f.force, "force", false, "replace an existing configuration file (the previous file is kept as config.toml.bak)")
 	c.Flags().BoolVar(&f.yes, "yes", false, "confirm writing in the full wizard (never accepts trust)")
 	c.RunE = l.do(func(ctx context.Context, cc *clicore.Context, cmd *cobra.Command, _ []string) error {
 		return l.initConfig(ctx, cc, &f, cmd.Flags().Changed("path"))
@@ -72,8 +74,10 @@ func (l *launcher) initConfig(ctx context.Context, cc *clicore.Context, f *initF
 	if err != nil {
 		return err
 	}
-	if _, err := os.Lstat(path); err == nil && !f.force {
-		return ui.Failure(withHint(fmt.Errorf("%s already exists", path), "edit it, or replace it with: ccshelf init --force"))
+	_, statErr := os.Lstat(path)
+	exists := statErr == nil
+	if exists && !f.force {
+		return ui.Failure(withHint(fmt.Errorf("%s already exists", path), "%s", existsHint(cc, f)))
 	}
 	if f.updateMode != "" && !validUpdateMode(f.updateMode) {
 		return ui.Usage(withHint(fmt.Errorf("--update-mode %q is not one of %s", ui.Sanitize(f.updateMode), strings.Join(config.UpdateModes(), ", ")),
@@ -82,9 +86,17 @@ func (l *launcher) initConfig(ctx context.Context, cc *clicore.Context, f *initF
 	// An [update] section of the file being replaced is kept, and is never asked
 	// about again: init asks once.
 	var keptUpdate config.Update
-	if f.force {
-		if old, err := config.Load(path); err == nil {
+	var updateErr error // set when the file is not valid and neither is [update]
+	var oldRaw []byte
+	var old *config.Config // nil when there is no valid file to replace
+	if exists {
+		if oldRaw, err = config.ReadFile(path); err != nil {
+			return ui.Failure(err)
+		}
+		if old, err = config.ParseUnexpanded(oldRaw, path); err == nil {
 			keptUpdate = old.Update
+		} else if keptUpdate, updateErr = config.ParseUpdate(oldRaw, path); updateErr != nil {
+			keptUpdate = config.Update{}
 		}
 	}
 	asked := false
@@ -92,6 +104,22 @@ func (l *launcher) initConfig(ctx context.Context, cc *clicore.Context, f *initF
 		var err error
 		if asked, err = askInit(ctx, cc, f, pathGiven, !keptUpdate.Present()); err != nil {
 			return err
+		}
+	}
+	// The wizard asks for the value that these flags belong to, so there the
+	// user chose to skip it. Without the wizard it is a mistake.
+	for _, o := range []struct {
+		orphan bool
+		msg    string
+	}{
+		{pathGiven && f.gitURL == "", "--path needs --git-url"},
+		{f.accountDir != "" && f.accountName == "", "--account-dir needs --account-name"},
+	} {
+		switch {
+		case o.orphan && asked:
+			warnf(cc, "%s, so ccshelf ignores it", o.msg)
+		case o.orphan:
+			return ui.Usage(errors.New(o.msg))
 		}
 	}
 	if f.ref != "" && f.branch != "" {
@@ -120,12 +148,18 @@ func (l *launcher) initConfig(ctx context.Context, cc *clicore.Context, f *initF
 	if f.dir != "" {
 		cfg.Sources = append(cfg.Sources, config.SourceConfig{Type: config.SourceDir, Path: f.dir})
 	}
+	for i, src := range cfg.Sources {
+		if err := checkSource(cfg, src, i+1); err != nil {
+			return err
+		}
+	}
 	if err := cfg.Validate(); err != nil {
-		return ui.Usage(withHint(fmt.Errorf("configuration: %w", err), "a git source needs --ref (a tag or full commit id) or --branch"))
+		return ui.Usage(fmt.Errorf("configuration: %w", err))
 	}
 	// A branch can move. init only warns: its --yes keeps its meaning (it
 	// confirms the write in the full wizard), and trust is still per commit.
-	for _, src := range cfg.Sources {
+	for i, src := range cfg.Sources {
+		warnDirSource(cc, i+1, src)
 		if src.Type == config.SourceGit && src.Branch != "" {
 			warnf(cc, "this configuration weakens a security setting: %s", config.BranchWarning(src))
 		}
@@ -148,6 +182,16 @@ func (l *launcher) initConfig(ctx context.Context, cc *clicore.Context, f *initF
 			return ui.Usage(fmt.Errorf("--account-dir: %w", err))
 		}
 	}
+	switch {
+	case exists && old == nil && updateErr != nil:
+		warnf(cc, "%s is invalid, so ccshelf cannot list the settings that this replaces. It cannot read the [update] section, so this drops that section too", path)
+	case exists && old == nil:
+		warnf(cc, "%s is invalid, so ccshelf cannot list the settings that this replaces. It keeps only the [update] section", path)
+	case exists:
+		if lost := droppedBy(old, cfg, f.accountName); len(lost) > 0 {
+			warnf(cc, "this replaces the whole file and drops: %s", strings.Join(lost, ", "))
+		}
+	}
 	if asked {
 		printInitSummary(cc, path, dir, accountDir, cfg, f)
 		if !f.yes {
@@ -165,34 +209,51 @@ func (l *launcher) initConfig(ctx context.Context, cc *clicore.Context, f *initF
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := config.Save(path, cfg); err != nil {
+	backup := ""
+	save := func(c *config.Config) error {
+		if !exists {
+			return config.Save(path, c)
+		}
+		// An identical file is not written, so that a repeated command does not
+		// replace the backup of the original file.
+		if data, err := config.Encode(c); err == nil && bytes.Equal(data, oldRaw) {
+			return nil
+		}
+		b, err := config.SaveChecked(path, c, oldRaw)
+		if errors.Is(err, config.ErrChangedWhileEditing) {
+			return withHint(fmt.Errorf("%s changed since it was read, nothing written", path), "run the command again to start from the current file")
+		}
+		backup = b
+		return err
+	}
+	// The account is checked before anything is written, and its entry goes into
+	// the same write: a refused account leaves no half-finished setup.
+	var plan *account.Plan
+	var steps []string
+	if f.accountName != "" {
+		if plan, err = account.Add(ctx, cfg, f.accountName, accountDir, account.Options{Persist: true, ConfigPath: path, Save: save}); err != nil {
+			return ui.Failure(fmt.Errorf("adding account %s: %w", f.accountName, err))
+		}
+		if steps, err = plan.Lines(shell(cc)); err != nil {
+			return ui.Failure(fmt.Errorf("rendering the account steps: %w", err))
+		}
+	} else if err := save(cfg); err != nil {
 		return ui.Failure(fmt.Errorf("writing the configuration: %w", err))
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return ui.Failure(fmt.Errorf("creating %s: %w", dir, err))
 	}
 	okf(cc, "wrote %s", path)
+	if backup != "" {
+		okf(cc, "the previous file is kept as %s", backup)
+	}
 	okf(cc, "personal profiles go in %s", dir)
 
-	if f.accountName != "" {
-		plan, err := account.Add(ctx, cfg, f.accountName, accountDir, account.Options{Persist: true, ConfigPath: path})
-		if err != nil {
-			return ui.Failure(fmt.Errorf("adding account %s: %w", f.accountName, err))
-		}
-		lines, err := plan.Lines(shell(cc))
-		if err != nil {
-			return ui.Failure(fmt.Errorf("rendering the account steps: %w", err))
-		}
-		okf(cc, "account %s uses %s", f.accountName, plan.Dir)
-		for _, ln := range lines {
-			fmt.Fprintf(cc.Streams.Out, "  %s\n", ui.Sanitize(ln))
-		}
+	if plan != nil {
+		printAccountSteps(cc, plan, steps)
 	}
 	if asked {
 		rec := ui.NewRecorder("init")
-		if cc.G.ConfigPath != "" {
-			rec.Flag("--config", cc.G.ConfigPath)
-		}
 		if f.gitURL != "" {
 			rec.Flag("--git-url", f.gitURL)
 			if f.branch != "" {
@@ -223,6 +284,100 @@ func (l *launcher) initConfig(ctx context.Context, cc *clicore.Context, f *initF
 		printEquivalent(cc, rec)
 	}
 	return nil
+}
+
+// existsHint says how to add what the flags name to an existing file, and how
+// to replace the file.
+func existsHint(cc *clicore.Context, f *initFlags) string {
+	command := func(rec *ui.Recorder) (string, error) {
+		if cc.G.ConfigPath != "" {
+			rec.Flag("--config", cc.G.ConfigPath)
+		}
+		return ui.Join(shell(cc), append([]string{"ccshelf"}, rec.Args()...))
+	}
+	var cmds []string
+	add := func(rec *ui.Recorder) {
+		if line, err := command(rec); err == nil {
+			cmds = append(cmds, line)
+		}
+	}
+	// A refused URL may hold a credential, so it is not printed again.
+	if f.gitURL != "" && config.ValidateGitURL(f.gitURL) == nil {
+		rec := ui.NewRecorder("config", "source", "add")
+		rec.Flag("--git-url", f.gitURL)
+		if f.ref != "" {
+			rec.Flag("--ref", f.ref)
+		}
+		if f.branch != "" {
+			rec.Flag("--branch", f.branch)
+		}
+		if f.path != "profiles" {
+			rec.Flag("--path", f.path)
+		}
+		add(rec)
+	}
+	if f.dir != "" {
+		rec := ui.NewRecorder("config", "source", "add")
+		rec.Flag("--dir", f.dir)
+		add(rec)
+	}
+	if f.accountName != "" {
+		rec := ui.NewRecorder("account", "add", f.accountName)
+		if f.accountDir != "" {
+			rec.Flag("--dir", f.accountDir)
+		}
+		add(rec)
+	}
+	hint := "to change it, use: ccshelf config, or ccshelf account add"
+	if len(cmds) > 0 {
+		hint = "to add this to it, run: " + strings.Join(cmds, ", and then: ")
+	}
+	force := ui.NewRecorder("init")
+	force.Bool("--force")
+	replace, err := command(force)
+	if err != nil {
+		return hint
+	}
+	return hint + ". To replace the whole file, run: " + replace + " (it drops the other settings and keeps the previous file as config.toml.bak)"
+}
+
+// droppedBy lists what the old configuration has and next, which replaces it,
+// does not. The [update] section is not listed, because init keeps it. account
+// is the account that init adds to next later.
+func droppedBy(old, next *config.Config, account string) []string {
+	var out []string
+	sources := 0
+	for _, a := range old.Sources {
+		kept := false
+		for _, b := range next.Sources {
+			kept = kept || config.SameSource(a, b)
+		}
+		if !kept {
+			sources++
+		}
+	}
+	if sources > 0 {
+		out = append(out, fmt.Sprintf("profile sources (%d)", sources))
+	}
+	var names []string
+	for n := range old.Accounts {
+		if n != account {
+			names = append(names, n)
+		}
+	}
+	sort.Strings(names)
+	if len(names) > 0 {
+		out = append(out, "accounts ("+strings.Join(names, ", ")+")")
+	}
+	for _, k := range config.SettingKeys() {
+		if _, set := old.GetSetting(k); set && !strings.HasPrefix(k, "update.") {
+			out = append(out, k)
+		}
+	}
+	if old.Claude.Path != "" {
+		out = append(out, "claude.path")
+	}
+	return out
 }
 
 // printInitSummary writes only single-line sanitized values to the prompt stream.
@@ -286,7 +441,12 @@ func askInit(ctx context.Context, cc *clicore.Context, f *initFlags, pathGiven, 
 			f.path = p
 		}
 	}
-	dir, err := cc.Prompt.Input(ctx, "Another local profiles directory (absolute, empty to skip)", "", nil)
+	dir, err := cc.Prompt.Input(ctx, "Another local profiles directory (absolute, empty to skip)", "", func(s string) error {
+		if s = strings.TrimSpace(s); s == "" {
+			return nil
+		}
+		return config.Default().ValidateSource(config.SourceConfig{Type: config.SourceDir, Path: s})
+	})
 	if err != nil {
 		return false, err
 	}

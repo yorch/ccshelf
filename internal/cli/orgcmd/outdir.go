@@ -5,12 +5,14 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/yorch/ccshelf/internal/bundles"
+	"github.com/yorch/ccshelf/internal/catalog/site"
 	"github.com/yorch/ccshelf/internal/cli/clicore"
 	"github.com/yorch/ccshelf/internal/ui"
 )
@@ -25,7 +27,8 @@ const (
 
 // staleSiteFiles are the static site files that --no-site removes from an
 // output directory that an earlier build filled, so a stale page is never
-// served next to a fresh catalog.json.
+// served next to a fresh catalog.json. Only files that ccshelf generated are
+// removed (site.IsGenerated).
 var staleSiteFiles = []string{"index.html", "app.js", "style.css"}
 
 // outTarget is a validated --out destination.
@@ -221,44 +224,66 @@ func (t *outTarget) open() (*os.Root, error) {
 
 // writeOutput writes files atomically (exclusive temporary file, then rename)
 // into the target, with mode 0644 in directories of mode 0755, and removes the
-// listed stale files when they are regular files. It refuses to replace
-// anything that is not a regular file. It returns the names it removed.
-func writeOutput(t *outTarget, files []outFile, prune []string) ([]string, error) {
+// listed stale site files when ccshelf generated them. It refuses to replace
+// anything that is not a regular file. It returns the names it removed, and
+// the names it kept because ccshelf did not recognizably generate them.
+func writeOutput(t *outTarget, files []outFile, prune []string) (removed, kept []string, err error) {
 	dir, err := t.open()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer func() { _ = dir.Close() }()
 	for _, f := range files {
 		if fi, err := dir.Lstat(f.name); err == nil {
 			if !fi.Mode().IsRegular() {
-				return nil, fmt.Errorf("refusing to overwrite %s: not a regular file", filepath.Join(t.dest, f.name))
+				return nil, nil, fmt.Errorf("refusing to overwrite %s: not a regular file", filepath.Join(t.dest, f.name))
 			}
 		} else if !errors.Is(err, fs.ErrNotExist) {
-			return nil, fmt.Errorf("inspecting %s: %w", filepath.Join(t.dest, f.name), err)
+			return nil, nil, fmt.Errorf("inspecting %s: %w", filepath.Join(t.dest, f.name), err)
 		}
 		if err := writeAtomic(dir, f.name, f.data); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	var removed []string
 	for _, name := range prune {
 		fi, err := dir.Lstat(name)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err != nil {
-			return removed, fmt.Errorf("inspecting %s: %w", filepath.Join(t.dest, name), err)
+			return removed, kept, fmt.Errorf("inspecting %s: %w", filepath.Join(t.dest, name), err)
 		}
 		if !fi.Mode().IsRegular() {
-			return removed, fmt.Errorf("refusing to remove %s: not a regular file", filepath.Join(t.dest, name))
+			return removed, kept, fmt.Errorf("refusing to remove %s: not a regular file", filepath.Join(t.dest, name))
+		}
+		data, err := readStale(dir, name)
+		if err != nil {
+			return removed, kept, fmt.Errorf("reading %s: %w", filepath.Join(t.dest, name), err)
+		}
+		if !site.IsGenerated(name, data) {
+			kept = append(kept, name)
+			continue
 		}
 		if err := dir.Remove(name); err != nil {
-			return removed, fmt.Errorf("removing the stale %s: %w", filepath.Join(t.dest, name), err)
+			return removed, kept, fmt.Errorf("removing the stale %s: %w", filepath.Join(t.dest, name), err)
 		}
 		removed = append(removed, name)
 	}
-	return removed, nil
+	return removed, kept, nil
+}
+
+// maxStaleFile caps the read of a stale site file. A larger file is cut, and
+// index.html, the only one that grows with the catalog, then counts as not
+// generated.
+const maxStaleFile = 64 << 20
+
+func readStale(dir *os.Root, name string) ([]byte, error) {
+	f, err := dir.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	return io.ReadAll(io.LimitReader(f, maxStaleFile))
 }
 
 func writeAtomic(dir *os.Root, name string, data []byte) (err error) {

@@ -1,7 +1,6 @@
 package lint
 
 import (
-	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -45,30 +44,6 @@ func TestFormatTextNeutralizesControlCharacters(t *testing.T) {
 	}
 }
 
-func TestFormatJSON(t *testing.T) {
-	b, err := FormatJSON(sample())
-	if err != nil {
-		t.Fatal(err)
-	}
-	var doc struct {
-		Version  int       `json:"version"`
-		Findings []Finding `json:"findings"`
-	}
-	if err := json.Unmarshal(b, &doc); err != nil {
-		t.Fatal(err)
-	}
-	if doc.Version != 1 || len(doc.Findings) != 3 || doc.Findings[2].Hint != "create it" {
-		t.Errorf("doc = %+v", doc)
-	}
-	empty, _ := FormatJSON(&Report{})
-	if !strings.Contains(string(empty), `"findings": []`) {
-		t.Errorf("empty report must encode an empty array: %s", empty)
-	}
-	if !strings.HasSuffix(string(b), "}\n") || !strings.Contains(string(b), "\n  \"findings\"") {
-		t.Errorf("format: %s", b)
-	}
-}
-
 func TestFormatGitHub(t *testing.T) {
 	got := FormatGitHub(sample())
 	want := "::warning title=CAT043::no CODEOWNERS\n" +
@@ -102,5 +77,17 @@ func TestFormatGitHubEscapesUntrustedText(t *testing.T) {
 	}
 	if EscapeGitHubProperty("a:b,c%\r\n") != "a%3Ab%2Cc%25%0D%0A" {
 		t.Errorf("EscapeGitHubProperty = %q", EscapeGitHubProperty("a:b,c%\r\n"))
+	}
+}
+
+func TestFormatEscapesInvisibleCharacters(t *testing.T) {
+	name := "a\u061cb\u200bc\u2028d\U000e0041e"
+	r := &Report{Findings: []Finding{{Severity: Error, Code: "CAT010", Plugin: name, Message: "m", Hint: "create catalog/plugins/" + name + ".toml"}}}
+	const want = `a\u061cb\u200bc\u2028d\U000e0041e`
+	if out := FormatText(r); strings.Count(out, want) != 2 {
+		t.Errorf("text = %+q", out)
+	}
+	if out := FormatGitHub(r); !strings.Contains(out, want) {
+		t.Errorf("github = %+q", out)
 	}
 }

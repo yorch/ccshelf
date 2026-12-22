@@ -221,20 +221,28 @@ func TestReservedNames(t *testing.T) {
 		{"Claude-Helper", true, true},
 		{"anthropic-tools", true, true},
 		{"cc-plugin-x", true, true},
-		{"claude", true, false},
+		{"claude", true, true},
 		{"my-claude", true, false},
-		{"claude_x", true, false},
+		{"claude_x", true, true},
 		{"claudette", false, false},
 		{"claudex-kit", false, false},
-		{"anthropic", false, false},
+		{"anthropic", true, true},
+		{"anthropics", true, true},
+		{"anthropics-tools", true, true},
+		{"claude--code", true, true},
+		{"official-claude-tools", true, true},
+		{"my.anthropic_official", true, true},
+		{"mcp-for-claude", true, false},
+		{"my-anthropic-kit", true, false},
+		{"my-anthropics-kit", true, false},
+		{"official-tools-for-claude", true, false},
+		{"official-kit", false, false},
+		{"cc-plugins", false, false},
 	}
 	for _, tt := range tests {
 		reason, isErr := ReservedNameCheck(tt.name)
 		if (reason != "") != tt.want || isErr != tt.isErr {
 			t.Errorf("%q: reason=%q isErr=%v", tt.name, reason, isErr)
-		}
-		if (ReservedNameReason(tt.name) != "") != tt.want {
-			t.Errorf("%q: ReservedNameReason mismatch", tt.name)
 		}
 	}
 }
@@ -404,6 +412,73 @@ func TestExactKeys(t *testing.T) {
 	} {
 		if _, err := ExactKeys([]byte(bad)); err == nil {
 			t.Errorf("%q: no error", bad)
+		}
+	}
+}
+
+func TestInspectMoreExecutableContent(t *testing.T) {
+	root := t.TempDir()
+	p := Plugin{Name: "p", Source: Source{Kind: "path", Path: "plugins/p"}}
+
+	// The quoted form is the one the plugins reference shows.
+	write(t, root, "plugins/p/hooks/hooks.json", `{"hooks":{"E":[{"hooks":[{"command":"\"${CLAUDE_PLUGIN_ROOT}\"/scripts/x.sh"},{"command":"'$CLAUDE_PLUGIN_ROOT'/scripts/y.sh"}]}]}}`)
+	// The marketplace entry can name configuration files too.
+	write(t, root, "plugins/p/custom/m.json", `{"mcpServers":{"a":{"command":"${CLAUDE_PLUGIN_ROOT}/srv/run"}}}`)
+	p.Extra = map[string]json.RawMessage{"mcpServers": []byte(`"./custom/m.json"`)}
+	// bin/ is on the PATH of the Bash tool.
+	write(t, root, "plugins/p/bin/git", "#!/bin/sh\n")
+	write(t, root, "plugins/p/bin/lib/x", "x")
+	write(t, root, "plugins/p/monitors/monitors.json", `[]`)
+
+	info, err := Inspect(root, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(info.ScriptRefs, ","); got != "plugins/p/scripts/x.sh,plugins/p/scripts/y.sh,plugins/p/srv/run" {
+		t.Errorf("ScriptRefs = %s", got)
+	}
+	if got := strings.Join(info.ExecFiles, ","); got != "plugins/p/custom/m.json,plugins/p/hooks/hooks.json,plugins/p/monitors/monitors.json" {
+		t.Errorf("ExecFiles = %s", got)
+	}
+	if got := strings.Join(info.BinFiles, ","); !info.HasBin || got != "plugins/p/bin/git" {
+		t.Errorf("HasBin = %v, BinFiles = %s", info.HasBin, got)
+	}
+	if got := JoinAnd(info.ExecKinds()); got != "hooks, MCP servers, monitors and executables in bin/" {
+		t.Errorf("ExecKinds = %s", got)
+	}
+
+	p.Extra = map[string]json.RawMessage{"hooks": []byte(`"../q/h.json"`)}
+	if _, err := Inspect(root, p); err == nil || !strings.Contains(err.Error(), "marketplace entry: hooks path") {
+		t.Errorf("escaping entry path: %v", err)
+	}
+}
+
+func TestInspectDoesNotReadMCPBundles(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "plugins/p/.claude-plugin/plugin.json", `{"name":"p","mcpServers":["./s.mcpb","./t.DXT"]}`)
+	big := strings.Repeat("x", maxManifestSize+1)
+	write(t, root, "plugins/p/s.mcpb", big)
+	write(t, root, "plugins/p/t.DXT", big)
+	info, err := Inspect(root, Plugin{Name: "p", Source: Source{Kind: "path", Path: "plugins/p"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(info.ExecFiles, ","); got != "plugins/p/s.mcpb,plugins/p/t.DXT" {
+		t.Errorf("ExecFiles = %s", got)
+	}
+}
+
+func TestSummaryHidesCredentials(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://oauth2:TOKEN@git.example.com/x.git":        "url:https://git.example.com/x.git",
+		"https://TOKEN@git.example.com/x.git?private=TOKEN": "url:https://git.example.com/x.git",
+		"https://git.example.com/x.git#TOKEN":               "url:https://git.example.com/x.git",
+		"https://u:TOKEN@git.example.com:bad/x.git":         "url:(invalid URL)",
+		"https://git.example.com/@scope/x.git":              "url:https://git.example.com/@scope/x.git",
+		"git@git.example.com:acme/x.git":                    "url:git@git.example.com:acme/x.git",
+	} {
+		if got := (Source{Kind: "url", Raw: map[string]any{"url": in}}).Summary(); got != want {
+			t.Errorf("Summary(%s) = %s, want %s", in, got, want)
 		}
 	}
 }

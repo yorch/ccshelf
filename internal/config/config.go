@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -20,6 +21,7 @@ import (
 	toml "github.com/pelletier/go-toml/v2"
 
 	"github.com/yorch/ccshelf/internal/config/tomlkeys"
+	"github.com/yorch/ccshelf/internal/names"
 )
 
 // MaxFileSize is the largest config file Load accepts.
@@ -197,11 +199,9 @@ func Default() *Config {
 }
 
 var (
-	accountNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
-	sourceNameRe  = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
-	pluginIDRe    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9._-]*$`)
-	shaRe         = regexp.MustCompile(`^([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$`)
-	hexRe         = regexp.MustCompile(`^[0-9a-fA-F]+$`)
+	sourceNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+	shaRe        = regexp.MustCompile(`^([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$`)
+	hexRe        = regexp.MustCompile(`^[0-9a-fA-F]+$`)
 	// tagRe is the syntax of a pinned tag name. It has no "/", so a tag can
 	// never be written as a path such as refs/heads/main.
 	tagRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$`)
@@ -210,7 +210,7 @@ var (
 )
 
 // ValidAccountName reports whether s is a legal account name.
-func ValidAccountName(s string) bool { return accountNameRe.MatchString(s) }
+func ValidAccountName(s string) bool { return names.Account.MatchString(s) }
 
 // reservedRefs are names that denote a moving target (a branch, a symbolic
 // ref or a conventional "newest" label) and are never accepted as a pin.
@@ -325,6 +325,7 @@ func Parse(raw []byte, name string) (*Config, error) { return parse(raw, name, t
 func ParseUnexpanded(raw []byte, name string) (*Config, error) { return parse(raw, name, false) }
 
 func parse(raw []byte, name string, expand bool) (*Config, error) {
+	raw = trimBOM(raw)
 	cfg := Default()
 	dec := toml.NewDecoder(bytes.NewReader(raw)).DisallowUnknownFields()
 	if err := dec.Decode(cfg); err != nil {
@@ -357,6 +358,10 @@ func parse(raw []byte, name string, expand bool) (*Config, error) {
 	}
 	return cfg, nil
 }
+
+// trimBOM removes a UTF-8 byte order mark. Windows PowerShell 5 writes one, and
+// TOML refuses it.
+func trimBOM(raw []byte) []byte { return bytes.TrimPrefix(raw, []byte("\xef\xbb\xbf")) }
 
 // ValidateUnexpanded is Validate for a Config whose paths still hold ~ and
 // variables as written (see ParseUnexpanded): it checks an expanded copy.
@@ -433,17 +438,17 @@ func (c *Config) Validate() error {
 	var errs []error
 	add := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
 
-	if !contains(OnChangeModes(), c.Trust.OnChange) {
+	if !slices.Contains(OnChangeModes(), c.Trust.OnChange) {
 		if c.Trust.OnChange == "allow" {
 			add("trust.on_change: %q is not accepted: trust is never auto-accepted (SR2)", "allow")
 		} else {
 			add("trust.on_change: %q is not one of %v", c.Trust.OnChange, OnChangeModes())
 		}
 	}
-	if !contains(ColorModes(), c.UI.Color) {
+	if !slices.Contains(ColorModes(), c.UI.Color) {
 		add("ui.color: %q is not one of %v", c.UI.Color, ColorModes())
 	}
-	if !contains(InteractiveModes(), c.UI.Interactive) {
+	if !slices.Contains(InteractiveModes(), c.UI.Interactive) {
 		add("ui.interactive: %q is not one of %v", c.UI.Interactive, InteractiveModes())
 	}
 	if strings.ContainsRune(c.Claude.Path, 0) {
@@ -491,7 +496,7 @@ func (c *Config) Validate() error {
 		case SourceGit:
 			c.validateGit(p, s, add)
 		case SourcePlugin:
-			if !pluginIDRe.MatchString(s.Plugin) {
+			if !names.PluginID.MatchString(s.Plugin) {
 				add("%s.plugin: %q must be name@marketplace", p, s.Plugin)
 			}
 			if s.URL != "" || s.Ref != "" || s.Branch != "" {
@@ -515,20 +520,20 @@ func (c *Config) Validate() error {
 	}
 
 	def, _ := DefaultClaudeDir()
-	names := make([]string, 0, len(c.Accounts))
+	accounts := make([]string, 0, len(c.Accounts))
 	for n := range c.Accounts {
-		names = append(names, n)
+		accounts = append(accounts, n)
 	}
-	sort.Strings(names)
+	sort.Strings(accounts)
 	var defCanon string
 	if def != "" {
 		defCanon = canonicalPath(def)
 	}
 	canon := map[string]string{}
-	for _, n := range names {
+	for _, n := range accounts {
 		a := c.Accounts[n]
-		if !accountNameRe.MatchString(n) {
-			add("accounts.%s: name must match %s", n, accountNameRe)
+		if !names.Account.MatchString(n) {
+			add("accounts.%s: name must match %s", n, names.Account)
 		}
 		switch {
 		case a.ConfigDir == "":
@@ -546,8 +551,8 @@ func (c *Config) Validate() error {
 			}
 		}
 	}
-	for i, n := range names {
-		for _, m := range names[i+1:] {
+	for i, n := range accounts {
+		for _, m := range accounts[i+1:] {
 			a, b := canon[n], canon[m]
 			switch {
 			case a == "" || b == "":
@@ -672,6 +677,9 @@ func ValidateMarketplaceSource(raw string) error {
 	return nil
 }
 
+// errHostOption refuses a host that git or ssh could read as an option.
+var errHostOption = errors.New("the host must not start with '-'")
+
 // ValidateGitURL reports why url is not an acceptable git source address, or
 // nil. It accepts exactly three forms:
 //
@@ -680,8 +688,8 @@ func ValidateMarketplaceSource(raw string) error {
 //   - the scp-like user@host:path
 //
 // It refuses everything else: file: and bare local paths, ext:: fd:: and any
-// <helper>:: transport, git://, http://, a leading "-" (an option for git),
-// whitespace and control characters.
+// <helper>:: transport, git://, http://, a leading "-" in the URL or the host
+// (an option for git or ssh), whitespace and control characters.
 func ValidateGitURL(raw string) error {
 	switch {
 	case raw == "":
@@ -699,6 +707,8 @@ func ValidateGitURL(raw string) error {
 		switch {
 		case err != nil || u.Host == "" || u.Hostname() == "":
 			return fmt.Errorf("%q is not a valid https URL", raw)
+		case strings.HasPrefix(u.Host, "-"):
+			return errHostOption
 		case u.User != nil:
 			return errors.New("an https URL must not contain user information (no user name, password or token)")
 		case u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(raw, "#"):
@@ -712,6 +722,8 @@ func ValidateGitURL(raw string) error {
 		switch {
 		case err != nil || u.Hostname() == "":
 			return fmt.Errorf("%q is not a valid ssh URL", raw)
+		case strings.HasPrefix(u.Host, "-"):
+			return errHostOption
 		case u.User != nil:
 			if _, hasPw := u.User.Password(); hasPw || strings.Contains(u.User.String(), ":") {
 				return errors.New("an ssh URL must not contain a password")
@@ -735,15 +747,18 @@ func ValidateGitURL(raw string) error {
 // which for a cloned repository is attacker-controlled, and the source would
 // then be treated as the user's own (personal) directory.
 func checkDirSourcePath(p string) error {
-	switch {
-	case strings.ContainsRune(p, 0):
+	if strings.ContainsRune(p, 0) {
 		return errors.New("contains a NUL byte")
+	}
+	// Anywhere in the path, not only at the start: "/$PWD/x" is absolute as
+	// written and still expands to the working directory.
+	if v := cwdVariable(p); v != "" {
+		return fmt.Errorf("%q uses $%s, the directory you run ccshelf from: a cloned repository could then supply profiles as if they were yours (SR2). Use an absolute path, or ~", p, v)
+	}
+	switch {
 	case p == "~" || strings.HasPrefix(p, "~/") || strings.HasPrefix(p, `~\`):
 		return nil
 	case strings.HasPrefix(p, "$"):
-		if v := cwdVariable(p); v != "" {
-			return fmt.Errorf("%q starts with $%s, the directory you run ccshelf from: a cloned repository could then supply profiles as if they were yours (SR2). Use an absolute path, or ~", p, v)
-		}
 		return nil // expanded later; ResolvedPath requires an absolute result
 	case filepath.IsAbs(p):
 		return nil
@@ -751,19 +766,25 @@ func checkDirSourcePath(p string) error {
 	return fmt.Errorf("%q must be absolute or start with ~ (a relative path would depend on the working directory)", p)
 }
 
-// cwdVariable returns PWD or OLDPWD when p starts with that variable ($PWD,
-// ${PWD}, ${PWD:-x}), and "" otherwise.
+// cwdVariable returns PWD or OLDPWD when p refers to that variable anywhere
+// ($PWD, ${PWD}, ${PWD:-x}), and "" otherwise. os.Expand finds at least every
+// reference that ExpandPath expands.
 func cwdVariable(p string) string {
-	rest := strings.TrimPrefix(p, "$")
-	rest = strings.TrimPrefix(rest, "{")
-	n := 0
-	for n < len(rest) && (rest[n] == '_' || rest[n] >= '0' && rest[n] <= '9' || rest[n] >= 'A' && rest[n] <= 'Z' || rest[n] >= 'a' && rest[n] <= 'z') {
-		n++
-	}
-	if name := rest[:n]; name == "PWD" || name == "OLDPWD" {
-		return name
-	}
-	return ""
+	found := ""
+	os.Expand(p, func(name string) string {
+		n := strings.IndexFunc(name, func(r rune) bool {
+			return r != '_' && (r < '0' || r > '9') && (r < 'A' || r > 'Z') && (r < 'a' || r > 'z')
+		})
+		if n >= 0 {
+			name = name[:n]
+		}
+		// Environment names ignore case on Windows.
+		if up := strings.ToUpper(name); found == "" && (up == "PWD" || up == "OLDPWD") && (up == name || runtime.GOOS == "windows") {
+			found = up
+		}
+		return ""
+	})
+	return found
 }
 
 // samePath reports whether a and b name the same path on the running OS.
@@ -822,15 +843,6 @@ func canonicalPath(p string) string {
 		rest = filepath.Join(filepath.Base(cur), rest)
 		cur = parent
 	}
-}
-
-func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }
 
 func knownList(m map[string]Account) string {

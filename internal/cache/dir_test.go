@@ -348,6 +348,9 @@ func TestWriteDirIsReadOnly(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("modes are Unix only; Windows sets the read-only attribute on the file")
 	}
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores file modes")
+	}
 	dir := newDir(t)
 	p, err := WriteDir(dir, "instructions", "CLAUDE.md", dirContent)
 	if err != nil {

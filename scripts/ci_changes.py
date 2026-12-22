@@ -102,6 +102,9 @@ RULES = [
     ("exact", "scripts/gen_icons.py", _DOCS),
     ("exact", "scripts/test_gen_cli_reference.py", _DOCS),
     ("exact", "scripts/regen-site-demo.sh", _DOCS),
+    ("exact", "scripts/sync_site_demo.py", _DOCS),
+    ("exact", "scripts/test_sync_site_demo.py", _DOCS),
+    ("exact", "scripts/test_site_js.js", _DOCS),
     ("exact", "scripts/check-links.sh", _DOCS),
     ("exact", "scripts/check-eol.sh", _DOCS),
     ("prefix", "scripts/testdata/", _DOCS),
@@ -113,6 +116,7 @@ RULES = [
     ("exact", "scripts/test_ci_changes.py", _DOCS),
     # Action pin tooling.
     ("exact", "scripts/check-pins.sh", ("workflows",)),
+    ("exact", "scripts/test_check_pins.py", ("workflows",)),
     ("exact", "scripts/pin-actions.sh", ("workflows",)),
     # Repository-wide text conventions touch the EOL check, the Go golden files and the
     # starter template.

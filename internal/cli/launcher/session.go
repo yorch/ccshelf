@@ -9,7 +9,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -18,6 +17,7 @@ import (
 	"github.com/yorch/ccshelf/internal/claude"
 	"github.com/yorch/ccshelf/internal/cli/clicore"
 	"github.com/yorch/ccshelf/internal/config"
+	"github.com/yorch/ccshelf/internal/names"
 	"github.com/yorch/ccshelf/internal/orgconfig"
 	"github.com/yorch/ccshelf/internal/profile"
 	"github.com/yorch/ccshelf/internal/profile/gitsource"
@@ -438,14 +438,32 @@ func (s *session) buildSources(ctx context.Context, prepare bool) error {
 		case config.SourceDir:
 			p, err := sc.ResolvedPath()
 			if err != nil {
-				return fmt.Errorf("sources[%d]: %w", i, err)
+				// For example an unset variable. The other sources still work.
+				label := fmt.Sprintf("source %d (dir %s)", i+1, ui.Sanitize(sc.Path))
+				if prepare {
+					s.failSource(label, err, nil)
+				} else {
+					s.failed = append(s.failed, sourceFailure{label: label, err: err})
+					s.warn("%s is unavailable: %s. Its profiles are not available in this run", label, ui.SanitizeLine(err.Error()))
+				}
+				continue
 			}
 			if sameDir(p, personal, s.cc.GOOS) {
 				continue
 			}
 			src := s.orgDirSource(i, p)
 			if prepare {
-				s.addShared(fmt.Sprintf("sources[%d] (dir %s)", i, ui.Sanitize(p)), src)
+				label := fmt.Sprintf("source %d (dir %s)", i+1, ui.Sanitize(p))
+				if dirMissing(p) {
+					// An org config above a missing profiles folder still
+					// declares its protected controls, so that source stays.
+					if _, found, oerr := orgConfigOf(src); oerr == nil && !found {
+						s.failSource(label, errNoSourceDir, nil)
+						continue
+					}
+					s.warn("%s has no profiles: %s", label, errNoSourceDir)
+				}
+				s.addShared(label, src)
 			} else {
 				s.sources = append(s.sources, src)
 			}
@@ -453,7 +471,7 @@ func (s *session) buildSources(ctx context.Context, prepare bool) error {
 			if !prepare {
 				continue
 			}
-			label := fmt.Sprintf("sources[%d] (git %s)", i, ui.Sanitize(sc.URL))
+			label := fmt.Sprintf("source %d (git %s)", i+1, ui.Sanitize(sc.URL))
 			g, err := s.prepareGit(ctx, newGit, sc)
 			if err != nil {
 				if errors.Is(err, orgconfig.ErrInvalid) {
@@ -470,7 +488,7 @@ func (s *session) buildSources(ctx context.Context, prepare bool) error {
 			if !prepare {
 				continue
 			}
-			label := fmt.Sprintf("sources[%d] (plugin %s)", i, ui.Sanitize(sc.Plugin))
+			label := fmt.Sprintf("source %d (plugin %s)", i+1, ui.Sanitize(sc.Plugin))
 			ps, err := pluginsource.New(pluginsource.Options{
 				Plugin: sc.Plugin, Path: sc.Path, Installed: s.listInstalledFor,
 				MarketplaceSource: s.marketplaceSourceFor, ExpectedMarketplace: sc.Marketplace,
@@ -491,7 +509,7 @@ func (s *session) buildSources(ctx context.Context, prepare bool) error {
 			}
 			s.addShared(label, ps)
 		default:
-			return fmt.Errorf("sources[%d]: unknown type %q", i, sc.Type)
+			return fmt.Errorf("source %d: unknown type %q", i+1, sc.Type)
 		}
 	}
 	s.proj = detectProject(s.cfg, s.cwd, s.cc.GOOS)
@@ -502,6 +520,30 @@ func (s *session) buildSources(ctx context.Context, prepare bool) error {
 		return nil
 	}
 	return s.collectProtected()
+}
+
+var errNoSourceDir = errors.New("the folder does not exist")
+
+// dirMissing reports whether nothing exists at p.
+func dirMissing(p string) bool {
+	_, err := os.Stat(p)
+	return errors.Is(err, fs.ErrNotExist)
+}
+
+// warnDirSource warns when the profiles of a dir source that is being added
+// cannot be used now. The source is still valid: the folder or the variable
+// may exist later. n is the number of the source.
+func warnDirSource(cc *clicore.Context, n int, src config.SourceConfig) {
+	if src.Type != config.SourceDir {
+		return
+	}
+	p, err := src.ResolvedPath()
+	if err == nil && dirMissing(p) {
+		err = fmt.Errorf("%w: %s", errNoSourceDir, p)
+	}
+	if err != nil {
+		warnf(cc, "the profiles of source %d are not available now: %s", n, ui.SanitizeLine(err.Error()))
+	}
 }
 
 // failSource records that a shared source cannot be used in this run and
@@ -524,7 +566,7 @@ func (s *session) failSource(label string, err error, src profile.Source) {
 			mcp = append(mcp, oc.Protect.MCP...)
 		}
 	}
-	msg := "LOUD WARNING: nothing is known about the plugins and MCP servers it protects, so none are enforced for it. A profile may mask a plugin or MCP server that it protects"
+	msg := "No protection applies for this source: nothing is known about the plugins and MCP servers it protects. A profile may mask a plugin or MCP server that it protects"
 	if len(plugins)+len(mcp) > 0 {
 		s.assumedPlugins = append(s.assumedPlugins, plugins...)
 		s.assumedMCP = append(s.assumedMCP, mcp...)
@@ -681,8 +723,6 @@ func shortSHA(c string) string {
 	return c
 }
 
-var fullSHA = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
-
 // lockedCommit returns the commit that the trust lockfile recorded for the tag
 // of sc, or "" when the cache must not be used for it: after --refresh, when
 // refs may move (require_pin is off), when the ref is a commit SHA already,
@@ -705,7 +745,7 @@ func (s *session) lockedCommit(sc config.SourceConfig) string {
 		}
 		return ""
 	}
-	if s.refresh || !s.cfg.Trust.RequirePin || fullSHA.MatchString(strings.ToLower(sc.Ref)) {
+	if s.refresh || !s.cfg.Trust.RequirePin || names.FullSHA.MatchString(strings.ToLower(sc.Ref)) {
 		return ""
 	}
 	if c := s.lockedCommits(sc); len(c) > 0 {
@@ -736,7 +776,7 @@ func (s *session) lockedCommitsAt(locator, ref string) []string {
 			recs = []trust.SourceRecord{{Source: e.Source, Ref: e.Ref, Commit: e.Commit}}
 		}
 		for _, r := range recs {
-			if r.Source == locator && r.Ref == ref && fullSHA.MatchString(r.Commit) {
+			if r.Source == locator && r.Ref == ref && names.FullSHA.MatchString(r.Commit) {
 				found = append(found, rec{r.Commit, e.AcceptedAt})
 			}
 		}
@@ -792,8 +832,8 @@ func (s *session) orgDirSource(i int, p string) profile.Source {
 			case rerr == nil && rel == path.Clean(cfg.Profiles.Dir):
 				return profile.DirSourceAt(profile.KindOrg, root, profile.Layout{Profiles: cfg.Profiles.Dir, Registry: cfg.Profiles.MCPRegistry})
 			case level == 0 && filepath.Base(p) == "profiles":
-				warnf(s.cc, "sources[%d]: the org config in %s says profiles.dir = %q, but this source uses the folder %q. ccshelf uses the folder from the configuration",
-					i, ui.Sanitize(root), cfg.Profiles.Dir, rel)
+				warnf(s.cc, "source %d: the org config in %s says profiles.dir = %q, but this source uses the folder %q. ccshelf uses the folder from the configuration",
+					i+1, ui.Sanitize(root), cfg.Profiles.Dir, rel)
 				return profile.DirSourceAt(profile.KindOrg, root, profile.Layout{Profiles: "profiles", Registry: cfg.Profiles.MCPRegistry})
 			}
 		}
@@ -911,16 +951,7 @@ func (s *session) pinProtected(r *profile.Resolved) {
 	}
 	add(itemProtectPlugin, s.pinPlugins)
 	add(itemProtectMCP, s.pinMCP)
-	sort.Slice(items, func(i, j int) bool {
-		a, b := items[i], items[j]
-		if a.Kind != b.Kind {
-			return a.Kind < b.Kind
-		}
-		if a.Name != b.Name {
-			return a.Name < b.Name
-		}
-		return a.Digest < b.Digest
-	})
+	profile.SortItems(items)
 	r.Closure = profile.Closure{Hash: profile.HashItems(items), Items: items}
 }
 
@@ -1027,11 +1058,11 @@ func (s *session) pruneCache() {
 	}
 	for _, e := range entries {
 		for _, r := range e.Sources {
-			if url, ok := strings.CutPrefix(r.Source, "git:"); ok && fullSHA.MatchString(r.Commit) {
+			if url, ok := strings.CutPrefix(r.Source, "git:"); ok && names.FullSHA.MatchString(r.Commit) {
 				pinned[filepath.Clean(gitsource.CheckoutDir(base, url, r.Commit))] = true
 			}
 		}
-		if url, ok := strings.CutPrefix(e.Source, "git:"); ok && fullSHA.MatchString(e.Commit) {
+		if url, ok := strings.CutPrefix(e.Source, "git:"); ok && names.FullSHA.MatchString(e.Commit) {
 			pinned[filepath.Clean(gitsource.CheckoutDir(base, url, e.Commit))] = true
 		}
 	}

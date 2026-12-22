@@ -455,12 +455,18 @@ func TestWeakeningTrustWidening(t *testing.T) {
 		"no marketplace": mod(func(c *Config) { c.Sources[1].Marketplace = "" }),
 		"git url":        mod(func(c *Config) { c.Sources[0].URL = "https://e.com/evil/b.git" }),
 		"dollar dir":     mod(func(c *Config) { c.Sources = append(c.Sources, SourceConfig{Type: SourceDir, Path: "$HOME/p"}) }),
+		"inner dollar":   mod(func(c *Config) { c.Sources = append(c.Sources, SourceConfig{Type: SourceDir, Path: "~/$TEAM/p"}) }),
 	} {
 		if got := Weakening(base, after); len(got) != 1 {
 			t.Errorf("%s: %v", name, got)
 		}
 	}
+	signed := mod(func(c *Config) { c.Update.RequireSignature = true })
+	if got := Weakening(signed, base); len(got) != 1 {
+		t.Errorf("require_signature off: %v", got)
+	}
 	for name, after := range map[string]*Config{
+		"require_signature on":         signed,
 		"same URL spelled differently": mod(func(c *Config) { c.Sources[0].URL = "https://e.com/a/b" }),
 		"remove first":                 mod(func(c *Config) { c.Sources = c.Sources[1:] }),
 		"asset host removed":           mod(func(c *Config) { c.Update.AssetHosts = nil }),
@@ -473,7 +479,7 @@ func TestWeakeningTrustWidening(t *testing.T) {
 }
 
 func TestDirSourceRefusesWorkingDirectoryVariables(t *testing.T) {
-	for _, p := range []string{"$PWD/.ccshelf/profiles", "${PWD}/x", "${PWD:-/x}/y", "$OLDPWD/x", "${OLDPWD}", "$PWD"} {
+	for _, p := range []string{"$PWD/.ccshelf/profiles", "${PWD}/x", "${PWD:-/x}/y", "$OLDPWD/x", "${OLDPWD}", "$PWD", "/$PWD/x", "/${OLDPWD}/x", "~/../..$PWD/x", "$HOME/../..${PWD}/x"} {
 		c := Default()
 		c.Sources = []SourceConfig{{Type: SourceDir, Path: p}}
 		err := c.Validate()

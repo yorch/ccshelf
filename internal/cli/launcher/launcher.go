@@ -8,13 +8,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/yorch/ccshelf/internal/claude"
 	"github.com/yorch/ccshelf/internal/cli/clicore"
+	"github.com/yorch/ccshelf/internal/names"
 	"github.com/yorch/ccshelf/internal/policy"
 	"github.com/yorch/ccshelf/internal/settings"
 	"github.com/yorch/ccshelf/internal/ui"
@@ -77,7 +77,7 @@ func CommandsWith(get clicore.Provider, opt Options) []*cobra.Command {
 		opt.Executable = os.Executable
 	}
 	l := &launcher{get: get, opt: opt}
-	return []*cobra.Command{
+	cmds := []*cobra.Command{
 		l.runCmd(),
 		l.dryRunCmd(),
 		l.showCmd(),
@@ -93,6 +93,8 @@ func CommandsWith(get clicore.Provider, opt Options) []*cobra.Command {
 		l.versionCmd(),
 		l.completionCmd(),
 	}
+	l.addCompletions(cmds)
+	return cmds
 }
 
 // validateSettings checks generated settings against the closed schema; the
@@ -156,8 +158,12 @@ func warnf(cc *clicore.Context, format string, a ...any) { printStatus(cc, ui.Le
 func okf(cc *clicore.Context, format string, a ...any) { printStatus(cc, ui.LevelOK, format, a...) }
 
 // printEquivalent prints the equivalent flag command (R6 rule 4). A failure to
-// quote (control characters) is reported as a warning, never fatal.
+// quote (control characters) is reported as a warning, never fatal. It adds
+// --config, so that the replay uses the same configuration file.
 func printEquivalent(cc *clicore.Context, rec *ui.Recorder) {
+	if cc.G.ConfigPath != "" {
+		rec.Flag("--config", cc.G.ConfigPath)
+	}
 	if err := rec.Print(cc.Streams.Err, cc.GOOS); err != nil {
 		warnf(cc, "cannot print the equivalent command: %v", err)
 	}
@@ -178,9 +184,13 @@ func pickProfile(ctx context.Context, cc *clicore.Context, name, command string,
 		return name, false, nil
 	}
 	if !canPrompt(cc) {
+		args := "<profile>"
+		if command == "diff" {
+			args = "<profile-a> <profile-b>"
+		}
 		return "", false, ui.Usage(withHint(
 			errors.New("missing argument <profile>"),
-			"run: ccshelf %s <profile>  (ccshelf ls lists the profiles, and in a terminal without --no-interactive ccshelf asks for one)", command))
+			"run: ccshelf %s %s  (ccshelf ls lists the profiles, and in a terminal without --no-interactive ccshelf asks for one)", command, args))
 	}
 	opts, err := choices()
 	if err != nil {
@@ -214,7 +224,7 @@ func splitRunArgs(cmd *cobra.Command, args []string) (name string, pass []string
 		return "", nil, nil
 	}
 	pass = args[1:]
-	if err := checkPassthrough(pass); err != nil {
+	if err := checkPassthrough(cmd, pass); err != nil {
 		return "", nil, err
 	}
 	// With flag parsing stopped at the profile name, pflag leaves a literal
@@ -226,16 +236,16 @@ func splitRunArgs(cmd *cobra.Command, args []string) (name string, pass []string
 }
 
 // ownFlags are the flags of ccshelf itself. After the profile name they would
-// go to claude, which does not know them.
+// go to claude, which does not know them. A test keeps the set complete.
 var ownFlags = map[string]bool{
-	"--account": true, "--yes": true, "--install-missing": true, "--claude": true, "--config": true, "--root": true,
+	"--account": true, "--yes": true, "--install-missing": true, "--refresh": true, "--claude": true, "--config": true, "--root": true,
 	"--no-interactive": true, "--no-color": true, "--plain": true, "--json": true,
 }
 
 // checkPassthrough fails (exit code 2) when a flag of ccshelf appears among the
 // arguments passed to claude, before any literal "--", because it would not do
 // what the user meant.
-func checkPassthrough(pass []string) error {
+func checkPassthrough(cmd *cobra.Command, pass []string) error {
 	for _, a := range pass {
 		if a == "--" {
 			return nil
@@ -243,19 +253,31 @@ func checkPassthrough(pass []string) error {
 		name, _, _ := strings.Cut(a, "=")
 		if ownFlags[name] {
 			return ui.Usage(withHint(fmt.Errorf("%s comes after the profile name, so it would be passed to claude, which does not know it", ui.SanitizeLine(name)),
-				"flags of ccshelf go before the profile name: ccshelf run %s <profile> ...", ui.SanitizeLine(name)))
+				"%s", ownFlagHint(cmd, name)))
 		}
 	}
 	return nil
 }
 
-// pluginIDRe is the plugin id form accepted anywhere ccshelf prints or passes
-// it on: name@marketplace, each part starting with a letter or digit so that
-// an id can never read as a command-line flag.
-var pluginIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9._-]*$`)
+// ownFlagHint says where the ccshelf flag name goes on the command line of cmd.
+func ownFlagHint(cmd *cobra.Command, name string) string {
+	f := cmd.Flag(strings.TrimPrefix(name, "--"))
+	if f == nil {
+		return fmt.Sprintf("ccshelf %s does not have the flag %s. Remove it", cmd.Name(), name)
+	}
+	value := ""
+	if f.NoOptDefVal == "" { // the flag needs a value
+		value = " <path>"
+		if f.Name == "account" {
+			value = " <name>"
+		}
+	}
+	return fmt.Sprintf("flags of ccshelf go before the profile name: ccshelf %s %s%s <profile> ...", cmd.Name(), name, value)
+}
 
-// validPluginID reports whether id is a well-formed plugin id.
-func validPluginID(id string) bool { return len(id) <= 256 && pluginIDRe.MatchString(id) }
+// validPluginID reports whether id is a well-formed plugin id. It accepts what
+// the profile parser accepts, so that no id of a profile is dropped later.
+func validPluginID(id string) bool { return names.PluginID.MatchString(id) }
 
 // safeBase returns the base name of path for messages.
 func safeBase(p string) string { return filepath.Base(p) }
