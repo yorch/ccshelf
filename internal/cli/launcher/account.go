@@ -79,16 +79,16 @@ The directory defaults to ~/.claude-<name>.`,
 				dir = d
 			}
 		}
+		expanded, err := config.ExpandPath(dir)
+		if err != nil {
+			return ui.Usage(fmt.Errorf("--dir: %w", err))
+		}
 		wc, err := loadConfigForWrite(ctx, cc, true)
 		if err != nil {
 			return err
 		}
 		defer wc.unlock()
 		cfg, path := wc.cfg, wc.path
-		expanded, err := config.ExpandPath(dir)
-		if err != nil {
-			return ui.Usage(fmt.Errorf("--dir: %w", err))
-		}
 		stored := ""
 		if keepText {
 			stored = dir
@@ -105,6 +105,9 @@ The directory defaults to ~/.claude-<name>.`,
 		wc.warnCommentsDropped(cc)
 		if err != nil {
 			return ui.Failure(fmt.Errorf("adding account %s: %w", name, err))
+		}
+		if wc.created {
+			okf(cc, "created the configuration file %s", path)
 		}
 		lines, err := plan.Lines(shell(cc))
 		if err != nil {

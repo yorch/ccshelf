@@ -3,6 +3,7 @@ package launcher
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -148,5 +149,122 @@ func TestInitRefusesAFileThatAppeared(t *testing.T) {
 	h.wantErr("nothing written")
 	if h.readConfig() != baseConfig {
 		t.Error("the other file was replaced")
+	}
+}
+
+// A new ref can protect less, and a personal profile is never trusted again.
+func TestRepinNamesLostProtection(t *testing.T) {
+	const shaLess, shaSame = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "cccccccccccccccccccccccccccccccccccccccc"
+	setup := func(t *testing.T) (*harness, *fakeRemote) {
+		h := newHarness(t)
+		rem := newRemote(h)
+		h.useFakeGit(rem)
+		trustSeo(t, h)
+		less := filepath.Join(t.TempDir(), "less")
+		testutil.WriteFile(t, filepath.Join(less, "ccshelf.toml"), "")
+		testutil.WriteFile(t, filepath.Join(less, "profiles", "x.toml"), "name = \"x\"\n")
+		rem.orgs = map[string]string{fakeSHA: rem.org, shaSame: rem.org, shaLess: less}
+		rem.calls = nil
+		return h, rem
+	}
+	pin := func(ref string, more ...string) []string {
+		return append([]string{"config", "source", "pin", "1", "--ref", ref}, more...)
+	}
+	t.Run("cached and less", func(t *testing.T) {
+		h, _ := setup(t)
+		h.wantCode(2, pin(shaLess)...)
+		h.wantErr("at "+shaLess+", these plugins lose their protection: audit-logger@acme", "--yes")
+		h.mustRun(pin(shaLess, "--yes")...)
+		// The source now protects nothing, so an uncached ref needs no question.
+		h.mustRun(pin("v9.0.0")...)
+	})
+	t.Run("cached and the same", func(t *testing.T) {
+		h, _ := setup(t)
+		h.mustRun(pin(shaSame)...)
+	})
+	t.Run("not cached", func(t *testing.T) {
+		h, rem := setup(t)
+		for _, args := range [][]string{
+			pin("v2.0.0"),
+			{"init", "--force", "--git-url", fakeURL, "--path", "", "--ref", "v2.0.0"},
+		} {
+			h.wantCode(2, args...)
+			h.wantErr("cannot check what source 1", "at v2.0.0", "can lose their protection: audit-logger@acme")
+		}
+		if slices.Contains(rem.calls, "prepare") {
+			t.Error("the check used the network")
+		}
+		h.prompt = ui.NewScripted(false)
+		h.wantCode(1, pin("v2.0.0")...)
+	})
+	t.Run("config edit", func(t *testing.T) {
+		t.Setenv("EDITOR", "myedit")
+		t.Setenv("VISUAL", "")
+		h, _ := setup(t)
+		editWith(h, func(string) string { return strings.Replace(gitConf, "v1.0.0", shaLess, 1) })
+		h.prompt = ui.NewScripted(false)
+		h.wantCode(1, "config", "edit")
+		h.wantErr("audit-logger@acme")
+	})
+}
+
+// Nobody can tell what the sources of a broken file protect. Repairing it
+// interactively still works.
+func TestReplacingAnInvalidConfigNeedsConfirmation(t *testing.T) {
+	t.Setenv("EDITOR", "myedit")
+	t.Setenv("VISUAL", "")
+	h := newHarness(t)
+	broken := "bogus = 1\n" + dirSourceTOML(h.protectingOrg())
+	h.writeConfig(broken)
+	h.wantCode(2, "init", "--force", "--update-mode", "off")
+	h.wantErr("cannot check which plugins", "--yes")
+	h.prompt = ui.NewScripted(false)
+	h.wantCode(1, "init", "--force", "--update-mode", "off")
+	editWith(h, func(string) string { return baseConfig })
+	h.prompt = ui.NewScripted(false)
+	h.wantCode(1, "config", "edit")
+	h.wantErr("weakens a security setting", "cannot check which plugins")
+	if h.readConfig() != broken {
+		t.Fatal("a declined change wrote the file")
+	}
+	h.prompt = ui.NewScripted(true)
+	h.mustRun("config", "edit")
+	if h.readConfig() != baseConfig {
+		t.Error("the repair was not written")
+	}
+}
+
+// Without the lock, only a command that has something to write fails.
+func TestUnusableLockStopsOnlyAWrite(t *testing.T) {
+	h := newHarness(t)
+	h.mustRun("init", "--update-mode", "off")
+	h.mustRun("config", "set", "ui.color", "never")
+	h.mustRun("account", "add", "work")
+	lock := h.configFile() + ".lock"
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(lock, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	before := h.readConfig()
+	h.mustRun("config", "set", "ui.color", "never")
+	h.wantErr("no change")
+	h.mustRun("account", "add", "work")
+	h.wantCode(2, "config", "source", "rm", "7")
+	h.wantCode(2, "account", "rm", "nope")
+	h.wantCode(1, "account", "add", "x", "--dir", "relative")
+	h.wantErr("must be an absolute path")
+	for _, args := range [][]string{
+		{"config", "set", "ui.color", "always"},
+		{"account", "add", "other"},
+		{"account", "rm", "work"},
+		{"init", "--force", "--update-mode", "off"},
+	} {
+		h.wantCode(1, args...)
+		h.wantErr("locking the configuration")
+	}
+	if h.readConfig() != before {
+		t.Error("written without the lock")
 	}
 }

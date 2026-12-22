@@ -36,10 +36,11 @@ These changes weaken a security setting:
   - installing updates automatically
   - adding a source that tracks a branch, is not pinned or has a path that
     contains a variable
-  - removing or replacing a source that protects plugins or MCP servers
+  - removing, replacing or re-pinning a source, when plugins or MCP servers
+    that it protects can lose that protection
   - changing claude.path or the update source
-Nothing here fetches a source or records trust. Only "ccshelf init" creates
-the file.
+Nothing here fetches a source or records trust. Nothing here creates the file:
+"ccshelf init" and "ccshelf account add" do.
 
 Settings you can change with "config set": ` + strings.Join(config.SettingKeys(), ", ") + `.
 Anything else (accounts, claude.path, the update source) has its own command or
@@ -580,7 +581,13 @@ terminal. The next run that needs a profile from that source fetches the new
 ref. When its commit differs from the one you trusted, the profile needs your
 trust again. This command never records trust. Pinning to something that is not
 a tag or full commit is possible only while trust.require_pin is off, and it
-needs --yes without a terminal.`,
+needs --yes without a terminal.
+
+The new ref can protect fewer plugins and MCP servers. The command compares the
+lists when both commits are cached, because it fetches nothing. When protection
+is lost, or when the command cannot compare the lists, the change needs --yes
+without a terminal. A source that is known to protect nothing needs no --yes for
+this.`,
 		Example: "  ccshelf config source pin 1 --ref v2026.11.0\n  ccshelf config source pin 1 --branch main --yes",
 		Args:    cobra.MaximumNArgs(1),
 	}
@@ -922,7 +929,7 @@ func (l *launcher) editConfig(ctx context.Context, cc *clicore.Context, printPat
 		file.cfg = cfg
 	} else {
 		warnf(cc, "the current file is invalid: %v", err)
-		file.cfg = config.Default()
+		file.cfg, file.invalid = config.Default(), true
 	}
 	copyPath, err := config.CreateExclusive(path, raw)
 	if err != nil {

@@ -593,7 +593,7 @@ func TestInitForceKeepsUpdateOfAnInvalidFile(t *testing.T) {
 	h := newHarness(t)
 	const upd = "[update]\nbase_url = \"https://ghe.example.com\"\ncosign_identity_repo = \"acme/ccshelf\"\nrequire_signature = true\n"
 	h.writeConfig(upd + "[launch]\nbogus = 1\n")
-	h.mustRun("init", "--force")
+	h.mustRun("init", "--force", "--yes")
 	cfg, err := config.Load(filepath.Join(h.configDir(), "config.toml"))
 	if err != nil {
 		t.Fatal(err)
@@ -605,7 +605,7 @@ func TestInitForceKeepsUpdateOfAnInvalidFile(t *testing.T) {
 		t.Errorf("stderr: %s", h.errb)
 	}
 	h.writeConfig(upd + "bogus = 1\n")
-	h.mustRun("init", "--force")
+	h.mustRun("init", "--force", "--yes")
 	if !strings.Contains(h.errb.String(), "It cannot read the [update] section, so this drops that section too") {
 		t.Errorf("stderr: %s", h.errb)
 	}
