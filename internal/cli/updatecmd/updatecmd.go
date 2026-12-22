@@ -134,8 +134,9 @@ these, and prints the correct command instead:
 // loadConfig reads the user's configuration for the [update] section. A
 // problem elsewhere in the file is only a warning, because "ccshelf update" is
 // how a broken installation gets fixed: ccshelf then reads [update] on its
-// own. A section that cannot be read is an error. The defaults must not
-// replace it silently, because it can name the download source and the signer.
+// own. A section that cannot be read is an error, and so is a missing file that
+// --config names. The defaults must not replace either silently, because the
+// section can name the download source and the signer.
 func loadConfig(cc *clicore.Context) (cfg *config.Config, warn string, err error) {
 	path, err := cc.ConfigPath()
 	if err != nil {
@@ -143,6 +144,9 @@ func loadConfig(cc *clicore.Context) (cfg *config.Config, warn string, err error
 	}
 	raw, err := config.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
+		if cc.G.ConfigPath != "" {
+			return nil, "", fmt.Errorf("the --config file %s does not exist", path)
+		}
 		return config.Default(), "", nil
 	}
 	if err != nil {
@@ -316,10 +320,11 @@ func (c *command) run(ctx context.Context, cc *clicore.Context, f *flags) error 
 	if err != nil {
 		if !f.rollback {
 			return ui.Failure(withHint(fmt.Errorf("cannot read the [update] settings, which can name the download source and the signer: %w", err),
-				"correct the file. To ignore it and use the default download source and signer, add: --config %s", os.DevNull))
+				"correct the file or the --config path. To ignore it and use the default download source and signer, add: --config %s", os.DevNull))
 		}
 		// A rollback downloads nothing, so it needs none of these settings.
-		cfg, cfgWarn = config.Default(), err.Error()
+		status(cc, ui.LevelWarn, "ccshelf ignores the [update] settings, because a rollback does not use them: %v", err)
+		cfg = config.Default()
 	}
 	if cfgWarn != "" {
 		status(cc, ui.LevelWarn, "the configuration file is not valid, and this command uses only its [update] section: %s", cfgWarn)

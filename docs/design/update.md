@@ -102,7 +102,8 @@ The command never replaces a broken `[update]` section with the defaults, becaus
 
 - If the error is elsewhere in `config.toml`, the command prints a warning and still uses `[update]`. So a mistake in another section does not block a repair.
 - If `[update]` itself is not valid, or the file is not TOML or cannot be read, the command stops (exit 1) before it contacts any server. The hint names the way to continue with the defaults on purpose: `--config /dev/null` (`--config NUL` on Windows).
-- `--rollback` continues in both cases, because it downloads nothing.
+- If `--config` names a file that does not exist, the command stops in the same way (exit 1, same hint). When the default file does not exist, the command uses the defaults.
+- `--rollback` continues in all of these cases, because it downloads nothing.
 - The automatic update does nothing when the file has any error.
 
 Two settings exist for a server whose layout differs. Both are explicit trust decisions in `config.toml`, validated and closed like the rest of `[update]`:
@@ -224,7 +225,7 @@ A `GET` of the release metadata (and, for an install or `update`, of `checksums.
 | Directory not writable | Exit 1 with the exact `sudo ...` (or Administrator) command. |
 | Another update running, or one that finished after this update was planned | Exit 1 (silent for the automatic path). Nothing changed. |
 | `config.toml` has an error outside `[update]` | A warning. The command uses `[update]`. |
-| `[update]` cannot be read | Exit 1 before any network access, with a hint. `--rollback` still works. |
+| `[update]` cannot be read, or the `--config` file does not exist | Exit 1 before any network access, with a hint. `--rollback` still works. |
 | `require_signature = true` without cosign | Exit 1 before any network access. Automatic path: one line, nothing installed. |
 | A download redirected to a host that is not allowed | Exit 1. The hint says to list the exact hostname in `[update] asset_hosts` if you trust it. |
 | Latest release older than the running version | `update` says up to date. `--allow-downgrade` installs it. `--force` alone refuses (exit 2, names `--allow-downgrade`). |
