@@ -294,8 +294,10 @@ func EnclosingWorkTree(ctx context.Context, dir string) string {
 
 // DefaultBranch returns the default branch of the repository whose root is
 // dir, and where it was read from: the branch that the remote "origin" points
-// at ("origin/HEAD", set by a clone), else the branch that HEAD names ("HEAD",
-// which works before the first commit). It returns "" when neither exists
+// at ("origin/HEAD", set by a clone), else the remote-tracking branch
+// "origin/main" or "origin/master" when one exists (a push sets it, so a feature
+// branch that is checked out does not win), else the branch that HEAD names
+// ("HEAD", which works before the first commit). It returns "" when none exists
 // (a detached HEAD, no repository). It is read-only and makes no network call.
 // The name is untrusted text that the caller validates. dir must be the root
 // of the repository: git would otherwise read a parent repository.
@@ -303,6 +305,11 @@ func DefaultBranch(ctx context.Context, dir string) (branch, source string) {
 	if out, err := run(ctx, dir, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"); err == nil {
 		if b, ok := strings.CutPrefix(strings.TrimSpace(out), "origin/"); ok && b != "" {
 			return b, "origin/HEAD"
+		}
+	}
+	for _, b := range []string{"main", "master"} {
+		if _, err := run(ctx, dir, "show-ref", "--verify", "--quiet", "refs/remotes/origin/"+b); err == nil {
+			return b, "origin/" + b
 		}
 	}
 	if out, err := run(ctx, dir, "symbolic-ref", "--quiet", "--short", "HEAD"); err == nil {
