@@ -83,10 +83,20 @@ func TestResolveAndRead(t *testing.T) {
 	}
 }
 
-func TestSymlinkEscape(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("creating symlinks needs privileges on Windows")
+// needSymlinks skips only a Windows machine that cannot create symlinks. The CI
+// runners can.
+func needSymlinks(t *testing.T) {
+	t.Helper()
+	if err := os.Symlink("target", filepath.Join(t.TempDir(), "link")); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("creating symlinks needs privileges on Windows: %v", err)
+		}
+		t.Fatal(err)
 	}
+}
+
+func TestSymlinkEscape(t *testing.T) {
+	needSymlinks(t)
 	outside := t.TempDir()
 	if err := os.WriteFile(filepath.Join(outside, "secret"), []byte("s"), 0o600); err != nil {
 		t.Fatal(err)
@@ -118,17 +128,16 @@ func TestSymlinkEscape(t *testing.T) {
 }
 
 func TestTrackedPaths(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("creating symlinks needs privileges on Windows")
-	}
+	needSymlinks(t)
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "p", "real"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for link, target := range map[string]string{
-		"one": "two", "two": "../p/real", "loop": "loop", "out": "../../..", "abs": filepath.Join(root, "p", "real"),
+	// In this order: Windows needs the target to know that it is a directory.
+	for _, l := range [][2]string{
+		{"two", "../p/real"}, {"one", "two"}, {"loop", "loop"}, {"out", "../../.."}, {"abs", filepath.Join(root, "p", "real")},
 	} {
-		if err := os.Symlink(target, filepath.Join(root, "p", link)); err != nil {
+		if err := os.Symlink(filepath.FromSlash(l[1]), filepath.Join(root, "p", l[0])); err != nil {
 			t.Fatal(err)
 		}
 	}
