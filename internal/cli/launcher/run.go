@@ -524,7 +524,7 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 	}
 	if len(r.InstructionsText) > 0 {
 		// --add-dir is not a sideload flag, so no policy check applies. Claude
-		// Code can write to the directory, so WriteDir checks it on every
+		// Code can write to the directory, so WriteDirChecked checks it on every
 		// launch and rebuilds it when it differs from the expected content.
 		d, modesIgnored, err := cache.WriteDirChecked(cdir, instructionsPrefix, instructionsFile, r.InstructionsText)
 		if err != nil {

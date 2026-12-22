@@ -47,10 +47,3 @@ func ReservedNameCheck(name string) (reason string, isError bool) {
 	}
 	return "", false
 }
-
-// ReservedNameReason returns why name is reserved, or "" when it is not. Use
-// ReservedNameCheck to tell errors from warnings.
-func ReservedNameReason(name string) string {
-	r, _ := ReservedNameCheck(name)
-	return r
-}

@@ -441,7 +441,8 @@ func nonNil(s []string) []string {
 	return s
 }
 
-// Text renders the matrix for `doctor --policy`.
+// Text renders the whole matrix as text. Only tests call it: `doctor --policy`
+// has its own table in internal/cli/orgcmd.
 func (m *Matrix) Text() string {
 	var b strings.Builder
 	b.WriteString("Managed policy sources (highest rank first)\n")

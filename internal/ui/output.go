@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"sort"
 	"strings"
 	"unicode"
 )
@@ -192,39 +191,8 @@ func Colorize(mode Mode, code, text string) string {
 	return "\x1b[" + code + "m" + text + "\x1b[0m"
 }
 
-// Bold returns text in bold when mode.Color is set.
-func Bold(mode Mode, text string) string { return Colorize(mode, "1", text) }
-
-// Dim returns text dimmed when mode.Color is set.
-func Dim(mode Mode, text string) string { return Colorize(mode, "2", text) }
-
 // RedactedValue replaces every redacted value.
 const RedactedValue = "<redacted>"
-
-// RedactEnv returns a copy of env that keeps the names and replaces every
-// value with "<redacted>". Environment values may be secrets, and output of
-// dry-run, show and doctor is pasted into issues (SR4).
-func RedactEnv(env map[string]string) map[string]string {
-	out := make(map[string]string, len(env))
-	for k := range env {
-		out[k] = RedactedValue
-	}
-	return out
-}
-
-// RedactEnvList renders "NAME=<redacted>" lines for env, sorted by name.
-func RedactEnvList(env map[string]string) []string {
-	names := make([]string, 0, len(env))
-	for k := range env {
-		names = append(names, k)
-	}
-	sort.Strings(names)
-	out := make([]string, len(names))
-	for i, k := range names {
-		out[i] = k + "=" + RedactedValue
-	}
-	return out
-}
 
 // secretSubstrings are long, unambiguous words: a name containing one is
 // secret wherever it appears ("--accessToken", "MYSECRETX").

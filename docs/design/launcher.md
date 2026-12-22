@@ -11,7 +11,6 @@ The launcher is a compiler plus a process starter. It is never in the data path:
    - Follow `extends`.
    - Produce one resolved profile (plugins, skill overrides, MCP servers, session defaults).
 2. **Look at the machine** (read-only):
-   - `claude --version` for feature gating.
    - `claude plugin list --json` for installed plugin ids, install paths and scopes.
    - Managed-settings files and other policy signals.
    - Report profile plugins that aren't installed, with the install command. Never install silently. With `run --install-missing[=id,id]` (D-65), print the install commands, ask (or take `--yes`), then run `claude plugin install --scope user <id>` for each plugin whose marketplace is already added.
@@ -53,7 +52,7 @@ Concurrency: two terminals produce two command lines pointing at two immutable f
 
 What breaks if Claude Code changes the instructions route: the route depends on `--add-dir`, on the variable `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD` and on the rule that an added directory loads `CLAUDE.md`. If Claude Code removes or renames the variable, the instructions are silently absent from the session. The stage 0 runs used `-p` mode only {V}. For interactive mode the docs say the same CLAUDE.md hierarchy loads, but no interactive run was made {U}. The built-in Explore and Plan subagents skip CLAUDE.md, so they do not see the instructions {V}. In `-p` mode without compaction, Claude Code did not read the added CLAUDE.md again during the session, not even for a subagent that started later {V}. After compaction, the docs say that Claude Code re-injects the project-root CLAUDE.md from disk {V}, so an added-directory CLAUDE.md may be read from disk again, and an edit during a session could then reach that session {U}. The read-only directory and the check before launch repair the file for the next launch. They do not protect the running session. Open points, all {U}: whether Claude Code reloads skills or rules from the added directory during a session; whether a user `settings.json` env value of 0 turns the loading off (inferred from the precedence, not run); and whether the CLAUDE.md files of project `permissions.additionalDirectories` load when the variable is set. A real-`claude` check of the init event cannot show the instructions, so the opt-in integration test must ask the model for a marker phrase.
 
-What breaks if Claude Code changes: the design depends on `--settings` honoring `enabledPlugins`, `skillOverrides`, `disableClaudeAiConnectors` and `deniedMcpServers`, and on `claude plugin list --json`. Gate on `claude --version`, and run the real-`claude` init-event test in CI against new releases.
+What breaks if Claude Code changes: the design depends on `--settings` honoring `enabledPlugins`, `skillOverrides`, `disableClaudeAiConnectors` and `deniedMcpServers`, and on `claude plugin list --json`. ccshelf does not read the Claude Code version and does not gate a feature on it. Run the real-`claude` init-event test against new releases.
 
 ## 2. What is shared between profiles
 Without an account (section 3), the launcher never sets `CLAUDE_CONFIG_DIR`, so all profiles use the same `~/.claude` and `~/.claude.json`. Profiles in one account share the rows below. Auth and parallel runs were tested. The rest is inferred from how `CLAUDE_CONFIG_DIR` is documented.

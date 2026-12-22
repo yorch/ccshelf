@@ -854,16 +854,3 @@ func TestJSONNeverPrompts(t *testing.T) {
 		t.Error("the scripted answer was consumed")
 	}
 }
-
-func TestWriteNewFileNeverReplaces(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "sub", "p.toml")
-	if err := writeNewFile(p, []byte("first")); err != nil {
-		t.Fatal(err)
-	}
-	if err := writeNewFile(p, []byte("second")); err == nil || !strings.Contains(err.Error(), "already exists") {
-		t.Fatalf("second write: %v", err)
-	}
-	if b, _ := os.ReadFile(p); string(b) != "first" {
-		t.Errorf("existing file replaced: %q", b)
-	}
-}

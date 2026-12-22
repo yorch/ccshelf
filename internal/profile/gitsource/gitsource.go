@@ -301,7 +301,7 @@ func (s *Source) prepare(ctx context.Context, known string, fetchMissing bool) e
 		}
 	}
 	// Mark the checkout as used before verifying it, so a concurrent
-	// cache.Prune does not remove a checkout that is being used.
+	// cache.PruneDir does not remove a checkout that is being used.
 	now := time.Now()
 	_ = os.Chtimes(checkout, now, now)
 	root, cfg, found, err := s.verify(ctx, checkout, sha)

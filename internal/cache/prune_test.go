@@ -127,23 +127,6 @@ func TestPruneDirLeavesSymlinks(t *testing.T) {
 	}
 }
 
-func TestPruneUsesTheCacheDir(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "xdg"))
-	t.Setenv("LOCALAPPDATA", filepath.Join(home, "local"))
-	d, err := Dir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	co := mkCheckout(t, d, key, sha1a, 100*24*time.Hour)
-	removed, err := Prune(time.Hour, nil)
-	if err != nil || len(removed) != 1 || exists(co) {
-		t.Errorf("Prune: %v %v", removed, err)
-	}
-}
-
 func TestTamperedErrorsSayWhatToDelete(t *testing.T) {
 	dir := newDir(t)
 	p, _ := Write(dir, "mcp", "json", []byte("good"))

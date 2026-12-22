@@ -388,10 +388,6 @@ func (s *session) registryNames() []string {
 	return names
 }
 
-// writeNewFile keeps the exclusive project writer shared by new and its
-// regression tests.
-func writeNewFile(path string, data []byte) error { return profile.WriteNewProfile(path, data) }
-
 // writeNewProfileFile selects the exclusive writer for the destination kind.
 // A personal root may be reached through symlinks, as the reader allows;
 // project profiles keep the strict symlink-refusing writer.

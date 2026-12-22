@@ -252,7 +252,7 @@ func (c *InstalledCache) List(ctx context.Context, bin, dir string, env []string
 	if p, ok := c.load(name, key); ok {
 		return p, true, nil
 	}
-	out, err := runList(ctx, bin, dir, env, false)
+	out, err := runList(ctx, bin, dir, env)
 	if err != nil {
 		return nil, false, err
 	}

@@ -170,7 +170,7 @@ var statePattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,40}\.json$`)
 // WriteState atomically writes content to the fixed-name record called name
 // (lower-case letters, digits and "-", ending in .json) in dir with mode 0600,
 // replacing any previous regular file of that name. Unlike [WriteReplace] the
-// name carries no content address, so [GC] and [Prune] never remove it.
+// name carries no content address, so [GC] and [PruneDir] never remove it.
 func WriteState(dir, name string, content []byte) error {
 	if !statePattern.MatchString(name) {
 		return fmt.Errorf("invalid cache state file name %q", name)
@@ -374,21 +374,12 @@ var (
 // <url key>/<commit>.
 const gitFolder = "git"
 
-// Prune removes what has not been used for maxAge from the cache directory
-// (see [PruneDir]). A maxAge of zero or less means [DefaultMaxAge]. keep, if
-// non-nil, is asked about every candidate and protects the ones it reports.
-func Prune(maxAge time.Duration, keep func(path string) bool) ([]string, error) {
-	dir, err := Dir()
-	if err != nil {
-		return nil, err
-	}
-	return PruneDir(dir, maxAge, keep)
-}
-
-// PruneDir is Prune for the cache directory dir. It removes
+// PruneDir removes what has not been used for maxAge from the cache directory
+// dir. A maxAge of zero or less means [DefaultMaxAge]. keep, if non-nil, is
+// asked about every candidate and protects the ones it reports. It removes
 //
 //   - the files this package created in dir (see [GC]),
-//   - the content-addressed directories of [WriteDir] and left-over temporary
+//   - the content-addressed directories of [WriteDirChecked] and left-over temporary
 //     directories,
 //   - the git checkouts dir/git/<url key>/<commit>, and left-over temporary
 //     checkouts, whose modification time (refreshed by every use) is older

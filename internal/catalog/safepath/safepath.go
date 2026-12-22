@@ -105,19 +105,6 @@ func Stat(root, rel string) (fs.FileInfo, error) {
 	return os.Stat(p)
 }
 
-// Exists reports whether rel exists below root. A path that cannot be
-// confined reports false with the confinement error.
-func Exists(root, rel string) (bool, error) {
-	_, err := Stat(root, rel)
-	if err == nil {
-		return true, nil
-	}
-	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil
-	}
-	return false, err
-}
-
 // ReadFile reads the regular file rel below root, failing with ErrTooLarge
 // above max bytes.
 func ReadFile(root, rel string, max int64) ([]byte, error) {

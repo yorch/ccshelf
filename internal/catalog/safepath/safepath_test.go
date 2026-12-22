@@ -73,14 +73,8 @@ func TestResolveAndRead(t *testing.T) {
 	if !IsDir(root, "a/b") || IsDir(root, "a/f.txt") || !IsFile(root, "a/f.txt") || IsFile(root, "a/b") {
 		t.Error("IsDir/IsFile wrong")
 	}
-	if ok, err := Exists(root, "a/f.txt"); !ok || err != nil {
-		t.Errorf("Exists = %v, %v", ok, err)
-	}
-	if ok, err := Exists(root, "a/zzz"); ok || err != nil {
-		t.Errorf("Exists missing = %v, %v", ok, err)
-	}
-	if ok, err := Exists(root, "../zzz"); ok || err == nil {
-		t.Errorf("Exists escape = %v, %v", ok, err)
+	if _, err := Stat(root, "../zzz"); err == nil {
+		t.Error("Stat must refuse a path that leaves the root")
 	}
 	ents, err := ReadDir(root, "a")
 	if err != nil || len(ents) != 2 {

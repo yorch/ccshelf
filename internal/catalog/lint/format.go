@@ -1,15 +1,11 @@
 package lint
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 
 	"github.com/yorch/ccshelf/internal/ui"
 )
-
-// JSONVersion is the version of the JSON report format.
-const JSONVersion = 1
 
 // cleanText makes untrusted text safe for a terminal. It shows every character
 // that ui.Sanitize would replace (control, invisible, formatting and
@@ -61,22 +57,6 @@ func FormatText(r *Report) string {
 		fmt.Fprintf(&b, "%d error(s), %d warning(s), %d info\n", c.Errors, c.Warnings, c.Infos)
 	}
 	return b.String()
-}
-
-// FormatJSON renders {"version":1,"findings":[...]} with two-space indent.
-func FormatJSON(r *Report) ([]byte, error) {
-	doc := struct {
-		Version  int       `json:"version"`
-		Findings []Finding `json:"findings"`
-	}{JSONVersion, r.Findings}
-	if doc.Findings == nil {
-		doc.Findings = []Finding{}
-	}
-	out, err := json.MarshalIndent(doc, "", "  ")
-	if err != nil {
-		return nil, fmt.Errorf("encode lint report: %w", err)
-	}
-	return append(out, '\n'), nil
 }
 
 var (
