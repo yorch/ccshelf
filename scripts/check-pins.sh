@@ -7,6 +7,8 @@
 # Block style (`- uses: a/b@sha # v1.2.3`) and flow style (`- { uses: a/b@sha, with: {} }`)
 # are both handled. Other spellings of the key that YAML accepts (`"uses": x`, `uses : x`)
 # and a value on the next line are refused: this line-based check cannot read them.
+# So are a key with a \x, \u or \U escape, a second `uses:` on the line, and a `#`
+# that can be inside a quoted value before a `uses:`.
 #
 # The comment-to-SHA check asks the GitHub API through `gh` (GH_HOST selects a GHES
 # instance). It is skipped with a notice when `gh` is missing, the network is
@@ -35,6 +37,11 @@ fi
 ZERO_SHA=0000000000000000000000000000000000000000
 # A `uses` key in quotes or with whitespace before the colon.
 ODD_USES="(^|[^A-Za-z0-9_-])([\"']uses[\"'][[:space:]]*|uses[[:space:]]+):"
+# A double-quoted key with a character escape, which can spell `uses`.
+ESCAPED_KEY='"[^"]*\\[xuU][0-9A-Fa-f]{2}[^"]*"[[:space:]]*:'
+# After a `#`: the end of a quoted value, a comma and then a `uses` key. The `#`
+# can then be a part of the value, also when the value starts on an earlier line.
+HIDDEN_USES="[\"'].*,.*uses[\"']?[[:space:]]*:"
 status=0
 checked=0
 verified=0
@@ -96,14 +103,26 @@ for f in "${files[@]}"; do
   lineno=0
   while IFS= read -r line || [ -n "$line" ]; do
     lineno=$((lineno + 1))
+    if [[ "$line" =~ $ESCAPED_KEY ]]; then
+      echo "$f:$lineno: write the key without a character escape: $line" >&2
+      status=1
+      continue
+    fi
     # Match `uses:` anywhere in the line (block or flow style), ignoring comment-only lines.
     case "$line" in
       *uses*) ;;
       *) continue ;;
     esac
     stripped="${line#"${line%%[![:space:]]*}"}"
-    case "$stripped" in '#'*) continue ;; esac
-    code="${line%%#*}" # drop the trailing comment
+    # YAML starts a comment at a `#` that starts the line or follows whitespace.
+    code="${line%%[[:space:]]#*}"
+    case "$stripped" in '#'*) code="" ;; esac
+    comment_text="${line#"$code"}"
+    if [[ "$comment_text" =~ $HIDDEN_USES ]]; then
+      echo "$f:$lineno: this '#' can be inside a quoted value before a 'uses:'. Write 'uses:' on its own line: $stripped" >&2
+      status=1
+      continue
+    fi
     if [[ "$code" =~ $ODD_USES ]]; then
       echo "$f:$lineno: write the key as plain 'uses:', without quotes or a space before the colon: $stripped" >&2
       status=1
@@ -111,6 +130,13 @@ for f in "${files[@]}"; do
     fi
     case "$code" in *uses:*) ;; *) continue ;; esac
     ref="${code#*uses:}"
+    case "$ref" in
+      *uses:*)
+        echo "$f:$lineno: write only one 'uses:' on a line: $stripped" >&2
+        status=1
+        continue
+        ;;
+    esac
     ref="${ref%%,*}" # flow style: stop at the next key
     ref="${ref%%\}*}"
     ref="$(printf '%s' "$ref" | tr -d '"'"'"' ' | tr -d '[:space:]')"
