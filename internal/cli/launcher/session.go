@@ -10,6 +10,7 @@ import (
 	"path"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -346,7 +347,7 @@ func (l *launcher) openWith(ctx context.Context, cc *clicore.Context, o openOpts
 	}
 	s := &session{
 		l: l, cc: cc, cfg: cfg, cfgPath: cfgPath, choice: choice, cwd: cwd,
-		env: claude.Env(cc.Environ(), extra), refresh: o.refresh, refreshBranches: o.refreshBranches, gitIDs: map[string]bool{}, gitConf: map[string]config.SourceConfig{}, branchFresh: map[string]bool{}, pinned: o.pinned,
+		env: cc.AccountEnviron(choice, extra), refresh: o.refresh, refreshBranches: o.refreshBranches, gitIDs: map[string]bool{}, gitConf: map[string]config.SourceConfig{}, branchFresh: map[string]bool{}, pinned: o.pinned,
 	}
 	if o.needClaude {
 		if _, err := s.locate(); err != nil {
@@ -1062,7 +1063,27 @@ func (s *session) resolve(name string) (*profile.Resolved, error) {
 	case errors.Is(err, profile.ErrProjectNotTrusted):
 		return nil, ui.TrustRequired(withHint(err, "review the folder, then run: ccshelf trust --project"))
 	}
-	return nil, ui.Failure(err)
+	return nil, ui.Failure(hintMCP(err))
+}
+
+// hintMCP adds to the error for an unknown MCP server of a personal profile the
+// file that must define the server, and an example. It returns any other error
+// unchanged.
+func hintMCP(err error) error {
+	var u *profile.UnknownMCPServerError
+	if !errors.As(err, &u) || u.Source.Kind() != profile.KindPersonal || u.RegistryFile() == "" {
+		return err
+	}
+	path := u.RegistryFile()
+	key := u.Server
+	if strings.Contains(key, ".") {
+		key = strconv.Quote(key)
+	}
+	const own = ". ccshelf does not read the MCP servers that you added to Claude Code"
+	if _, serr := os.Lstat(path); errors.Is(serr, fs.ErrNotExist) {
+		return withHint(err, `create %s with a line like this for a command: servers.%s = { command = "npx", args = ["-y", "example-mcp-server"] }. Or like this for a URL: servers.%s = { type = "http", url = "https://mcp.example.com/mcp" }`+own, path, key, key)
+	}
+	return withHint(err, `add a table [servers.%s] to %s. For a command, it needs command = "npx" and args = ["-y", "example-mcp-server"]. For a URL, it needs type = "http" and url = "https://mcp.example.com/mcp"`+own, key, path)
 }
 
 // sourceLabel maps a source id to a machine-independent label.

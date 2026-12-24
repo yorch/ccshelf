@@ -81,8 +81,11 @@ func (l *launcher) profileArgs(max int, personalOnly bool) completer {
 	}
 }
 
-// CompleteAccounts completes the names of the configured accounts.
-func CompleteAccounts(get clicore.Provider) completer {
+// CompleteAccounts completes the names of the configured accounts for the
+// --account flag. When there are any, it adds config.ClaudeDefaultAccount.
+func CompleteAccounts(get clicore.Provider) completer { return completeAccounts(get, true) }
+
+func completeAccounts(get clicore.Provider, reserved bool) completer {
 	return func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
 		cc, err := get()
 		if err != nil {
@@ -97,6 +100,9 @@ func CompleteAccounts(get clicore.Provider) completer {
 			if config.ValidAccountName(n) {
 				names = append(names, n)
 			}
+		}
+		if reserved && len(names) > 0 && !slices.Contains(names, config.ClaudeDefaultAccount) {
+			names = append(names, config.ClaudeDefaultAccount)
 		}
 		return candidates(names)
 	}
@@ -126,7 +132,7 @@ func (l *launcher) addCompletions(cmds []*cobra.Command) {
 						if len(args) > 0 {
 							return candidates(nil)
 						}
-						return CompleteAccounts(l.get)(cmd, args, s)
+						return completeAccounts(l.get, false)(cmd, args, s)
 					}
 				}
 			}

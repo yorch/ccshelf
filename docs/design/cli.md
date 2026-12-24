@@ -66,7 +66,7 @@ With `--json`, the kind stays `doctor`. The field `mode` is `org` or `setup`. In
 5. **Trust prompts fail closed.** To accept a changed profile closure (any change, with risky items marked), the user must give one of these: an explicit interactive confirmation, or an explicit flag that names what is accepted. An example of the flag: `ccshelf trust sre --accept <closure-hash>`. `--yes` never accepts trust, and non-TTY and CI runs never default to allow (see the trust model in [profiles.md](profiles.md), "Profile sources and sharing").
 6. **No prompts after `claude` starts.** The launcher prompts only before it starts `claude`. It restores the terminal to its original state before it starts or replaces itself with `claude`, so Claude Code's own terminal handling is untouched.
 7. **Machine-readable output.**
-   - Read commands (`ls`, `show`, `search`, `doctor`, `diff`) support `--json` (stable schema, versioned) and a plain text format.
+   - Every command supports `--json` (stable schema, versioned) and a plain text format, with the exceptions in "JSON output" below.
    - `show --json` and `diff` use the effective value of a field that a profile does not set. In `mcp`, `claudeai_connectors` is `keep` and `strict` is `false`, and the `defaults` array lists the fields that fell back to these values. A profile that leaves a field unset and a profile that sets the default value give the same `diff` result. `diff` also compares the definition of each MCP server and the value of each environment variable that both profiles have. It prints only the name of an entry that differs (`changed` in `--json`), never the value.
    - The CLI honors `NO_COLOR` and `--no-color`.
    - When stderr is not a terminal, the CLI writes no color codes to it, unless `ui.color` is `always`.
@@ -77,7 +77,47 @@ With `--json`, the kind stays `doctor`. The field `mode` is `org` or `setup`. In
    - It reads the configuration, local directory sources and a trusted project folder only. It does not fetch, prompt or write.
    - It does not offer the profiles of `git` or `plugin` sources.
    - An error gives no candidates.
+   - The bash script uses the bash-completion package when it is loaded. Without the package, the script reads the words itself, so it also works on a minimal system and in the bash 3.2 of macOS.
 10. **Command groups.** A group such as `account` or `config source` prints its help when it has no argument. An unknown subcommand exits 2.
+
+### JSON output
+With `--json`, a command that succeeds writes one JSON document on stdout: `{"version": 1, "kind": "<kind>", "data": ...}`. Within a version, `data` can get new fields, but no field goes away or changes its type. Fields marked with `?` are absent when they are empty. `--json` never asks a question.
+
+A command that fails writes one document of kind `error` on stderr. The exit code is the same as without `--json`. `lint`, `compile --check`, `doctor` and `catalog build` can write their result on stdout and still fail because of what they found.
+
+| Kind | Command | Fields of `data` |
+|---|---|---|
+| `error` | a command that fails (on stderr) | `message`, `hint?`, `code`, `data?`, `warnings?`, `notices?` |
+| `profiles` | `ls` | a list of `name`, `description?`, `owner?`, `status?`, `kind`, `source`, `tracks?`, `shadows`, `conflict`, `error?`, `update?` |
+| `profile` | `show` | the resolved profile, with `closure_hash`, `closure`, `trust` and `warnings` |
+| `diff` | `diff` | `a`, `b`, `identical`, `lists`, `scalars` |
+| `dry-run` | `dry-run` | `profile`, `account?`, `command`, `env?`, `unset_env?`, `settings`, `mcp_config?`, `prompt_file?`, `instructions_dir?`, `warnings` |
+| `new` | `new` | `name`, `scope` (`user` or `project`), `path`, `created` |
+| `edit-path` | `edit --path` | `profile`, `path` |
+| `trust` | `trust`, `trust --accept` | `profile`, `closure_hash`, `already_trusted`, `review?` |
+| `trust-project` | `trust --project --accept` | `path`, `folder_hash`, `already_trusted`, `enabled`, `review?` |
+| `trust-revoke` | `trust --revoke` | `profile?`, or `project_path?` with `--project` |
+| `init` | `init` | `path`, `created`, `changed`, `backup?`, `profiles_dir`, `sources`, `update_mode`, `account?` (`name`, `dir`, `created`, `steps`) |
+| `config-path` | `config path`, `config edit --path` | `path`, `exists` |
+| `config` | `config show` | `path`, `exists`, `sources`, `trust`, `update`, `catalog`, `accounts`, `default_account?`, `claude`, `ui` |
+| `config-sources` | `config source ls` | a list of `number`, `type`, `name?`, `url?`, `ref?`, `branch?`, `trusted_commit?`, `path?`, `plugin?`, `marketplace?` |
+| `config-change` | `config source add`, `pin` and `rm`, `config set` and `unset` | `path`, `changed`, `backup?`, `weakening`, `comments_dropped`, `nothing_fetched_or_trusted` |
+| `accounts` | `account ls` | a list of `name`, `config_dir`, `default`, `exists`, `builtin` (true for `claude-default`) |
+| `account-add` | `account add` | `name`, `dir`, `created`, `persisted`, `default`, `steps`, `comments_dropped` |
+| `account-rm` | `account rm` | `name`, `config_dir`, `was_default`, `directory_deleted`, `comments_dropped` |
+| `lint` | `lint` | `summary`, `findings` |
+| `doctor` | `doctor` | `summary`, `findings`, `skipped`, `capabilities?`, `policy_sources?` |
+| `compile` | `compile` | `check`, `changed`, `bundles`, `skipped`, `drift`, `notes`, `written` |
+| `catalog-build` | `catalog build` | `out`, `files`, `pruned?`, `kept?`, `plugins`, `profiles`, `lint` |
+| `catalog-init` | `catalog init` | `dir`, `mode`, `dry_run`, `entries`, `written`, `overwritten`, `backups`, `suggestions`, `refused`, `git_init`, `notes`, `todo` |
+| `search` | `search` | `source?`, `untrusted?`, `query`, `matches` |
+| `recommend` | `recommend` | `source?`, `untrusted?`, `dir`, `recommendations` |
+| `update` | `update` | `action`, `current`, `latest?`, `updateAvailable`, and more in [update.md](update.md) |
+| `version` | `version` | `version`, `commit`, `date`, `goVersion`, `os`, `arch` |
+
+- **Warnings.** After a success, warnings and other notices are text on stderr, as without `--json`. After a failure, stderr holds only the `error` document. Its `warnings` list holds the text of each `warn:` line, and `notices` holds the other lines.
+- **Trust without `--accept`.** `trust <profile>` exits 2 and writes nothing on stdout. In the `error` document, `data` holds `profile`, `closure_hash` and `review` (the text of the review). With `--project`, `data` holds `path`, `folder_hash` and `review`. A hash that does not match gives the same `data` and exits 4. To accept, give the hash to `--accept`.
+- **Exceptions.** `run` starts `claude` and writes no result of its own. `completion` and `shell-init` print a script. `--help` prints text, and so does a command group without a subcommand, except `config`, which gives an `error`.
 
 ### Keyboard prompts (D-46)
 `Select` and `MultiSelect` questions use an inline keyboard picker when stdin is a capable, file-backed terminal. The keys:
@@ -104,7 +144,7 @@ Before returning, spawning or replacing itself with `claude`, a keyboard prompt 
 A picker answers with the highlighted row on Enter, including a question that has no opt-in default (`HasDefault`). The numbered line prompt remains the strict form, which re-asks a question without a default.
 
 ### Wizards and write confirmations (D-47)
-The full `init` and `new` wizards gather only what flags did not provide. Then they print a sanitized summary of exactly what they will write and ask a **default-no** confirmation (`Write this configuration?`, `Create this profile? (does not grant trust)`). The command-local `--yes` answers only that write question. It never accepts trust, and on its own it neither starts nor suppresses the wizard. Declining, aborting or cancelling before the gate writes nothing (the wizard re-checks a canceled read immediately before the first write). A declined confirmation is a failure with the command's own message (`canceled: nothing was written` for `new`, `configuration not written` for `init`). An abort or cancel keeps the interrupted code.
+The full `init` and `new` wizards gather only what flags did not provide. Then they print a sanitized summary of exactly what they will write and ask a **default-no** confirmation (`Write this configuration?`, `Create this profile? (does not grant trust)`). The command-local `--yes` answers only that write question. It never accepts trust, and on its own it neither starts nor suppresses the wizard. Declining, aborting or cancelling before the gate writes nothing (the wizard re-checks a canceled read immediately before the first write). A declined confirmation exits 1, so that a script sees that nothing was done. It prints the command's own message (`canceled: nothing was written` for `new`, `configuration not written` for `init`) without `error:`, because the user chose it. An abort or cancel (Escape, Ctrl+C, Ctrl+D) prints `canceled` and keeps the interrupted code 130. The `init` wizard starts with one line that says that the setup is optional and that Enter skips a question. It ends with the next command to run, and `new` does the same for a personal profile.
 
 The equivalent command replays the run prompt-free:
 - `init` records `--update-mode <effective> --yes` (plus `--force` when used).
@@ -129,6 +169,10 @@ In a terminal, bare `ccshelf config` is a menu (add a source, change a pin, remo
   - sources
   - `claude.path`
   - the update source (`update.base_url`, `update.cosign_identity_repo`, `update.asset_hosts`).
+- **Repeated setup (`--if-missing`).** `init`, `new` and `config source add` refuse something that already exists. With `--if-missing`, a request that already holds is a success (exit 0). The command says so and writes nothing, so a setup script can run again. When something exists but differs, the command still fails, changes nothing and names the difference.
+  - `init` compares only what its flags name: the sources, the account with its directory, and the update mode. `--if-missing` does not combine with `--force`.
+  - `new` compares the values of the whole profile with its content flags, not comments or layout. Without content flags, an existing file is enough.
+  - `config source add` needs the same ref, branch, folder and marketplace.
 - **Write confirmation.** Like the wizards above, a write shows the changed lines (before and after) and asks a default-no `Write this configuration?`. `--yes` answers only that question, and declining exits 1 with `configuration not written`. Without a terminal, the command writes a non-weakening change without asking. Nothing here records trust. Only `config source pin` uses the network (see "Lost protection" below). No command in this group touches `lock.json` or `project-trust.json`. In a terminal the wizard path prints the equivalent flag command, ending in `--yes`.
 - **Weakening changes.** These need `--yes` when there is no terminal (exit 2 naming `--yes`) and always print a warning:
   - `trust.require_pin` turned off

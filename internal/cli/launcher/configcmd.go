@@ -55,9 +55,11 @@ needs "ccshelf config edit".`,
 	}
 	c.RunE = l.do(func(ctx context.Context, cc *clicore.Context, cmd *cobra.Command, _ []string) error {
 		if !canPrompt(cc) {
-			cmd.SetOut(cc.Streams.Err)
-			_ = cmd.Help()
-			return ui.Usage(errors.New("config needs a subcommand when there is no terminal (or with --no-interactive)"))
+			if !cc.Mode.JSON {
+				cmd.SetOut(cc.Streams.Err)
+				_ = cmd.Help()
+			}
+			return ui.Usage(errors.New("config needs a subcommand when there is no terminal (or with --no-interactive or --json)"))
 		}
 		return l.configMenu(ctx, cc)
 	})
@@ -79,15 +81,18 @@ func (l *launcher) configPathCmd() *cobra.Command {
 		}
 		_, statErr := os.Lstat(path)
 		if cc.Mode.JSON {
-			return ui.WriteJSON(cc.Streams.Out, "config-path", struct {
-				Path   string `json:"path"`
-				Exists bool   `json:"exists"`
-			}{path, statErr == nil})
+			return writeResult(cc, "config-path", configPathResult{path, statErr == nil})
 		}
 		fmt.Fprintln(cc.Streams.Out, path)
 		return nil
 	})
 	return c
+}
+
+// configPathResult is the data of kind "config-path".
+type configPathResult struct {
+	Path   string `json:"path"`
+	Exists bool   `json:"exists"`
 }
 
 // ---- show -----------------------------------------------------------------
@@ -399,7 +404,7 @@ func (l *launcher) configSourceLsCmd() *cobra.Command {
 
 type sourceAddFlags struct {
 	gitURL, ref, branch, path, dir, plugin, marketplace string
-	yes                                                 bool
+	yes, ifMissing                                      bool
 }
 
 func (l *launcher) configSourceAddCmd() *cobra.Command {
@@ -415,7 +420,9 @@ func (l *launcher) configSourceAddCmd() *cobra.Command {
 
 The command checks the source with the rules of the configuration file and
 refuses an exact duplicate. For a duplicate, use "config source pin" or
-"config source rm". The command fetches and trusts nothing.
+"config source rm". With --if-missing, a source that the configuration already
+has with the same values is a success, and nothing is written. The command
+fetches and trusts nothing.
 
 In a terminal, without any of those flags, the command asks the questions.
 
@@ -439,6 +446,7 @@ while trust.require_pin is off.`,
 	fl.StringVar(&f.plugin, "plugin", "", "plugin source: name@marketplace")
 	fl.StringVar(&f.marketplace, "marketplace", "", "plugin source: the marketplace source the plugin must come from (owner/repo or git URL)")
 	fl.BoolVar(&f.yes, "yes", false, "confirm the write (and a weakening change), but never accept trust")
+	fl.BoolVar(&f.ifMissing, "if-missing", false, "succeed without a write when the configuration already has this source with the same values")
 	c.RunE = l.do(func(ctx context.Context, cc *clicore.Context, cmd *cobra.Command, _ []string) error {
 		return l.sourceAdd(ctx, cc, cmd, &f)
 	})
@@ -488,6 +496,9 @@ func (l *launcher) sourceAdd(ctx context.Context, cc *clicore.Context, cmd *cobr
 		return err
 	}
 	for i, ex := range cfg.Sources {
+		if f.ifMissing && config.IdenticalSource(ex, src) {
+			return finishNoChange(cc, changeResult{Path: file.path, Weakening: []string{}, NothingFetched: true})
+		}
 		if config.SameSource(ex, src) {
 			return ui.Usage(withHint(fmt.Errorf("source %d already is %s %s", i+1, ex.Type, ui.SanitizeLine(ex.SourceLocation())),
 				"to change its ref or branch, run: ccshelf config source pin %d --ref <ref> or --branch <name>. To replace it, run: ccshelf config source rm %d. To add another folder of the same repository, give a different --path", i+1, i+1))
@@ -947,6 +958,9 @@ func (l *launcher) editConfig(ctx context.Context, cc *clicore.Context, printPat
 		return ui.Failure(withHint(fmt.Errorf("there is no configuration file at %s", ui.SanitizeLine(path)), "create it first with: ccshelf init"))
 	}
 	if printPath {
+		if cc.Mode.JSON {
+			return writeResult(cc, "config-path", configPathResult{path, true})
+		}
 		fmt.Fprintln(cc.Streams.Out, path)
 		return nil
 	}

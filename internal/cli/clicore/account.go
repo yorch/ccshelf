@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/yorch/ccshelf/internal/account"
+	"github.com/yorch/ccshelf/internal/claude"
 	"github.com/yorch/ccshelf/internal/config"
 	"github.com/yorch/ccshelf/internal/ui"
 )
@@ -111,6 +112,16 @@ func (c *Context) AccountEnv(cfg *config.Config, profileAccount string) (config.
 		}
 	}
 	return choice, extra, nil
+}
+
+// AccountEnviron returns the environment of a child process for the result of
+// AccountEnv.
+func (c *Context) AccountEnviron(choice config.AccountChoice, extra map[string]string) []string {
+	base := c.Environ()
+	if choice.UnsetEnv {
+		base = claude.WithoutEnv(base, config.EnvConfigDir)
+	}
+	return claude.Env(base, extra)
 }
 
 // PrintAccountNotes prints, as warnings on the error stream, what an account

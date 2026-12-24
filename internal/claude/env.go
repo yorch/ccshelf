@@ -17,6 +17,24 @@ func Env(base []string, extra map[string]string) []string {
 	return mergeEnv(runtime.GOOS, base, extra)
 }
 
+// WithoutEnv returns base without the variable name. On Windows the names are
+// compared case-insensitively.
+func WithoutEnv(base []string, name string) []string {
+	return withoutEnv(runtime.GOOS, base, name)
+}
+
+func withoutEnv(goos string, base []string, name string) []string {
+	out := make([]string, 0, len(base))
+	for _, e := range base {
+		k, _, ok := splitEnv(goos, e)
+		if ok && (k == name || goos == "windows" && strings.EqualFold(k, name)) {
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
 // splitEnv splits one environment entry into name and value. On Windows a
 // leading "=" belongs to the name.
 func splitEnv(goos, e string) (name, value string, ok bool) {

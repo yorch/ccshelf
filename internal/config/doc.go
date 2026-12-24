@@ -44,7 +44,9 @@
 //     resolves symlinks (as far as they exist). Two accounts may not share a
 //     directory or contain one another. No account directory may be, contain
 //     or sit inside the default Claude Code directory (~/.claude).
-//   - default_account must name a configured account.
+//   - default_account must name a configured account. The reserved name
+//     claude-default (ClaudeDefaultAccount) is valid only when an account has
+//     that name.
 //
 // Save writes atomically with mode 0600 in a 0700 directory, and refuses to
 // write through a symlink.
@@ -63,4 +65,7 @@
 //  3. the profile's account field
 //  4. default_account
 //  5. none (Claude Code's default directory)
+//
+// The name ClaudeDefaultAccount selects the default directory of Claude Code
+// in 1 and 3, unless the configuration has an account with that name.
 package config

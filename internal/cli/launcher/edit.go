@@ -55,6 +55,9 @@ you start yourself.`,
 			return ui.Failure(fmt.Errorf("%s is not a regular file", path))
 		}
 		if printPath {
+			if cc.Mode.JSON {
+				return writeResult(cc, "edit-path", editPathResult{Profile: name, Path: path})
+			}
 			fmt.Fprintln(cc.Streams.Out, path)
 			return nil
 		}
@@ -68,11 +71,12 @@ you start yourself.`,
 		if err != nil {
 			return ui.Failure(fmt.Errorf("reading %s back: %w", path, err))
 		}
-		if _, err := profile.Parse(raw, name+".toml"); err != nil {
+		m, err := profile.Parse(raw, name+".toml")
+		if err != nil {
 			return ui.Failure(withHint(fmt.Errorf("the edited profile is invalid: %w", err), "fix it with: ccshelf edit %s", name))
 		}
 		okf(cc, "%s is valid", name)
-		l.warnUnresolved(ctx, cc, name)
+		l.warnUnresolved(ctx, cc, name, m)
 		return nil
 	})
 	return c
@@ -120,16 +124,22 @@ func (l *launcher) runEditor(ctx context.Context, cc *clicore.Context, path, pat
 }
 
 // warnUnresolved resolves the edited profile across all sources and warns when
-// it cannot be resolved (a missing parent, an unknown MCP server). The edit
+// it cannot be resolved (a missing parent, an unknown MCP server), or when a
+// name in it looks wrong. The edit
 // itself is kept: this is a check, not a gate.
-func (l *launcher) warnUnresolved(ctx context.Context, cc *clicore.Context, name string) {
+func (l *launcher) warnUnresolved(ctx context.Context, cc *clicore.Context, name string, m *profile.Manifest) {
 	s, err := l.open(ctx, cc, true)
 	if err != nil {
 		warnf(cc, "could not check that %s resolves: %v", name, err)
 		return
 	}
+	s.warnTypos(ctx, m)
 	if _, err := s.resolve(name); err != nil {
 		warnf(cc, "%s does not resolve yet: %v", name, err)
+		var h interface{ Hint() string }
+		if errors.As(err, &h) {
+			fmt.Fprintln(cc.Streams.Err, "hint: "+ui.SanitizeLine(h.Hint()))
+		}
 	}
 }
 

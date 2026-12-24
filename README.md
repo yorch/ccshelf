@@ -118,7 +118,7 @@ ccshelf uses the first of these that is set:
 2. An existing `CLAUDE_CONFIG_DIR`.
 3. The profile's `account` field.
 4. `default_account` in `config.toml`.
-5. Claude Code's default `~/.claude`.
+5. Claude Code's default `~/.claude`. To select it when another account is the default, give `--account claude-default`.
 
 Install the plugins in each account. ccshelf never reads, copies or moves credentials and never deletes an account directory. Details: [docs/design/launcher.md](docs/design/launcher.md#3-combining-profiles-with-accounts-decided-document-it).
 

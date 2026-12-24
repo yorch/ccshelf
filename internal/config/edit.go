@@ -248,6 +248,16 @@ func SameSource(a, b SourceConfig) bool {
 	return false
 }
 
+// IdenticalSource reports whether a and b are the same source (see SameSource)
+// with the same ref, branch, folder and marketplace.
+func IdenticalSource(a, b SourceConfig) bool {
+	if !SameSource(a, b) || a.Ref != b.Ref || a.Branch != b.Branch || a.Marketplace != b.Marketplace {
+		return false
+	}
+	// SameSource already compared the path of a dir source.
+	return a.Type == SourceDir || path.Clean("/"+a.Path) == path.Clean("/"+b.Path)
+}
+
 // NormalizeGitURL returns a form in which spellings of one repository on one
 // transport compare equal: the scheme (https only) and host in lower case, no
 // trailing "/" and no ".git", and user@host:path equal to ssh://user@host/path.

@@ -14,6 +14,7 @@ import (
 	"github.com/yorch/ccshelf/internal/cli/launcher"
 	"github.com/yorch/ccshelf/internal/cli/orgcmd"
 	"github.com/yorch/ccshelf/internal/cli/updatecmd"
+	"github.com/yorch/ccshelf/internal/config"
 	"github.com/yorch/ccshelf/internal/ui"
 	"github.com/yorch/ccshelf/internal/version"
 )
@@ -22,20 +23,32 @@ import (
 // Every subcommand receives its Context from the provider after cobra parses
 // the flags.
 func NewRoot(env *clicore.Env) *cobra.Command {
-	root, _ := newRoot(env)
+	root, _, _ := newRoot(env)
 	return root
 }
 
-// newRoot is NewRoot that also returns the globals the flags are bound to, so
-// that Execute can report an error in the mode the flags asked for.
-func newRoot(env *clicore.Env) (*cobra.Command, *clicore.Globals) {
+// newRoot is NewRoot that also returns the globals the flags are bound to and
+// the notices that --json holds back, so that Execute can report an error in
+// the mode the flags asked for.
+func newRoot(env *clicore.Env) (*cobra.Command, *clicore.Globals, *clicore.Notices) {
 	g := &clicore.Globals{}
-	get := func() (*clicore.Context, error) { //nolint:unparam // the Provider signature allows an error
+	notices := clicore.NewNotices(env.Streams.Err)
+	held := *env
+	var root *cobra.Command
+	held.Streams.Err = notices
+	get := func() (*clicore.Context, error) {
+		if root.PersistentFlags().Changed("account") && g.Account == "" {
+			return nil, ui.Usage(emptyAccount{})
+		}
 		color, interactive := clicore.UIPrefs(g)
-		return env.Context(g, color, interactive), nil
+		e := env
+		if g.JSON {
+			e = &held
+		}
+		return e.Context(g, color, interactive), nil
 	}
 
-	root := &cobra.Command{
+	root = &cobra.Command{
 		Use:   "ccshelf",
 		Short: "Run Claude Code with a named profile, and lint and publish an org's plugin catalog",
 		Long: `Choose which plugins, skills and MCP servers are active for a Claude Code
@@ -75,7 +88,7 @@ Flags and arguments work without prompts. Use --no-interactive in scripts.`,
 	f := root.PersistentFlags()
 	f.StringVar(&g.ConfigPath, "config", "", "path to the user config file")
 	f.StringVar(&g.ClaudePath, "claude", "", "path to the claude binary")
-	f.StringVar(&g.Account, "account", "", "account to use for this invocation")
+	f.StringVar(&g.Account, "account", "", "account to use for this invocation. claude-default selects the default directory of Claude Code")
 	f.StringVar(&g.Root, "root", "", "org data repo root (default: current directory)")
 	f.BoolVar(&g.NoInteractive, "no-interactive", false, "never prompt, and fail with the name of the missing flag")
 	f.BoolVar(&g.NoColor, "no-color", false, "disable color")
@@ -98,16 +111,27 @@ Flags and arguments work without prompts. Use --no-interactive in scripts.`,
 	root.AddCommand(updatecmd.Commands(get, updatecmd.Options{})...)
 	updatecmd.Hook(root, get, updatecmd.Options{})
 	configureHelp(root)
-	return root, g
+	return root, g, notices
+}
+
+// emptyAccount is --account with an empty value.
+type emptyAccount struct{}
+
+func (emptyAccount) Error() string { return "--account has an empty value" }
+
+// Hint says what to give instead.
+func (emptyAccount) Hint() string {
+	return "to use the default directory of Claude Code, give --account " + config.ClaudeDefaultAccount + ". To use the account that the profile or default_account selects, leave --account out"
 }
 
 // Execute runs the command tree with args and returns the process exit code.
 // It reports errors on the error stream. It returns a child's exit status (an
 // ExitError without a message) silently.
 func Execute(ctx context.Context, env *clicore.Env, args []string) int {
-	root, g := newRoot(env)
+	root, g, notices := newRoot(env)
 	root.SetArgs(args)
 	cmd, err := root.ExecuteContextC(ctx)
+	defer notices.Flush()
 	if err == nil {
 		return ui.ExitOK
 	}
@@ -126,7 +150,7 @@ func Execute(ctx context.Context, env *clicore.Env, args []string) int {
 			mode.JSON = true
 		}
 		if mode.JSON {
-			reportJSON(env.Streams.Err, err, code)
+			reportJSON(env.Streams.Err, err, code, notices)
 		} else {
 			reportTo(env.Streams.Err, err, mode)
 		}
@@ -153,8 +177,9 @@ func exitCodeOf(err error) int {
 }
 
 // reportJSON writes the error as one JSON object on the error stream, so a
-// script that asked for --json can parse failures as well as results.
-func reportJSON(w io.Writer, err error, code int) {
+// script that asked for --json can parse failures as well as results. The
+// object includes the notices that the command wrote before it failed.
+func reportJSON(w io.Writer, err error, code int, notices *clicore.Notices) {
 	type out struct {
 		Message string `json:"message"`
 		Hint    string `json:"hint,omitempty"`
@@ -162,8 +187,13 @@ func reportJSON(w io.Writer, err error, code int) {
 		// Data carries what a command knows about a partial failure, such as
 		// the files it had written. See errorData.
 		Data map[string]any `json:"data,omitempty"`
+		// Warnings and Notices are the lines that a run without --json prints
+		// before the error.
+		Warnings []string `json:"warnings,omitempty"`
+		Notices  []string `json:"notices,omitempty"`
 	}
 	o := out{Message: ui.ErrorLine(err), Code: code}
+	o.Warnings, o.Notices = notices.Take()
 	var h interface{ Hint() string }
 	if errors.As(err, &h) {
 		o.Hint = ui.SanitizeLine(h.Hint())

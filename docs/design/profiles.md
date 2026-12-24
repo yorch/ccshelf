@@ -91,6 +91,9 @@ Still undecided:
 
 - **Creation does not grant trust.** Writing a project profile never enables project profiles, writes a trust record or changes configuration. The file stays inert until `trust.trust_project_profiles = true` is set and the folder is reviewed with `ccshelf trust --project`. The command prints that sequence. It also warns when the file would land in the home directory, which the runtime does not discover as a project.
 - **Validation before the write.** `ccshelf new` resolves the candidate in memory through the ordinary origin, parent, MCP and project-restriction rules. It reports a missing parent, an unknown MCP server, a restricted inherited value or a schema violation, and then writes nothing.
+- **Names that look wrong.** `new` and `edit` warn about a plugin that is not installed when no marketplace of the user lists it, and about a skill in `[skills]` that ccshelf does not find. They suggest the nearest name (at most a quarter of the characters differ, 1 to 3 edits). It is never an error, because the user can install the plugin or the skill later.
+  - ccshelf reads only the installed plugins, the local copies of the added marketplaces, and the `skills` and `commands` folders of the account and the project. When it cannot read one of them, it says nothing about it.
+  - `run` gives the same warnings. It never advises an install of a plugin that its marketplace does not list. For a skill in a shared profile it warns only when a similar name exists, because not every user of that profile has the same skills.
 - **Exclusive, confined writes.** The file is created 0600 inside newly created 0700 directories below an opened-directory anchor that refuses symlinks and replacement ancestors. An existing file is never replaced. A project destination must be a plain directory chain. The personal config root may be reached through symlinks (a dotfiles-managed config directory), as the reader allows. The `profiles` directory below it must be a plain directory, as the reader also requires. The writer resolves the root and refuses a symlink at or below it. An uninspectable namespace (a symlinked `.ccshelf`, an unsafe `.git` marker) only narrows the collision evidence: user creation proceeds with a warning, while project creation still fails closed.
 - **Collision and outage policy.** Creation refuses a name that already exists in an accessible personal, local or shared namespace, or in the intended project namespace, because it would shadow it. It never fetches to check a name, inspecting only verified cached git checkouts. If it cannot prove the name is free (an unavailable git source, or a plugin source with no offline namespace cache), project creation fails closed and names the preparation paths. User creation still succeeds and reports the unavailable source. This is stricter creation behavior only. The runtime resolver's existing shadow rules are unchanged.
 
@@ -114,7 +117,8 @@ superseded_by = ""            # Only when deprecated: the name of the replacemen
 # ---- Account (optional; see launcher.md) ----
 account = ""                  # Default account (separate CLAUDE_CONFIG_DIR) for this profile. Precedence:
                               # --account flag, then this field, then config default_account, then
-                              # Claude Code's default dir. Empty = the default dir.
+                              # Claude Code's default dir. Empty = no choice here. "claude-default" =
+                              # Claude Code's default dir, also when default_account is set.
 
 # ---- Composition ----
 extends = ["base"]            # Parent profiles, applied in order. Lists are unioned; an `exclude` or
@@ -145,6 +149,8 @@ name_only = ["docs-writer"]   # Name stays visible, description dropped (smaller
 [mcp]
 servers = ["figma"]           # Names resolved from an MCP registry file (shared or personal);
                               # these become the per-session --mcp-config.
+                              # A personal profile uses mcp/registry.toml next to your config.toml. ccshelf
+                              # does not read the servers that you added to Claude Code itself.
 claudeai_connectors = "none"  # none | keep. "none" writes disableClaudeAiConnectors: true into the generated
                               # settings (valid under sideload policy; connectors ignore enabledPlugins).
 strict = true                 # Only the servers above load: every other known MCP server is added to

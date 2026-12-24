@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/yorch/ccshelf/internal/cache"
 	"github.com/yorch/ccshelf/internal/claude"
@@ -38,6 +39,8 @@ type launch struct {
 	Args []string
 	// EnvAdd are the environment variables added or replaced for the child.
 	EnvAdd map[string]string
+	// EnvUnset are the environment variables removed for the child.
+	EnvUnset []string
 	// Env is the complete child environment.
 	Env []string
 
@@ -101,6 +104,7 @@ reports it and goes on as it does without the flag.`,
 		DisableFlagsInUseLine: true,
 	}
 	c.Flags().SetInterspersed(false)
+	c.SetFlagErrorFunc(claudeFlagHint)
 	c.Flags().BoolVar(&yes, "yes", false, "answer yes to confirmations other than trust (trust is never auto-accepted)")
 	c.Flags().BoolVar(&refresh, "refresh", false, "check tracked branches for a new commit now, not only once per trust.branch_check_interval")
 	c.Flags().StringSliceVar(&installNames, "install-missing", nil, "install plugins of the profile that claude does not list. Without a value: all of them. With =id,id: only these. --yes skips the confirmation")
@@ -124,6 +128,20 @@ reports it and goes on as it does without the flag.`,
 	return c
 }
 
+// claudeFlagHint adds to the error for an unknown flag before the profile name
+// where the flags of claude go.
+func claudeFlagHint(c *cobra.Command, err error) error {
+	var unknown *pflag.NotExistError
+	if !errors.As(err, &unknown) {
+		return ui.Usage(err)
+	}
+	flag := "--" + unknown.GetSpecifiedName()
+	if unknown.GetSpecifiedShortnames() != "" {
+		flag = "-" + unknown.GetSpecifiedName()
+	}
+	return ui.Usage(withHint(err, "a flag of claude goes after the profile name: ccshelf %s <profile> %s. For the flags of ccshelf, run: ccshelf %s --help", c.Name(), flag, c.Name()))
+}
+
 func (l *launcher) dryRunCmd() *cobra.Command {
 	var refresh bool
 	c := &cobra.Command{
@@ -136,6 +154,7 @@ command is valid. It never prints environment values from profiles.`,
 		DisableFlagsInUseLine: true,
 	}
 	c.Flags().SetInterspersed(false)
+	c.SetFlagErrorFunc(claudeFlagHint)
 	c.Flags().BoolVar(&refresh, "refresh", false, "check tracked branches for a new commit now, not only once per trust.branch_check_interval")
 	c.RunE = l.do(func(ctx context.Context, cc *clicore.Context, cmd *cobra.Command, args []string) error {
 		name, pass, err := splitRunArgs(cmd, args)
@@ -209,6 +228,7 @@ func (l *launcher) runProfile(ctx context.Context, cc *clicore.Context, name str
 	}
 	// Give claude the signal dispositions plain claude would have had.
 	releaseSignals()
+	cc.FlushNotices()
 	code, err := l.opt.Start(ln.Bin, ln.Args, ln.Env)
 	if err != nil {
 		return ui.Failure(fmt.Errorf("starting claude: %w", err))
@@ -260,13 +280,13 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 	if err != nil {
 		return nil, err
 	}
-	if s.hasPluginSource && (choice.Name != s.choice.Name || choice.SetEnv != s.choice.SetEnv) {
+	if s.hasPluginSource && (choice.Account.ConfigDir != s.choice.Account.ConfigDir || choice.SetEnv != s.choice.SetEnv) {
 		return nil, ui.Usage(withHint(
 			fmt.Errorf("profile %q selects account %q, but a plugin profile source was already read under another account", r.Name, choice.Name),
 			"pass --account %s explicitly", choice.Name))
 	}
 	s.choice = choice
-	s.env = claude.Env(cc.Environ(), extra)
+	s.env = cc.AccountEnviron(choice, extra)
 	cc.PrintAccountNotes(choice)
 
 	// What was raised while the sources were prepared (an unavailable source,
@@ -453,8 +473,15 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 			warn("%s", w)
 		}
 	}
+	for _, msg := range s.runSkillTypos(r) {
+		warn("%s", msg)
+	}
 	if len(res.Missing) > 0 {
-		advice, err := s.missingAdvice(ctx, bin, r, res.Missing)
+		ids := make([]string, 0, len(installed))
+		for _, p := range installed {
+			ids = append(ids, p.ID)
+		}
+		advice, err := s.missingAdvice(ctx, bin, r, ids, res.Missing)
 		if err != nil {
 			return nil, err
 		}
@@ -510,6 +537,9 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 	}
 
 	ln := &launch{Bin: bin, Settings: settingsPath, Resolved: r, Account: s.choice.Name, EnvAdd: extra}
+	if s.choice.UnsetEnv {
+		ln.EnvUnset = []string{config.EnvConfigDir}
+	}
 	// --mcp-config and --add-dir are variadic in claude: each one takes every
 	// argument up to the next option. A prompt that the user passes through
 	// must never follow them, so they come first, and --settings (exactly one
@@ -699,6 +729,7 @@ func printDryRun(cc *clicore.Context, ln *launch) error {
 			Account    string            `json:"account,omitempty"`
 			Command    []string          `json:"command"`
 			Env        map[string]string `json:"env,omitempty"`
+			UnsetEnv   []string          `json:"unset_env,omitempty"`
 			Settings   string            `json:"settings"`
 			MCPConfig  string            `json:"mcp_config,omitempty"`
 			PromptFile string            `json:"prompt_file,omitempty"`
@@ -712,8 +743,8 @@ func printDryRun(cc *clicore.Context, ln *launch) error {
 		}
 		return ui.WriteJSON(cc.Streams.Out, "dry-run", out{
 			Profile: ln.Resolved.Name, Account: ln.Account,
-			Command:  append([]string{ln.Bin}, ln.redactedArgs()...),
-			Env:      emptyToNil(env),
+			Command: append([]string{ln.Bin}, ln.redactedArgs()...),
+			Env:     emptyToNil(env), UnsetEnv: ln.EnvUnset,
 			Settings: ln.Settings, MCPConfig: ln.MCPConfig, PromptFile: ln.PromptFile, InstructionsDir: ln.InstructionsDir, Warnings: w,
 		})
 	}
@@ -724,6 +755,13 @@ func printDryRun(cc *clicore.Context, ln *launch) error {
 		return ui.Failure(fmt.Errorf("printing the command: %w", err))
 	}
 	var prefix string
+	for _, k := range ln.EnvUnset {
+		if sh == ui.ShellPowerShell {
+			prefix += fmt.Sprintf("Remove-Item Env:%s; ", k)
+		} else {
+			prefix += fmt.Sprintf("env -u %s ", k)
+		}
+	}
 	names := make([]string, 0, len(ln.EnvAdd))
 	for k := range ln.EnvAdd {
 		names = append(names, k)
