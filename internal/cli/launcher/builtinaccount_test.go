@@ -93,3 +93,16 @@ func TestClaudeDefaultAccountName(t *testing.T) {
 		t.Errorf("ls: %s", h.out)
 	}
 }
+
+// doctor asks claude about the account that a run would use.
+func TestDoctorSetupClaudeDefault(t *testing.T) {
+	h := newHarness(t)
+	h.writeProfile("w", "name = \"w\"\n")
+	log := filepath.Join(t.TempDir(), "log")
+	t.Setenv("FAKE_CLAUDE_LOG", log)
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	h.doctorJSON(0, "--account", "claude-default")
+	if got := mustRead(t, log); !strings.Contains(got, `"plugin","list"`) || strings.Contains(got, "CLAUDE_CONFIG_DIR") {
+		t.Errorf("claude ran with CLAUDE_CONFIG_DIR:\n%s", got)
+	}
+}
