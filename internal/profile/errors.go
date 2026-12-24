@@ -3,6 +3,7 @@ package profile
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 )
 
@@ -34,6 +35,33 @@ var (
 	// ErrPath means a path escapes its root or is not a regular file.
 	ErrPath = errors.New("unsafe path")
 )
+
+// UnknownMCPServerError is the [ErrUnknownMCPServer] for a server name that is
+// not in the registry of the source of the profile that lists it.
+type UnknownMCPServerError struct {
+	// Server is the name that the profile lists.
+	Server string
+	// Source is the source of the first profile that lists the server.
+	Source  Source
+	listers string
+}
+
+// Error implements error.
+func (e *UnknownMCPServerError) Error() string {
+	return fmt.Sprintf("%v: %q is not defined in the registry (%s) of the source of %s", ErrUnknownMCPServer, e.Server, registryPathOf(e.Source), e.listers)
+}
+
+// Unwrap returns [ErrUnknownMCPServer].
+func (e *UnknownMCPServerError) Unwrap() error { return ErrUnknownMCPServer }
+
+// RegistryFile returns the path of the registry file that must define the
+// server, or "" when the source has no usable root.
+func (e *UnknownMCPServerError) RegistryFile() string {
+	if e.Source.Root() == "" {
+		return ""
+	}
+	return filepath.Join(e.Source.Root(), filepath.FromSlash(registryPathOf(e.Source)))
+}
 
 // Problem is one field-level validation problem.
 type Problem struct {

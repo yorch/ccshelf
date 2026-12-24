@@ -145,6 +145,8 @@ name_only = ["docs-writer"]   # Name stays visible, description dropped (smaller
 [mcp]
 servers = ["figma"]           # Names resolved from an MCP registry file (shared or personal);
                               # these become the per-session --mcp-config.
+                              # A personal profile uses mcp/registry.toml next to your config.toml. ccshelf
+                              # does not read the servers that you added to Claude Code itself.
 claudeai_connectors = "none"  # none | keep. "none" writes disableClaudeAiConnectors: true into the generated
                               # settings (valid under sideload policy; connectors ignore enabledPlugins).
 strict = true                 # Only the servers above load: every other known MCP server is added to

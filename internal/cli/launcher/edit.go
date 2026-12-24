@@ -133,6 +133,10 @@ func (l *launcher) warnUnresolved(ctx context.Context, cc *clicore.Context, name
 	}
 	if _, err := s.resolve(name); err != nil {
 		warnf(cc, "%s does not resolve yet: %v", name, err)
+		var h interface{ Hint() string }
+		if errors.As(err, &h) {
+			fmt.Fprintln(cc.Streams.Err, "hint: "+ui.SanitizeLine(h.Hint()))
+		}
 	}
 }
 

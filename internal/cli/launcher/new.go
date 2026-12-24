@@ -215,7 +215,7 @@ func (l *launcher) newProfile(ctx context.Context, cc *clicore.Context, name str
 		sources = append(sources, candidate)
 	}
 	if _, err := profile.Resolve(name, sources, profile.ResolveOptions{AllowProject: kind == profile.KindProject || s.proj.Allowed}); err != nil {
-		return fmt.Errorf("the new profile does not resolve (nothing was kept): %w", err)
+		return fmt.Errorf("the new profile does not resolve (nothing was kept): %w", hintMCP(err))
 	}
 	if fullWizard {
 		fmt.Fprintln(cc.Streams.Err, "Destination:", ui.SanitizeLine(target))
