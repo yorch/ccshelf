@@ -33,6 +33,8 @@ To find the SHA:
 2. Find the commit for your version.
 3. Copy its full 40-character SHA.
 
+If the history has no commit for a version, `action/pins.txt` has no lines for it. Choose another version. For example, `v0.11.1` was never published.
+
 Any later commit on `main` also contains the lines. To check a commit, run `git show <sha>:action/pins.txt` in a clone and look for your version. For example, the commit for `v0.11.2` is `12df7ce4d4a5dde7d4a51c7a766edadac3ccf1af`.
 
 ### Inputs

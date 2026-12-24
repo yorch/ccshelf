@@ -16,7 +16,7 @@ import (
 
 // PinSHAHint says which commit SHA to give as --ccshelf-ref. The action guide
 // ("Which commit to pin" in action/README.md) is the full text.
-const PinSHAHint = `Use the SHA of the commit "chore: pin checksums for <tag>" on main, not of the release commit: ` + PinSHAPage + ` lists it (see "Which commit to pin" in action/README.md of the ccshelf repository)`
+const PinSHAHint = `Use the SHA of the commit "chore: pin checksums for <tag>" on main, not of the release commit: ` + PinSHAPage + ` lists these commits (see "Which commit to pin" in action/README.md of the ccshelf repository). If the list has no such commit for a tag, choose another version`
 
 // PinSHAPage is the history of action/pins.txt, which lists those commits.
 const PinSHAPage = "https://github.com/yorch/ccshelf/commits/main/action/pins.txt"
@@ -28,7 +28,11 @@ type workflowValues struct {
 }
 
 func (b *builder) renderWorkflow(name string, v workflowValues) ([]byte, error) {
-	return render(name+".yml.tmpl", view{Pin: v.Pin, Comment: b.comment(v.Pin), Runner: v.Runner, Branch: v.Branch, ProfilesOnly: b.p.ProfilesOnly})
+	return b.renderTemplate(name+".yml.tmpl", v)
+}
+
+func (b *builder) renderTemplate(tmpl string, v workflowValues) ([]byte, error) {
+	return render(tmpl, view{Pin: v.Pin, Comment: b.comment(v.Pin), Runner: v.Runner, Branch: v.Branch, ProfilesOnly: b.p.ProfilesOnly})
 }
 
 // The text of an existing workflow is untrusted. These patterns only find
@@ -41,8 +45,9 @@ var (
 )
 
 // recognize reads the generator's values back from an existing workflow. ok is
-// true only when the generator writes exactly these bytes for those values, with
-// LF or CRLF line ends, so nobody edited anything else.
+// true only when the generator of this version or of an earlier release writes
+// exactly these bytes for those values, with LF or CRLF line ends, so nobody
+// edited anything else.
 func (b *builder) recognize(name string, data []byte) (v workflowValues, isCRLF, ok bool) {
 	first := func(re *regexp.Regexp) string {
 		if m := re.FindSubmatch(data); m != nil {
@@ -59,21 +64,67 @@ func (b *builder) recognize(name string, data []byte) (v workflowValues, isCRLF,
 	}
 	v.Pin.NeedSHA, v.Pin.NeedVersion = v.Pin.SHA == zeroSHA, v.Pin.Version == unknownTag
 	v.Pin.Pinned = !v.Pin.NeedSHA && !v.Pin.NeedVersion
-	gen, err := b.renderWorkflow(name, v)
-	switch {
-	case err != nil:
-		return workflowValues{}, false, false
-	case bytes.Equal(data, gen):
-		return v, false, true
-	case bytes.Equal(data, crlf(gen)):
-		return v, true, true
+	for _, tmpl := range workflowTemplates(name, b.p.ProfilesOnly) {
+		gen, err := b.renderTemplate(tmpl, v)
+		switch {
+		case err != nil:
+		case bytes.Equal(data, gen):
+			return v, false, true
+		case bytes.Equal(data, crlf(gen)):
+			return v, true, true
+		}
 	}
 	return workflowValues{}, false, false
 }
 
+// workflowTemplates lists the current template of a workflow and then its
+// legacy templates. Each file in templates/legacy is a verbatim copy of a
+// template that a release had, named <workflow>.<last release with it>.yml.tmpl.
+// A re-pin recognizes the output of these templates and writes the current one.
+//
+// Before you change templates/validate.yml.tmpl or templates/catalog.yml.tmpl,
+// copy the released file to templates/legacy. TestWorkflowTemplateHistory fails
+// until you do. It also fails when a code change alters what a legacy template
+// renders. Never edit a legacy file.
+func workflowTemplates(name string, profilesOnly bool) []string {
+	out := []string{name + ".yml.tmpl"}
+	old, err := fs.Glob(templates, "templates/legacy/"+name+".*.yml.tmpl")
+	if err != nil {
+		return out // not reachable: the pattern is valid
+	}
+	for _, f := range old {
+		// A template from before --profiles-only cannot be the source of a
+		// profiles-only workflow.
+		if data, err := templates.ReadFile(f); err == nil && (!profilesOnly || bytes.Contains(data, []byte(".ProfilesOnly"))) {
+			out = append(out, strings.TrimPrefix(f, "templates/"))
+		}
+	}
+	return out
+}
+
+// replaceableBackup returns the bytes of an existing <path>.bak that an
+// overwrite of old may replace, or nil when there is none. ok is false when the
+// backup can hold an edit that exists nowhere else.
+func (b *builder) replaceableBackup(path string, old []byte) (bak []byte, ok bool) {
+	bak, err := b.fs.ReadFile(path+BackupSuffix, maxReadSize)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, true
+	case err != nil:
+		return nil, false
+	case bytes.Equal(bak, old):
+		return bak, true
+	}
+	if name, isWorkflow := strings.CutPrefix(path, ".github/workflows/"); isWorkflow {
+		_, _, ok = b.recognize(strings.TrimSuffix(name, ".yml"), bak)
+	}
+	return bak, ok
+}
+
 // repin turns the skip of an existing workflow into an overwrite when the run
 // gives a complete pin and the file differs from the output of the generator
-// only in the generator's own values. This is the only change to an existing
+// only in the generator's own values. The new file always comes from the current
+// template. This is the only change to an existing
 // file without --force. The file keeps its runner label and branch unless a flag
 // names others. Any other file stays as it is, with a note about its pin.
 func (b *builder) repin(name string) {
@@ -112,6 +163,12 @@ func (b *builder) repin(name string) {
 	if b.p.DefaultBranch != "" && b.p.BranchSource == "" {
 		next.Branch = b.p.DefaultBranch
 	}
+	if next == was {
+		if e.Reason != "up to date" {
+			e.Reason = "exists; left alone, the pin is up to date"
+		}
+		return
+	}
 	want, err := b.renderWorkflow(name, next)
 	if err != nil {
 		return
@@ -119,21 +176,10 @@ func (b *builder) repin(name string) {
 	if isCRLF {
 		want = crlf(want)
 	}
-	if bytes.Equal(old, want) {
-		e.Reason = "up to date"
+	bak, ok := b.replaceableBackup(path, old)
+	if !ok {
+		e.Action, e.Reason = actionConflict, backupConflict(path)
 		return
-	}
-	bak, err := b.fs.ReadFile(path+BackupSuffix, maxReadSize)
-	if errors.Is(err, fs.ErrNotExist) {
-		bak = nil
-	} else {
-		if err == nil {
-			_, _, ok = b.recognize(name, bak)
-		}
-		if err != nil || !ok {
-			e.Action, e.Reason = actionConflict, "the backup "+path+BackupSuffix+" already exists: move it away or remove it first"
-			return
-		}
 	}
 	fi, err := b.fs.Lstat(path)
 	if err != nil {
@@ -181,7 +227,7 @@ func (p pin) String() string {
 	case zeroSHA:
 		sha = "the placeholder SHA"
 	default:
-		sha += p.SHA[:12]
+		sha += p.SHA
 	}
 	return v + " (" + sha + ")"
 }
@@ -268,7 +314,7 @@ func (b *builder) notePin(path string, data []byte, pn pin) {
 		b.keepPin(path, has+"A new pin needs both --ccshelf-ref with a full commit SHA and --ccshelf-version")
 		return
 	}
-	b.keepPin(path, has+"The file is not exactly what this version of ccshelf writes: somebody edited it, or another version of ccshelf wrote it. To change the pin by hand, set the commit SHA, its comment and the version to "+pn.String()+" in these lines: "+capped(lines, maxNoteLines, ", "))
+	b.keepPin(path, has+"The file is not exactly what this or an earlier release of ccshelf writes: somebody edited it, or a newer version of ccshelf wrote it. To change the pin by hand, set the commit SHA, its comment and the version to "+pn.String()+" in these lines: "+capped(lines, maxNoteLines, ", "))
 }
 
 func (b *builder) keepPin(path, why string) {

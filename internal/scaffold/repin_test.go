@@ -1,6 +1,8 @@
 package scaffold
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"strconv"
 	"strings"
 	"testing"
@@ -10,6 +12,8 @@ const (
 	validatePath = ".github/workflows/validate.yml"
 	catalogPath  = ".github/workflows/catalog.yml"
 )
+
+var shaA, shaD = strings.Repeat("a", 40), strings.Repeat("d", 40)
 
 // initUnpinned writes a repo whose workflows have the placeholder pin.
 func initUnpinned(t *testing.T) *memFS {
@@ -131,7 +135,7 @@ func TestRepinReplacesAnotherPin(t *testing.T) {
 			plan := applyPlan(t, m, next)
 			for _, f := range []string{validatePath, catalogPath} {
 				e := entryOf(t, plan, f)
-				if e.Action != ActionOverwrite || !strings.Contains(e.Reason, "from v0.1.0 (commit aaaaaaaaaaaa) to "+tc.version+" (commit dddddddddddd)") {
+				if e.Action != ActionOverwrite || !strings.Contains(e.Reason, "from v0.1.0 (commit "+shaA+") to "+tc.version+" (commit "+shaD+")") {
 					t.Fatalf("%s: %s (%s)", f, e.Action, e.Reason)
 				}
 				if strings.Contains(e.Reason, "DOWNGRADE") != tc.downgrade {
@@ -156,6 +160,144 @@ func TestRepinReplacesAnotherPin(t *testing.T) {
 				t.Errorf("second run: %v %+v", err, again)
 			}
 		})
+	}
+}
+
+// legacyOutput renders a released workflow template.
+func legacyOutput(t *testing.T, tmpl string, p Params) string {
+	t.Helper()
+	b := &builder{p: &p}
+	data, err := b.renderTemplate(tmpl, workflowValues{p.pin(), p.runner(), p.branch()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// Every released template counts as unedited, and the new file comes from the
+// current template.
+func TestRepinRewritesWorkflowsOfEarlierReleases(t *testing.T) {
+	placeholder, onlyVersion, pinned := baseParams(), baseParams(), baseParams()
+	placeholder.CcshelfRef, placeholder.CcshelfVersion = "", ""
+	onlyVersion.CcshelfRef = ""
+	for state, was := range map[string]Params{"placeholder": placeholder, "version only": onlyVersion, "pinned": pinned} {
+		for _, profilesOnly := range []bool{false, true} {
+			was.RunnerLabel = "linux-runners"
+			next := pinParams("d", "v0.12.0")
+			was.ProfilesOnly, next.ProfilesOnly = profilesOnly, profilesOnly
+			if profilesOnly {
+				was.MarketplaceName, next.MarketplaceName = "", ""
+			}
+			names := []string{"validate", "catalog"}
+			if profilesOnly {
+				names = names[:1]
+			}
+			for _, name := range names {
+				tmpls := workflowTemplates(name, profilesOnly)
+				if len(tmpls) < 2 {
+					t.Fatalf("no legacy template of %s", name)
+				}
+				for _, tmpl := range tmpls {
+					for _, eol := range []string{"\n", "\r\n"} {
+						m := newMem(nil)
+						applyPlan(t, m, was)
+						f := ".github/workflows/" + name + ".yml"
+						old := strings.ReplaceAll(legacyOutput(t, tmpl, was), "\n", eol)
+						m.put(f, old)
+						plan := applyPlan(t, m, next)
+						want := next
+						want.RunnerLabel = was.RunnerLabel
+						if got := readMem(t, m, f); got != strings.ReplaceAll(legacyOutput(t, name+".yml.tmpl", want), "\n", eol) {
+							t.Errorf("%s %s profilesOnly=%v eol=%q: %s\n%v", state, tmpl, profilesOnly, eol, entryOf(t, plan, f).Reason, plan.Notes)
+						}
+						// One edited byte is enough to leave the file alone.
+						m.put(f, old+" ")
+						if err := m.Remove(f + BackupSuffix); err != nil {
+							t.Fatal(err)
+						}
+						if plan = applyPlan(t, m, next); len(plan.PinKeptFiles) != 1 || readMem(t, m, f) != old+" " {
+							t.Errorf("%s: an edited file changed", tmpl)
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+// A run with the pin that an older file already has changes nothing.
+func TestSamePinKeepsAnOlderTemplate(t *testing.T) {
+	m := newMem(nil)
+	applyPlan(t, m, baseParams())
+	m.put(validatePath, legacyOutput(t, "legacy/validate.v0.11.2.yml.tmpl", baseParams()))
+	plan, err := Build(m, baseParams())
+	if err != nil || plan.Changes() || len(plan.PinKeptFiles) != 0 {
+		t.Errorf("%v %+v", err, plan)
+	}
+}
+
+// TestWorkflowTemplateHistory guards the recognition of released workflows. The
+// lists hold a digest of the output of each template, oldest first and the
+// current one last.
+//
+// It fails after a change of a workflow template (or of code that alters its
+// output). Then do this:
+//  1. Copy the template of the last release to
+//     templates/legacy/<workflow>.<release>.yml.tmpl, and never edit it.
+//  2. Append the new digest. Replace the last digest only when no release had
+//     that output.
+func TestWorkflowTemplateHistory(t *testing.T) {
+	history := map[string][]struct{ tmpl, sum string }{
+		"validate": {
+			{"legacy/validate.v0.5.0.yml.tmpl", "ccfc23477080b30d"},
+			{"legacy/validate.v0.6.0.yml.tmpl", "df073e473c214e8b"},
+			{"legacy/validate.v0.11.0.yml.tmpl", "fb0f34eec56d7eea"},
+			{"legacy/validate.v0.11.2.yml.tmpl", "5a420b0b57540237"},
+			{"validate.yml.tmpl", "018f7789a8252486"},
+		},
+		"catalog": {
+			{"legacy/catalog.v0.6.0.yml.tmpl", "b9954ae5ccbc942e"},
+			{"catalog.yml.tmpl", "48917060b40792d6"}, // since v0.7.0
+		},
+	}
+	for name, entries := range history {
+		if got := workflowTemplates(name, false); len(got) != len(entries) {
+			t.Errorf("%s: templates %v, but the history has %d", name, got, len(entries))
+		}
+		for _, e := range entries {
+			h := sha256.New()
+			for _, version := range []string{"", "v0.1.0"} {
+				for _, ref := range []string{"", shaA} {
+					for _, profilesOnly := range []bool{false, true} {
+						h.Write([]byte(legacyOutput(t, e.tmpl, Params{CcshelfRef: ref, CcshelfVersion: version, ProfilesOnly: profilesOnly})))
+					}
+				}
+			}
+			if sum := hex.EncodeToString(h.Sum(nil))[:16]; sum != e.sum {
+				t.Errorf("%s renders another text (digest %s, want %s). If a release had the old text, keep a copy in templates/legacy: see the comment of this test", e.tmpl, sum, e.sum)
+			}
+		}
+	}
+}
+
+// --force replaces a backup only when it holds no edit.
+func TestForceAfterARepin(t *testing.T) {
+	m := initUnpinned(t)
+	applyPlan(t, m, baseParams())
+	const edited = "name: mine\n"
+	m.put(validatePath, edited)
+	p := baseParams()
+	p.Force = true
+	applyPlan(t, m, p)
+	if readMem(t, m, validatePath+BackupSuffix) != edited || readMem(t, m, validatePath) == edited {
+		t.Error("--force did not replace the file and save the edit")
+	}
+	// The same bytes in both files: nothing can be lost.
+	m.put(validatePath, edited)
+	applyPlan(t, m, p)
+	m.put(validatePath, "name: other\n")
+	if _, err := Build(m, p); err == nil || !strings.Contains(err.Error(), "can hold your edits") {
+		t.Errorf("an edited backup must stop --force: %v", err)
 	}
 }
 
@@ -199,11 +341,11 @@ func TestRepinTwiceReplacesItsOwnBackup(t *testing.T) {
 func TestRepinSaysThatAnEditedFileKeepsItsPin(t *testing.T) {
 	sha := baseParams().CcshelfRef
 	for _, tc := range []struct{ name, old, new, want string }{
-		{"added comment", "name: validate\n", "name: validate\n# mine\n", "It has v0.1.0 (commit aaaaaaaaaaaa). "},
-		{"older template", "args: lint --format github", "args: lint", "It has v0.1.0 (commit aaaaaaaaaaaa). "},
-		{"mirror", "yorch/ccshelf/action@", "platform/ccshelf-action/action@", "It has v0.1.0 (commit aaaaaaaaaaaa). "},
+		{"added comment", "name: validate\n", "name: validate\n# mine\n", "It has v0.1.0 (commit " + shaA + "). "},
+		{"other lint flags", "args: lint --format github", "args: lint --strict", "It has v0.1.0 (commit " + shaA + "). "},
+		{"mirror", "yorch/ccshelf/action@", "platform/ccshelf-action/action@", "It has v0.1.0 (commit " + shaA + "). "},
 		{"tag as ref", "@" + sha, "@v0.1.0", "It has v0.1.0 (no full commit SHA). "},
-		{"hostile version", "version: v0.1.0", "version: v0.1.0\x1b[31m$(id)", "It has an unreadable version (commit aaaaaaaaaaaa). "},
+		{"hostile version", "version: v0.1.0", "version: v0.1.0\x1b[31m$(id)", "It has an unreadable version (commit " + shaA + "). "},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := newMem(nil)
@@ -224,7 +366,7 @@ func TestRepinSaysThatAnEditedFileKeepsItsPin(t *testing.T) {
 				}
 			}
 			n := strings.Join(plan.Notes, "\n")
-			for _, want := range []string{validatePath + " was NOT changed", tc.want, "to v0.2.0 (commit dddddddddddd) in these lines: " + strings.Join(lines, ", ")} {
+			for _, want := range []string{validatePath + " was NOT changed", tc.want, "to v0.2.0 (commit " + shaD + ") in these lines: " + strings.Join(lines, ", ")} {
 				if !strings.Contains(n, want) {
 					t.Errorf("no %q in notes:\n%s", want, n)
 				}
