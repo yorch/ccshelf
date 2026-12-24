@@ -1,16 +1,19 @@
 package launcher
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/yorch/ccshelf/internal/config"
 	"github.com/yorch/ccshelf/internal/orgconfig"
 	"github.com/yorch/ccshelf/internal/profile"
 	"github.com/yorch/ccshelf/internal/profile/gitsource"
@@ -61,8 +64,13 @@ func (g *fakeGit) Commit() string {
 	}
 	return fakeSHA
 }
-func (g *fakeGit) Locator() string          { return "git:" + fakeURL }
-func (g *fakeGit) Ref() string              { return "v1.0.0" }
+func (g *fakeGit) Locator() string { return "git:" + fakeURL }
+func (g *fakeGit) Ref() string {
+	if g.opts.Ref != "" {
+		return g.opts.Ref
+	}
+	return "v1.0.0"
+}
 func (g *fakeGit) Names() ([]string, error) { return g.inner.Names() }
 func (g *fakeGit) Open(name string) (*profile.File, error) {
 	f, err := g.inner.Open(name)
@@ -485,5 +493,65 @@ func TestCachePruneIsDailyAndKeepsPinnedCheckouts(t *testing.T) {
 	h.mustRun("ls")
 	if _, err := os.Stat(stale2); err != nil {
 		t.Error("pruned twice in one day")
+	}
+}
+
+// An offline run after a new pin uses the old commit. The lockfile must not
+// record the new ref with it: every later run would then use the old version
+// as the trusted one, and an update would never arrive.
+func TestOfflineFallbackNeverRecordsTheNewRef(t *testing.T) {
+	h := newHarness(t)
+	rem := newRemote(h)
+	h.useFakeGit(rem)
+	trustSeo(t, h)
+	lp, err := config.LockfilePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(lp)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	h.writeConfig(strings.ReplaceAll(gitConf, "v1.0.0", "v2.0.0"))
+	rem.prepareErr = errors.New("network down")
+	rem.cachedList = []string{fakeSHA}
+	if code := h.run("run", "seo"); code != 0 || !strings.Contains(h.errb.String(), "may be older than v2.0.0") {
+		t.Fatalf("code %d\n%s", code, h.errb)
+	}
+	if after, _ := os.ReadFile(lp); !bytes.Equal(before, after) {
+		t.Errorf("the lockfile changed:\n%s", after)
+	}
+
+	// The next run with a network asks the remote for the new ref.
+	rem.prepareErr, rem.calls = nil, nil
+	h.mustRun("run", "seo")
+	if !slices.Contains(rem.calls, "prepare") {
+		t.Errorf("calls = %v, want a preparation of the new ref", rem.calls)
+	}
+	if after, _ := os.ReadFile(lp); !strings.Contains(string(after), "v2.0.0") {
+		t.Errorf("the confirmed ref is not recorded:\n%s", after)
+	}
+}
+
+// Nobody can review a version that was never downloaded, so a run does not
+// offer to trust the older one under the new ref.
+func TestOfflineFallbackDoesNotAskForTrust(t *testing.T) {
+	h := newHarness(t)
+	rem := newRemote(h)
+	h.useFakeGit(rem)
+	rem.prepareErr = errors.New("network down")
+	rem.cachedList = []string{fakeSHA}
+	h.prompt = ui.NewScripted(true)
+	if code := h.run("run", "seo"); code != ui.ExitTrust || h.started != 0 {
+		t.Fatalf("code %d started %d\n%s", code, h.started, h.errb)
+	}
+	if !strings.Contains(h.errb.String(), "was never downloaded") {
+		t.Errorf("message:\n%s", h.errb)
+	}
+	if lp, _ := config.LockfilePath(); lp != "" {
+		if b, err := os.ReadFile(lp); err == nil && strings.Contains(string(b), fakeSHA) {
+			t.Errorf("trust was recorded:\n%s", b)
+		}
 	}
 }

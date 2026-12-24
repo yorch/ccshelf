@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -104,6 +105,10 @@ type session struct {
 	bin    string
 
 	sources []profile.Source
+	// unconfirmed has the ID of each git source whose commit does not come from
+	// its configured ref: the remote was not reachable, so an older cached
+	// checkout is used. Its ref and commit must never be recorded together.
+	unconfirmed map[string]bool
 	// protectedPlugins and protectedMCP are what the settings must never mask:
 	// the declared lists plus, for a source that is unavailable, the last
 	// known ones. pinPlugins and pinMCP are the declared lists only; they are
@@ -765,12 +770,28 @@ func (s *session) prepareNewestCached(ctx context.Context, g PreparedSource, sc 
 	}
 	for _, c := range commits {
 		if cp.PrepareCached(ctx, c) == nil {
+			s.markUnconfirmed(g)
 			s.warn("git %s is unreachable (%s), so ccshelf uses the newest verified cached checkout (commit %s), which may be older than %s",
 				ui.Sanitize(sc.URL), ui.SanitizeLine(cause.Error()), shortSHA(c), ui.Sanitize(pinLabel(sc)))
 			return true
 		}
 	}
 	return false
+}
+
+// markUnconfirmed notes that the commit of src was not read from its ref.
+func (s *session) markUnconfirmed(src profile.Source) {
+	if s.unconfirmed == nil {
+		s.unconfirmed = map[string]bool{}
+	}
+	s.unconfirmed[src.ID()] = true
+}
+
+// usesUnconfirmed reports whether r has content of such a source.
+func (s *session) usesUnconfirmed(r *profile.Resolved) bool {
+	return slices.ContainsFunc(r.Chain, func(f *profile.File) bool {
+		return f.Source != nil && s.unconfirmed[f.Source.ID()]
+	})
 }
 
 // gitOptions builds the options of the git source for sc.
