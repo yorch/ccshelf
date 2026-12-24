@@ -1,6 +1,6 @@
 # Run ccshelf for your organization
 
-This page is for the platform team that publishes profiles and a plugin catalog. You create one private git repository, the **org data repo**. It holds the profiles, the MCP server definitions and the catalog data. It can also be your Claude Code marketplace.
+This page is for the platform team that publishes profiles and a plugin catalog. You create one private git repository, the **org data repo**. It holds the profiles, the MCP server definitions and the catalog data. It can also be your Claude Code marketplace. Steps 1 to 6 take you from an empty folder to a published catalog.
 
 The examples use the fictional organization `acme`. Members read [Join an organization](join-organization.md).
 
@@ -28,11 +28,90 @@ ccshelf catalog init . --ccshelf-ref 12df7ce4d4a5dde7d4a51c7a766edadac3ccf1af --
 
 Run the same command with new values to upgrade later. It updates each workflow that you did not edit and keeps a `.bak` copy. For a workflow that you edited, it prints the lines to change.
 
-## 3. Add profiles and MCP servers
+## 3. Add plugins, profiles and MCP servers
 
-- A profile is a file `profiles/<name>.toml`. The [manifest format](../design/profiles.md) lists the fields.
-- The definition of an MCP server is in `mcp/registry.toml`, a file that you create. A profile only names it.
-- `ccshelf.toml` holds the settings of the repository, including the protected plugins.
+Work in the folder of the repository. `ccshelf.toml` holds its settings, including the protected plugins.
+
+### Add a plugin
+
+The catalog lists the plugins of your marketplace, so it is empty until you add one. A plugin needs four things.
+
+**1. The plugin itself**, in `plugins/<name>/`. This is a small one with one skill:
+
+```json
+{
+  "name": "sre-kit",
+  "description": "Runbooks and skills for incident response.",
+  "author": { "name": "Acme SRE" }
+}
+```
+
+Save that as `plugins/sre-kit/.claude-plugin/plugin.json`, and the skill as `plugins/sre-kit/skills/incident-response/SKILL.md`:
+
+```text
+---
+name: incident-response
+description: Steps to find the cause of an incident. Use it when a service is down.
+---
+
+Read the runbook of the service first. Then collect the logs.
+```
+
+**2. An entry** in the `plugins` list of `.claude-plugin/marketplace.json`, with a description of at least 30 characters:
+
+```json
+{
+  "name": "sre-kit",
+  "source": "./plugins/sre-kit",
+  "description": "Runbooks and skills for incident response at Acme."
+}
+```
+
+**3. A sidecar**, `catalog/plugins/sre-kit.toml`. It holds the data of the catalog. `owner` and `status` are required:
+
+```toml
+owner = "@acme/sre"
+status = "active"
+when_to_use = ["incident response", "postmortems"]
+avoid_when = ["routine deploy checks"]
+review_by = "2027-05-15"
+```
+
+**4. An owner** in `.github/CODEOWNERS`. Put the line above the rules of the platform team, because the last line that matches wins:
+
+```text
+/plugins/sre-kit/                  @acme/sre
+```
+
+### Add an MCP server
+
+An MCP server is defined in `mcp/registry.toml`, a file that you create. A profile only names it.
+
+```toml
+[servers.pagerduty-ro]
+type = "http"
+url = "https://pagerduty-mcp.acme.example/v1"
+```
+
+[Getting started, step 7](../getting-started.md#7-use-your-own-mcp-servers-in-a-personal-profile) shows a server that starts a command, environment variables and the table for Windows.
+
+### Add a profile
+
+A profile is a file `profiles/<name>.toml`. The [manifest format](../design/profiles.md) lists the fields. This is `profiles/sre.toml`:
+
+```toml
+name = "sre"
+description = "Incident response for the Acme services"
+owner = "@acme/sre"
+
+[plugins]
+include = ["sre-kit@acme"]
+
+[mcp]
+servers = ["pagerduty-ro"]
+```
+
+### Check your changes
 
 After each change, run:
 
@@ -41,23 +120,60 @@ ccshelf compile
 ccshelf lint
 ```
 
-`compile` writes a profile bundle for each profile. For a new bundle, `lint` reports `CAT050` and prints the entry to paste into `marketplace.json`.
+`compile` writes a profile bundle for each profile. For a new bundle, `lint` reports `CAT050` and prints the entry to paste into the `plugins` list of `marketplace.json`. Then run `ccshelf lint` again until it finds nothing.
 
-To try a profile before you publish it, add your checkout as a local source: `ccshelf config source add --dir "$PWD/profiles"`. If you have no ccshelf configuration yet, run `ccshelf init --dir "$PWD/profiles"` instead.
+### Try it before you publish
+
+Add your checkout as a local source. On a machine without a ccshelf configuration, use `init`:
+
+```sh
+ccshelf init --dir "$PWD/profiles"
+```
+
+If you have a configuration already, use this command instead:
+
+```sh
+ccshelf config source add --dir "$PWD/profiles"
+```
+
+Then review and check the profile:
+
+```sh
+ccshelf trust sre
+ccshelf dry-run sre
+```
 
 ## 4. Protect what must stay on
 
+`ccshelf.toml` has a `[protect]` table already, with its lines commented out. Uncomment `plugins` under `[protect]` and fill in your plugins. Do not add a second `[protect]` line, because the file is then not valid. The line looks like this:
+
 ```toml
-# ccshelf.toml
-[protect]
 plugins = ["audit-logger@acme"]
 ```
+
+Name only plugins that are in your marketplace.
 
 No profile can turn off a protected plugin, and this includes the personal profiles of your members. A wrong name is a lint error (`CAT063`).
 
 This is a guard against mistakes, **not enforcement**. A member can remove your source or start `claude` directly. To enforce a plugin, use the managed settings of Claude Code. [For security reviewers](security-review.md#what-your-organization-controls) compares the two.
 
-## 5. Protect the repository
+## 5. Push and protect the repository
+
+Commit your files. ccshelf never commits or pushes for you:
+
+```sh
+git add .
+git commit -m "feat: add the first plugin and profile"
+```
+
+Create an empty **private or internal** repository on your git host, without a README. Then push to it:
+
+```sh
+git remote add origin git@ghe.example.com:acme/claude-marketplace.git
+git push -u origin HEAD
+```
+
+The first run of the `catalog` workflow fails until you set up Pages in step 6. After the push, protect the repository:
 
 - [ ] Require a pull request, code-owner review and the `validate` workflow on the default branch.
 - [ ] Give `profiles/`, `prompts/`, `mcp/` and `ccshelf.toml` an owner in `CODEOWNERS`. These files decide what runs on the machines of your members.
@@ -70,7 +186,9 @@ The `catalog` workflow builds a static site on each push and publishes it to Git
 
 1. Open Settings, then Pages, and set the source to GitHub Actions.
 2. Set the visibility to private or internal. If your plan does not have this, use an internal static host instead. The comment at the top of the workflow says which steps to replace.
-3. Preview the site on your machine:
+3. In the Actions tab, run the failed `catalog` workflow again. The next push to the default branch also starts it.
+
+To see the site before you push, build it on your machine and open `dist/catalog/index.html`:
 
 ```sh
 ccshelf catalog build --out dist/catalog
@@ -93,7 +211,7 @@ We have not tested this list on a real GHE Server {U}. Tell us what differs.
 
 ## 8. Release a new version
 
-The `release` workflow creates a tag such as `v2026.11.0` from the default branch. It runs once per month, and you can start it by hand in the Actions tab.
+The `release` workflow creates a tag such as `v2026.11.0` from the default branch. It runs once per month, and you can start it by hand in the Actions tab. Start it by hand once, so that your members have a first version to pin.
 
 Members pin a version, so a release changes nothing for them until they move the pin. **ccshelf does not announce new tags.** Tell them yourself.
 

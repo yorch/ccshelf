@@ -129,6 +129,8 @@
   .docs-bar .dsearch { flex: 1 1 8rem; position: static; } /* the results take the width of the header */
   .docs-bar { position: relative; }
   .dkey { display: none; }
+  /* a long command wraps, so that its last flags are in view. The copy button copies it as one line */
+  .doc .cmd code.language-sh, .doc .cmd code.language-powershell { white-space: pre-wrap; overflow-wrap: anywhere; }
   .dresults { left: var(--gutter); right: var(--gutter); width: auto; }
 }
 @media (min-width: 900px) {

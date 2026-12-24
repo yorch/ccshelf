@@ -1,6 +1,6 @@
 # Is ccshelf safe? For security reviewers
 
-This page is for the person who must approve ccshelf for a team. It gives the facts in one place: what ccshelf writes, which hosts it contacts, which programs it starts, what an organization can control, and what it cannot.
+This page is for the person who must decide if ccshelf is safe to install at work. It gives the facts in one place: what ccshelf writes, which hosts it contacts, which programs it starts, what an organization can control, and what it cannot.
 
 ## The short answer
 
@@ -29,7 +29,9 @@ Some commands also write where you point them:
 - `compile`, `catalog init` and `catalog build` write into the org data repo or the output directory.
 - `shell-init --write-cmd-shims` writes `.cmd` files into the directory that you name.
 
-ccshelf does not write `~/.claude` or `~/.claude.json` itself. There is one way in which it causes a change there. `ccshelf run --install-missing` runs `claude plugin install` after a confirmation (or with `--yes`), and Claude Code then changes its settings and plugin cache.
+### Does ccshelf change settings.json?
+
+ccshelf itself never writes `~/.claude/settings.json`, any other file in `~/.claude`, or `~/.claude.json`. There is one way in which it causes a change there. `ccshelf run --install-missing` runs `claude plugin install` after a confirmation (or with `--yes`), and Claude Code then changes its settings and plugin cache.
 
 Generated settings hold only a fixed list of keys. A profile cannot write permissions, hooks, authentication or endpoint settings. [Security and policy](../design/security.md#security-requirements-sr1-to-sr5) has the list.
 
@@ -66,7 +68,7 @@ ccshelf starts each program directly, without a shell. The MCP servers and hooks
 |---|---|---|
 | Review of profiles, prompts and MCP servers | `CODEOWNERS` and branch rules of your org data repo | Decides what developers can be asked to trust |
 | Pins | `ref` in the configuration of the user | A tag or commit. Trust is bound to the commit and the content, so a moved tag cannot change a profile that the user trusted. Before the first trust, ccshelf follows the tag (see "Known limits") |
-| Protected plugins and MCP servers | `[protect]` in `ccshelf.toml` of your org data repo | No profile turns them off while the user has your source configured and ccshelf can read it. If ccshelf cannot read it, the lists that the user trusted before still apply. Without an earlier trust or a cached copy, there is no protection, and ccshelf prints a warning |
+| Protected plugins and MCP servers | `[protect]` in `ccshelf.toml` of your org data repo | No profile turns them off while the user has your source configured and ccshelf can read it. If ccshelf cannot read it, the lists that the user trusted before still apply. Without an earlier trust or a cached copy, there is no protection. Commands still work, and ccshelf prints a warning (see "Known limits") |
 | `on_blocked = "fail"` | `[policy]` in a profile | ccshelf refuses to start (exit code 3) when it can see that managed policy blocks something the profile needs. The default `warn` starts without it |
 | Managed settings of Claude Code | Your device management | The only real enforcement. It covers sessions with and without ccshelf |
 
@@ -108,6 +110,7 @@ Therefore, do not use `[protect]` as your only audit control. Force the audit pl
 - The trust review does **not** list the hooks, MCP servers and programs inside a plugin. It names the plugin only. Review plugins in the marketplace repository.
 - A pin of the org data repo does not pin the installed plugins. Claude Code installs and updates them from the marketplace.
 - Protection can change without a question when the user trusts no profile of your source. Then each run reads `[protect]` from the commit that the tag or branch names at that time. The comparison of `config source pin` covers only the commit that it names. Pin a full commit id, or block tag updates in the repository.
+- An unreachable source does not stop ccshelf. If it was never downloaded on this machine, nothing is known about its protected plugins. `run` then starts your other profiles **without its protection** and prints a warning on stderr. To check a machine first, use `ccshelf ls --refresh`. After v0.11.2, it exits 1 when it cannot refresh or read a source.
 - An MCP command such as `npx -y some-package` runs what the package registry serves. Pin the version in the command.
 - Policy detection is best effort. ccshelf reports what it cannot tell as unknown, and `on_blocked = "fail"` does not stop on unknown.
 - Default-deny works at launch. A plugin that somebody installs during a session can load in it.

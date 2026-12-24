@@ -418,6 +418,10 @@ ul, ol, dl { margin: 0; padding: 0; }
   }
   .bar, .skip, .copy, .picker, .cat-tools { display: none !important; }
   .bar, .sec-head { position: static; }
+  /* browsers leave out backgrounds: a filled box needs a border and dark text, and a drawn line must ask for its color */
+  .btn { background: transparent; color: var(--accent); border: 1.5px solid var(--accent); }
+  .node-term { border-color: var(--ink); }
+  .arrow, .tape, .tape::before, .tape::after { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .cmd, .term { border: 1px solid #888; }
   .term { border-radius: 0; }
   .term .p, .term-warn { color: #000; }

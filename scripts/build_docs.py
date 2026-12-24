@@ -154,7 +154,10 @@ NW_CELL = re.compile(r"^([A-Z]-\d+|\d{4}-\d{2}-\d{2})$")
 RESERVED_IDS = {
     "main", "docnav", "docs-q", "docs-list", "docs-status", "docs-results", "docs-note", "docs-more", "site-nav", "menu-toggle", "dsearch", "theme-toggle", "toc", "top", "repo",
 }
+# Characters of a section in the search index. Guides and reference (KINDS 0 and 1) hold the answers of a
+# user, so their text is complete in practice; the longer notes and records keep only their start.
 SECTION_TEXT_CAP = 420
+USER_TEXT_CAP = 8000
 ROW_TEXT_CAP = 320
 
 
@@ -433,6 +436,7 @@ class Builder:
         p.title = html_text(self.inline(strip_markers(title_raw), p))
         p.h1_html = self.inline(title_raw, p)
         p.sections = [["", "", ""]]
+        cap = USER_TEXT_CAP if KINDS.get(p.group, 0) < 2 else SECTION_TEXT_CAP
         self.code_n = 0
         parts: list[str] = []
         if p.out == "index.html":
@@ -450,10 +454,10 @@ class Builder:
             parts.append(frag)
             if len(p.rows) == before:  # a table whose rows are indexed one by one is not repeated in the section
                 sec = p.sections[-1]
-                sec[2] = (sec[2] + " " + html_text(frag)).strip() if len(sec[2]) < SECTION_TEXT_CAP * 2 else sec[2]
+                sec[2] = (sec[2] + " " + html_text(frag)).strip() if len(sec[2]) < cap * 2 else sec[2]
         p.html = "\n".join(x for x in parts if x)
         for sec in p.sections:
-            sec[2] = clip(sec[2], SECTION_TEXT_CAP)
+            sec[2] = clip(sec[2], cap)
         p.first_text = ""
         for b in blocks:
             if b[0] == "p":
