@@ -127,8 +127,8 @@ func (d *detector) interpret(doc map[string]any) {
 			warn("pluginSuggestionMarketplaces", "an array")
 		}
 	}
-	p.DeniedMcpServers = d.serverRules(doc, "deniedMcpServers", false)
-	p.AllowedMcpServers = d.serverRules(doc, "allowedMcpServers", true)
+	p.DeniedMcpServers, p.mcpDeny = d.serverRules(doc, "deniedMcpServers", false)
+	p.AllowedMcpServers, p.mcpAllow = d.serverRules(doc, "allowedMcpServers", true)
 	if v, ok := doc["managedMcpServers"]; ok && v != nil {
 		if m, ok := v.(map[string]any); ok {
 			p.ManagedMcpServers = []string{}
@@ -179,7 +179,14 @@ func redactMarketplace(m map[string]any) MarketplaceSource {
 			if f == "url" || kind == "git" || kind == "url" {
 				ref = redactURL(s)
 			}
-			return MarketplaceSource{Kind: kind, Ref: ref}
+			mm := &marketMatch{raw: s}
+			if kind == "github" || kind == "git" {
+				mm.ref, _ = m["ref"].(string)
+				if f != "path" {
+					mm.path, _ = m["path"].(string)
+				}
+			}
+			return MarketplaceSource{Kind: kind, Ref: ref, match: mm}
 		}
 	}
 	return MarketplaceSource{Kind: kind}
@@ -208,22 +215,24 @@ func redactURL(s string) string {
 // serverRules reads an MCP allow or deny list. A value that is not an array
 // is, for the allowlist (failEmpty), enforced as an empty list that admits
 // nothing, and otherwise dropped. Entries that are not valid rules (wrong
-// types, missing field) are stripped and counted in one warning.
-func (d *detector) serverRules(doc map[string]any, key string, failEmpty bool) []ServerRule {
+// types, missing field) are stripped and counted in one warning. The second
+// result holds the full values, for matching only.
+func (d *detector) serverRules(doc map[string]any, key string, failEmpty bool) ([]ServerRule, []mcpRule) {
 	v, ok := doc[key]
 	if !ok || v == nil {
-		return nil
+		return nil, nil
 	}
 	l, ok := v.([]any)
 	if !ok {
 		if failEmpty {
 			d.p.Warnings = append(d.p.Warnings, fmt.Sprintf("managed key %s should be an array, so ccshelf enforces it as an empty allowlist (fail closed)", key))
-			return []ServerRule{}
+			return []ServerRule{}, nil
 		}
 		d.p.Warnings = append(d.p.Warnings, fmt.Sprintf("managed key %s should be an array, so ccshelf ignores the value", key))
-		return nil
+		return nil, nil
 	}
 	out := []ServerRule{} // non-nil: an empty allowlist blocks everything
+	var full []mcpRule
 	dropped := 0
 	for _, e := range l {
 		r, ok := serverRule(e)
@@ -232,11 +241,14 @@ func (d *detector) serverRules(doc map[string]any, key string, failEmpty bool) [
 			continue
 		}
 		out = append(out, r)
+		if mr, ok := newMCPRule(e); ok {
+			full = append(full, mr)
+		}
 	}
 	if dropped > 0 {
 		d.p.Warnings = append(d.p.Warnings, fmt.Sprintf("managed key %s: ccshelf ignores %d entr%s that are not valid rules (need a string serverName, serverUrl or a serverCommand array)", key, dropped, plural(dropped)))
 	}
-	return out
+	return out, full
 }
 
 func plural(n int) string {

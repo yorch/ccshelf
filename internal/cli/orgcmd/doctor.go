@@ -7,16 +7,17 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/yorch/ccshelf/internal/analytics"
+	"github.com/yorch/ccshelf/internal/cache"
 	"github.com/yorch/ccshelf/internal/catalog"
 	"github.com/yorch/ccshelf/internal/claude"
 	"github.com/yorch/ccshelf/internal/cli/clicore"
+	"github.com/yorch/ccshelf/internal/config"
 	"github.com/yorch/ccshelf/internal/doctor"
 	"github.com/yorch/ccshelf/internal/marketplace"
 	"github.com/yorch/ccshelf/internal/policy"
@@ -74,7 +75,8 @@ marketplace does not list, and plugins that need platform review.
 
 The command skips the checks that need more input and lists them as skipped.
 It never passes them silently. These flags give the input:
-  - --installed reads 'claude plugin list' (read only). It uses the account
+  - --installed reads 'claude plugin list' (read only). With --policy, it can
+    also read 'claude plugin marketplace list' (read only). It uses the account
     from --account, CLAUDE_CONFIG_DIR or default_account, in that order.
   - --usage-file reads an OpenTelemetry JSONL export.
   - --usage-api asks the Enterprise Analytics API. It needs the admin key in
@@ -86,12 +88,14 @@ It never passes them silently. These flags give the input:
     bypassed) and prints the capability matrix.
 
 With --policy, the command checks the needs of every profile against the
-policy that it could read. The needs are extra MCP servers, strict MCP,
-dropping user settings, a system prompt file, hiding claude.ai connectors, and
-the marketplaces of its plugins. The exit code is 3 when the policy blocks
-something a profile needs (POL002, POL005, POL006). A feature whose state is
-unknown is a warning, never a failure. A policy that exists but could not be
-read is a warning. It gives exit code 3 only with --strict.
+policy that it could read. The needs are its MCP servers, strict MCP, dropping
+user settings, a system prompt file, hiding claude.ai connectors, and the
+marketplaces of its plugins. The exit code is 3 when the policy blocks something
+a profile needs (POL002, POL005, POL006). A need whose state is unknown is a
+warning (POL007), never a failure. The marketplace lists match the source of a
+marketplace. Add --installed, so that ccshelf asks claude for that source. A
+policy that exists but could not be read is a warning. It gives exit code 3 only
+with --strict.
 
 The exit code is 1 for error findings, and when the directory is not an org
 data repo (its marketplace file cannot be read).
@@ -173,14 +177,7 @@ func runDoctor(ctx context.Context, c *clicore.Context, r *repo, o doctorOptions
 			Abstract: len(m.Plugins.Include) == 0, HideConnectors: hide, StrictMCP: strict,
 		}
 		views = append(views, v)
-		// The same needs the launcher hands to policy.Matrix.Plan.
-		profs = append(profs, policyProfile{view: v, onBlocked: m.Policy.OnBlocked, needs: policy.Needs{
-			ExtraMCPServers:        strict || len(res.MCP) > 0,
-			StrictMCPConfig:        strict,
-			DropUserSettingSources: !m.InheritsUserSettings(),
-			AppendSystemPromptFile: len(res.Prompt) > 0,
-			HideConnectors:         hide,
-		}})
+		profs = append(profs, policyProfile{view: v, onBlocked: m.Policy.OnBlocked, needs: clicore.PolicyNeeds(res, c.GOOS)})
 	}
 	in := doctor.Input{
 		Catalog: cat, Lint: lrep, Profiles: views, Org: r.cfg,
@@ -223,7 +220,18 @@ func runDoctor(ctx context.Context, c *clicore.Context, r *repo, o doctorOptions
 			return fmt.Errorf("reading managed policy: %w", err)
 		}
 		matrix = policy.Evaluate(pol, in.Installed)
-		pf := policyFindings(pol, matrix, profs, o.strict)
+		var ids []string
+		for _, p := range profs {
+			ids = append(ids, p.needs.Plugins...)
+		}
+		if o.installed && matrix.NeedsMarketplaces(ids) {
+			list, err := listMarketplaces(ctx, c)
+			if cerr := ctx.Err(); cerr != nil {
+				return fmt.Errorf("listing marketplaces: %w", cerr)
+			}
+			matrix.SetMarketplaces(list, err)
+		}
+		pf := policyFindings(pol, matrix, profs, o.strict, o.installed)
 		in.Policy = append(in.Policy, pf...)
 		for _, f := range pf {
 			if f.Severity == doctor.Error {
@@ -252,7 +260,7 @@ func runPolicyOnly(ctx context.Context, c *clicore.Context, o doctorOptions) err
 		return fmt.Errorf("reading managed policy: %w", err)
 	}
 	matrix := policy.Evaluate(pol, in.Installed)
-	in.Policy = policyFindings(pol, matrix, nil, o.strict)
+	in.Policy = policyFindings(pol, matrix, nil, o.strict, o.installed)
 	blocked := false
 	for _, f := range in.Policy {
 		blocked = blocked || f.Severity == doctor.Error
@@ -268,25 +276,13 @@ func runPolicyOnly(ctx context.Context, c *clicore.Context, o doctorOptions) err
 // default_account). No profile applies here. The result is never nil, so
 // "none installed" differs from "not read".
 func listInstalled(ctx context.Context, c *clicore.Context) ([]claude.Plugin, error) {
-	cfg, _, err := c.LoadConfig()
-	if err != nil {
-		return nil, fmt.Errorf("--installed: %w", err)
-	}
-	choice, extra, err := c.AccountEnv(cfg, "")
+	bin, env, choice, err := claudeCommand(c)
 	if err != nil {
 		return nil, err
 	}
 	c.PrintAccountNotes(choice)
-	override := c.G.ClaudePath
-	if override == "" {
-		override = cfg.Claude.Path
-	}
-	bin, err := claude.Locate(override)
-	if err != nil {
-		return nil, fmt.Errorf("--installed: %w", err)
-	}
 	wd, _ := c.Getwd()
-	got, err := claude.ListInstalled(ctx, bin, wd, claude.Env(c.Environ(), extra))
+	got, err := claude.ListInstalled(ctx, bin, wd, env)
 	if err != nil {
 		return nil, fmt.Errorf("--installed: %w", err)
 	}
@@ -294,6 +290,41 @@ func listInstalled(ctx context.Context, c *clicore.Context) ([]claude.Plugin, er
 		got = []claude.Plugin{}
 	}
 	return got, nil
+}
+
+// listMarketplaces lists the marketplaces under the same account. Like run, it
+// uses the cache directory, because a project must not add a marketplace (SR3).
+func listMarketplaces(ctx context.Context, c *clicore.Context) ([]claude.Marketplace, error) {
+	bin, env, _, err := claudeCommand(c)
+	if err != nil {
+		return nil, err
+	}
+	dir, err := cache.Dir()
+	if err != nil {
+		return nil, err
+	}
+	return claude.ListMarketplaces(ctx, bin, dir, env)
+}
+
+// claudeCommand returns the claude binary and environment for --installed.
+func claudeCommand(c *clicore.Context) (bin string, env []string, choice config.AccountChoice, err error) {
+	cfg, _, err := c.LoadConfig()
+	if err != nil {
+		return "", nil, choice, fmt.Errorf("--installed: %w", err)
+	}
+	choice, extra, err := c.AccountEnv(cfg, "")
+	if err != nil {
+		return "", nil, choice, err
+	}
+	override := c.G.ClaudePath
+	if override == "" {
+		override = cfg.Claude.Path
+	}
+	bin, err = claude.Locate(override)
+	if err != nil {
+		return "", nil, choice, fmt.Errorf("--installed: %w", err)
+	}
+	return bin, claude.Env(c.Environ(), extra), choice, nil
 }
 
 // finishDoctor prints the report (and the capability matrix when there is one)
@@ -413,44 +444,17 @@ func neededFeatures(n policy.Needs) []policy.FeatureID {
 	return out
 }
 
-// marketplaceBlocked decides from evidence whether managed policy keeps the
-// named marketplace out. It knows a marketplace by the source that
-// extraKnownMarketplaces gives it, so a marketplace policy does not describe
-// is never called blocked.
-func marketplaceBlocked(pol *policy.Policy, name string) (bool, string) {
-	if pol.StrictKnownMarketplaces != nil && len(pol.StrictKnownMarketplaces) == 0 {
-		return true, "strictKnownMarketplaces is empty, which allows no marketplace"
-	}
-	src, known := pol.ExtraKnownMarketplaces[name]
-	if !known {
-		return false, ""
-	}
-	for _, b := range pol.BlockedMarketplaces {
-		if b == src {
-			return true, "its source is listed in blockedMarketplaces"
-		}
-	}
-	if len(pol.StrictKnownMarketplaces) > 0 {
-		for _, a := range pol.StrictKnownMarketplaces {
-			if a == src || strings.HasSuffix(a.Kind, "Pattern") {
-				return false, "" // allowed, or a pattern this check does not evaluate
-			}
-		}
-		return true, "its source is not among strictKnownMarketplaces"
-	}
-	return false, ""
-}
-
 // policyFindings turns the detected policy into doctor findings.
 //
 // Errors (exit code 3) are a profile that includes a plugin the policy turns
-// off (POL002), a profile that needs a launcher feature the policy blocks
-// (POL005, from policy.Matrix.Plan) and a profile whose plugins come from a
-// marketplace the policy blocks (POL006). A policy that exists but could not
-// be read is a warning (POL001) and an error only when strict is set. A needed
-// feature whose state is unknown is a warning (POL007), never a failure.
+// off (POL002), a profile that needs a launcher feature or an MCP server the
+// policy blocks (POL005, from policy.Matrix.Plan) and a profile whose plugins
+// come from a marketplace the policy blocks (POL006). A policy that exists but
+// could not be read is a warning (POL001) and an error only when strict is set.
+// A needed feature, server or marketplace whose state is unknown is a warning
+// (POL007), never a failure.
 // Masking attempts on forced plugins are warnings and notes.
-func policyFindings(pol *policy.Policy, m *policy.Matrix, profs []policyProfile, strict bool) []doctor.Finding {
+func policyFindings(pol *policy.Policy, m *policy.Matrix, profs []policyProfile, strict, installed bool) []doctor.Finding {
 	var out []doctor.Finding
 	if pol.Unreadable {
 		sev := doctor.Warning
@@ -498,14 +502,22 @@ func policyFindings(pol *policy.Policy, m *policy.Matrix, profs []policyProfile,
 		if v.Abstract {
 			continue // a base profile is never launched
 		}
-		out = append(out, needFindings(m, p)...)
-		out = append(out, marketplaceFindings(pol, v)...)
+		out = append(out, needFindings(m, p, installed)...)
 	}
 	return out
 }
 
+// notLoaded says what the launcher does about a blocked server or marketplace.
+func notLoaded(p policyProfile, warn string) string {
+	if p.onBlocked == profile.OnBlockedFail {
+		return "the launcher refuses to start the profile (policy.on_blocked = \"fail\")"
+	}
+	return warn
+}
+
 // needFindings checks one profile's launcher needs with Matrix.Plan.
-func needFindings(m *policy.Matrix, p policyProfile) []doctor.Finding {
+// installed says that the command asked claude what is installed.
+func needFindings(m *policy.Matrix, p policyProfile, installed bool) []doctor.Finding {
 	var out []doctor.Finding
 	applied, err := m.Plan(p.needs, "warn")
 	if err != nil {
@@ -525,6 +537,36 @@ func needFindings(m *policy.Matrix, p policyProfile) []doctor.Finding {
 			Hint:    "change the profile so it does not need this feature. Policy cannot be overridden",
 		})
 	}
+	for _, v := range applied.BlockedServers {
+		out = append(out, doctor.Finding{
+			Severity: doctor.Error, Code: codePolicyNeedBlocked, Check: checkPolicy, Profile: p.view.Name,
+			Message: fmt.Sprintf("profile %s adds MCP server %s, which managed policy blocks (%s), so %s", p.view.Name, v.Name, v.Reason, notLoaded(p, "the server does not load")),
+			Hint:    "remove the server from the profile, or ask your administrator. Policy cannot be overridden",
+		})
+	}
+	for _, v := range applied.UnknownServers {
+		out = append(out, doctor.Finding{
+			Severity: doctor.Warning, Code: codePolicyNeedUnknown, Check: checkPolicy, Profile: p.view.Name,
+			Message: fmt.Sprintf("profile %s adds MCP server %s, which managed policy may block (state unknown): %s", p.view.Name, v.Name, v.Reason),
+		})
+	}
+	for _, v := range applied.BlockedMarketplaces {
+		out = append(out, doctor.Finding{
+			Severity: doctor.Error, Code: codePolicyMarketplace, Check: checkPolicy, Profile: p.view.Name,
+			Message: fmt.Sprintf("profile %s includes %s from marketplace %s, which managed policy blocks (%s), so %s", p.view.Name, strings.Join(v.Plugins, ", "), v.Name, v.Reason, notLoaded(p, "these plugins do not load")),
+			Hint:    "use plugins from an allowed marketplace. Policy cannot be overridden",
+		})
+	}
+	for _, v := range applied.UnknownMarketplaces {
+		f := doctor.Finding{
+			Severity: doctor.Warning, Code: codePolicyNeedUnknown, Check: checkPolicy, Profile: p.view.Name,
+			Message: fmt.Sprintf("profile %s includes %s from marketplace %s, which managed policy may block (state unknown): %s", p.view.Name, strings.Join(v.Plugins, ", "), v.Name, v.Reason),
+		}
+		if !installed {
+			f.Hint = "add --installed, so that ccshelf asks claude where the marketplace comes from"
+		}
+		out = append(out, f)
+	}
 	// Features that are unknown for the same reason share one finding.
 	var reasons []string
 	byReason := map[string][]string{}
@@ -541,33 +583,6 @@ func needFindings(m *policy.Matrix, p policyProfile) []doctor.Finding {
 			Severity: doctor.Warning, Code: codePolicyNeedUnknown, Check: checkPolicy, Profile: p.view.Name,
 			Message: fmt.Sprintf("profile %s needs %s, which managed policy may block (state unknown): %s", p.view.Name, strings.Join(byReason[reason], ", "), reason),
 		})
-	}
-	return out
-}
-
-// marketplaceFindings reports plugins of a profile that come from a
-// marketplace managed policy blocks.
-func marketplaceFindings(pol *policy.Policy, v doctor.ProfileView) []doctor.Finding {
-	byMarket := map[string][]string{}
-	for _, id := range v.Plugins {
-		if i := strings.LastIndex(id, "@"); i >= 0 && i < len(id)-1 {
-			byMarket[id[i+1:]] = append(byMarket[id[i+1:]], id)
-		}
-	}
-	names := make([]string, 0, len(byMarket))
-	for n := range byMarket {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	var out []doctor.Finding
-	for _, n := range names {
-		if bad, why := marketplaceBlocked(pol, n); bad {
-			out = append(out, doctor.Finding{
-				Severity: doctor.Error, Code: codePolicyMarketplace, Check: checkPolicy, Profile: v.Name,
-				Message: fmt.Sprintf("profile %s includes %s from marketplace %s, which managed policy blocks (%s)", v.Name, strings.Join(byMarket[n], ", "), n, why),
-				Hint:    "use plugins from an allowed marketplace. Policy cannot be overridden",
-			})
-		}
 	}
 	return out
 }

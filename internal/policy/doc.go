@@ -6,8 +6,8 @@
 // never tries to bypass a restriction. A source that exists but cannot be
 // read, or is malformed, is reported as Unknown plus a Warning and is never
 // silently treated as "no policy". Only key names and typed, redacted fields
-// are kept. Values that could be secrets (headers, URLs with credentials,
-// command arguments) are never stored or printed.
+// are exported or printed. The full MCP rules and marketplace addresses, which
+// can hold a secret, stay in unexported fields that only the matching reads.
 //
 // # Sources and precedence
 //
@@ -136,7 +136,18 @@
 // are disabled. When allowedMcpServers, allowManagedMcpServersOnly or
 // deniedMcpServers filter servers (they also filter --mcp-config servers and
 // --strict-mcp-config does not bypass them), the AddMCPConfig reason names
-// them and Plan warns when a profile adds servers.
+// them.
+//
+// # MCP servers and marketplaces of a profile
+//
+// Plan also judges each MCP server and each marketplace that a profile needs
+// (match.go). run and doctor share this evaluation. The rules come from
+// https://code.claude.com/docs/en/managed-mcp ("Match servers by URL, command,
+// or name", "How a server is evaluated") and
+// https://code.claude.com/docs/en/plugins/org ("Restrict what users can
+// install"), read on 2026-12-24. See docs/design/security.md. A verdict that
+// the documentation or the visible data does not decide is Unknown: Plan warns
+// and never fails on it.
 //
 // # Platform notes
 //
