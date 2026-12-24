@@ -76,7 +76,8 @@
 // and size limit. This package reads it from the object store first, because
 // its profiles.dir and profiles.mcp_registry say what is watched. If it does
 // not parse, Prepare fails with an error that wraps orgconfig.ErrInvalid.
-// PrepareCached never contacts the remote.
+// PrepareCached never contacts the remote. PrepareAside fetches without a
+// change to the cache, for a command that only compares ("config source pin").
 //
 // # Process hygiene
 //
