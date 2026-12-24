@@ -88,7 +88,7 @@ On Windows, ccshelf needs `claude.exe` and cannot run a `.cmd` or `.bat` shim.
 
 ### Missing plugins
 
-A profile chooses plugins. It does not install them. When a plugin of the profile is not installed, `ccshelf run` warns and prints the `/plugin install` command. To let ccshelf install the plugins, add `--install-missing`:
+A profile chooses plugins. It does not install them. When a plugin of the profile is not installed, `ccshelf run` warns and prints the commands that install it. When its marketplace is not added, the warning starts with the `/plugin marketplace add` command. To let ccshelf install the plugins, add `--install-missing`:
 
 ```sh
 ccshelf run --install-missing sre-night                          # print the commands, ask, install all missing plugins

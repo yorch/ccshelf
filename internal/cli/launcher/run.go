@@ -461,12 +461,12 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 		}
 	}
 	if len(res.Missing) > 0 {
-		for _, id := range res.Missing {
-			if validPluginID(id) {
-				warn("plugin %s is in the profile but not installed. Install it inside Claude Code with: /plugin install %s", id, id)
-			} else {
-				warn("plugin %q is in the profile but not installed (and is not a valid plugin id)", ui.SanitizeLine(id))
-			}
+		advice, err := s.missingAdvice(ctx, bin, r, res.Missing)
+		if err != nil {
+			return nil, err
+		}
+		for _, a := range advice {
+			warn("%s", a)
 		}
 		if canPrompt(cc) && !yes {
 			ok, err := cc.Prompt.Confirm(ctx, "Some plugins of the profile are not installed. Start anyway?", true)
