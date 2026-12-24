@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/yorch/ccshelf/internal/testutil"
+	"github.com/yorch/ccshelf/internal/ui"
 )
 
 // marketplacesAre makes the fake claude list these marketplaces.
@@ -95,4 +96,37 @@ func TestMissingPluginWhenTheMarketplaceListFails(t *testing.T) {
 	t.Setenv("FAKE_CLAUDE_MARKETPLACES_FAIL", "1")
 	h.mustRun("run", "--yes", "mine")
 	wantErrText(t, h, []string{"cannot tell whether marketplace acme is added", "ccshelf run --install-missing mine"}, []string{"acme is not added"})
+}
+
+func TestNextCommandAfterInitSourceAddAndTrust(t *testing.T) {
+	src := []string{"--git-url", fakeURL, "--ref", "v1.0.0"}
+	next := []string{"ccshelf ls", "ccshelf trust <profile>"}
+
+	h := newHarness(t)
+	h.mustRun(append([]string{"--no-interactive", "init"}, src...)...)
+	wantErrText(t, h, next, nil)
+
+	h = newHarness(t)
+	h.mustRun("--no-interactive", "init")
+	wantErrText(t, h, nil, []string{"Next, "}) // no source, nothing to trust
+	h.mustRun(append([]string{"--no-interactive", "config", "source", "add"}, src...)...)
+	wantErrText(t, h, next, nil)
+
+	h = newHarness(t)
+	h.mustRun("--no-interactive", "init")
+	h.mustRun(append([]string{"--json", "config", "source", "add"}, src...)...)
+	if all := h.out.String() + h.errb.String(); strings.Contains(all, "Next, ") {
+		t.Errorf("--json prints the next command:\n%s", all)
+	}
+
+	h = newHarness(t)
+	h.useFakeGit(newRemote(h))
+	trustSeo(t, h)
+	wantErrText(t, h, []string{"ccshelf run seo"}, nil)
+	h.mustRun("trust", "seo") // already trusted
+	wantErrText(t, h, []string{"ccshelf run seo"}, nil)
+	h.mustRun("trust", "seo", "--revoke")
+	h.prompt = ui.NewScripted("yes")
+	h.mustRun("trust", "seo")
+	wantErrText(t, h, []string{"ccshelf run seo"}, nil)
 }

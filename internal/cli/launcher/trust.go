@@ -99,6 +99,7 @@ func (l *launcher) trustProfile(ctx context.Context, cc *clicore.Context, name, 
 				"%s is already trusted at closure %s, and nothing changed", ui.SanitizeLine(name), v.Hash))
 		}
 		okf(cc, "%s is already trusted (closure %s)", name, v.Hash)
+		printNext(cc, "start it", commandLine(cc, "run", name))
 		return nil
 	}
 	if v.Problem != "" {
@@ -120,6 +121,7 @@ func (l *launcher) trustProfile(ctx context.Context, cc *clicore.Context, name, 
 			return ui.Failure(fmt.Errorf("recording trust: %w", err))
 		}
 		okf(cc, "trusted %s (closure %s)", name, v.Hash)
+		printNext(cc, "start it", commandLine(cc, "run", name))
 		return nil
 	}
 	if !canPrompt(cc) {
@@ -142,6 +144,7 @@ func (l *launcher) trustProfile(ctx context.Context, cc *clicore.Context, name, 
 		rec.Flag("--accept", v.Hash)
 		printEquivalent(cc, rec)
 	}
+	printNext(cc, "start it", commandLine(cc, "run", name))
 	return nil
 }
 
@@ -265,6 +268,9 @@ func (l *launcher) trustProject(ctx context.Context, cc *clicore.Context, accept
 		rec.Bool("--project")
 		rec.Flag("--accept", hash)
 		printEquivalent(cc, rec)
+	}
+	if cfg.Trust.TrustProjectProfiles {
+		printNext(cc, "review a profile of the folder before you run it", commandLine(cc, "trust")+" <profile>")
 	}
 	return nil
 }
