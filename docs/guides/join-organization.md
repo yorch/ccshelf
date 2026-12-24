@@ -110,6 +110,11 @@ ccshelf trust frontend
 
 `1` is the number of the source in `ccshelf config source ls`. ccshelf downloads the new version and checks it. If the version does not exist, nothing changes. If the new version protects fewer plugins, ccshelf names them and asks you to confirm.
 
+**If the host cannot be reached**, ccshelf cannot make this check. It then asks you to confirm, or stops and asks for `--yes`. The best answer is no: nothing changes and the version that you trust still runs. Check your network or VPN, and run the command again later.
+
+- `--yes` accepts the change without the check. You then do not see a mistyped version or a lost protection.
+- `--offline` does not try the network at all. It is for a machine that never reaches the host.
+
 **With a branch** (`--branch`), `run` looks for a new commit at most once a day. In a terminal it shows what changed and asks. If you say no, your session starts with the version that you trusted before.
 
 ## 7. When ccshelf asks for trust again
@@ -148,7 +153,7 @@ ccshelf trust my-frontend
 | `needs trust` and exit code 4 | Run `ccshelf trust <profile>` in a terminal |
 | `profile not found` | Run `ccshelf ls`. If the source has a warning, check the URL and your git access |
 | The source cannot be reached | Test with `git ls-remote <url>`. A profile that you trusted before still runs without a network |
-| You want to leave | Run `ccshelf config source rm 1`, or see [Uninstall ccshelf](uninstall.md) |
+| You want to leave | Run `ccshelf config source rm 1`. Your personal profiles that extend a profile of the organization then stop working. Delete them, or remove the `extends` line with `ccshelf edit <profile>`. To remove everything, see [Uninstall ccshelf](uninstall.md) |
 
 ## Related pages
 
