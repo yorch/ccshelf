@@ -52,6 +52,7 @@ Command set and the interactive and flag-based interaction model (R6).
    - It reads the configuration, local directory sources and a trusted project folder only. It does not fetch, prompt or write.
    - It does not offer the profiles of `git` or `plugin` sources.
    - An error gives no candidates.
+   - The bash script uses the bash-completion package when it is loaded. Without the package, the script reads the words itself, so it also works on a minimal system and in the bash 3.2 of macOS.
 10. **Command groups.** A group such as `account` or `config source` prints its help when it has no argument. An unknown subcommand exits 2.
 
 ### JSON output

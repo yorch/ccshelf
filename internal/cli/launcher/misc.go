@@ -1,9 +1,11 @@
 package launcher
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"path/filepath"
 	"strings"
 
@@ -32,9 +34,19 @@ func (l *launcher) versionCmd() *cobra.Command {
 
 func (l *launcher) completionCmd() *cobra.Command {
 	c := &cobra.Command{
-		Use:       "completion <bash|zsh|fish|powershell>",
-		Short:     "Print a shell completion script",
-		Long:      "Print a completion script generated from the command definitions, for bash, zsh, fish or PowerShell.",
+		Use:   "completion <bash|zsh|fish|powershell>",
+		Short: "Print a shell completion script",
+		Long: `Print a completion script generated from the command definitions, for bash,
+zsh, fish or PowerShell. Load it from the startup file of your shell:
+
+  source <(ccshelf completion bash)                              bash 4 or later
+  eval "$(ccshelf completion bash)"                              bash 3.2 (macOS)
+  source <(ccshelf completion zsh)                               zsh, after compinit
+  ccshelf completion fish | source                               fish
+  ccshelf completion powershell | Out-String | Invoke-Expression
+
+The bash script uses the bash-completion package when it is loaded, and works
+without it.`,
 		ValidArgs: []string{"bash", "zsh", "fish", "powershell"},
 		Args:      cobra.MaximumNArgs(1),
 	}
@@ -47,7 +59,7 @@ func (l *launcher) completionCmd() *cobra.Command {
 		var err error
 		switch args[0] {
 		case "bash":
-			err = root.GenBashCompletionV2(out, true)
+			err = bashCompletion(root, out)
 		case "zsh":
 			err = root.GenZshCompletion(out)
 		case "fish":
@@ -63,6 +75,48 @@ func (l *launcher) completionCmd() *cobra.Command {
 		return nil
 	})
 	return c
+}
+
+// packageCall is the line of the script of cobra that needs the bash-completion
+// package. Without the package, bash prints an error at each Tab.
+const packageCall = "    _get_comp_words_by_ref \"$@\" cur prev words cword\n"
+
+// packageFree replaces packageCall. Without the package, it reads the words from
+// the variables of bash. Bash splits a word at "=" and ":", so it joins those
+// parts again when no space is between them.
+const packageFree = `    if declare -F _get_comp_words_by_ref >/dev/null 2>&1; then
+        _get_comp_words_by_ref "$@" cur prev words cword
+        return
+    fi
+    local i w rest last="" line="${COMP_LINE:0:COMP_POINT}"
+    words=()
+    for ((i = 0; i <= COMP_CWORD; i++)); do
+        w="${COMP_WORDS[i]}"
+        rest="${line#"${line%%[![:space:]]*}"}"
+        # The cursor can be inside the last word.
+        ((i == COMP_CWORD)) && [[ "$w" == "$rest"* ]] && w="$rest"
+        if ((i > 0)) && [[ "$rest" == "$line" && ( "$w" == [=:]* || "$last" == *[=:] ) ]]; then
+            words[${#words[@]}-1]+="$w"
+        else
+            words+=("$w")
+        fi
+        line="${rest#"$w"}"
+        last="$w"
+    done
+    cword=$((${#words[@]} - 1))
+    cur="${words[cword]}"
+    prev=""
+    ((cword > 0)) && prev="${words[cword-1]}"
+    return 0
+`
+
+func bashCompletion(root *cobra.Command, out io.Writer) error {
+	var b bytes.Buffer
+	if err := root.GenBashCompletionV2(&b, true); err != nil {
+		return err
+	}
+	_, err := io.WriteString(out, strings.Replace(b.String(), packageCall, packageFree, 1))
+	return err
 }
 
 func (l *launcher) shellInitCmd() *cobra.Command {
