@@ -8,10 +8,12 @@
    following a result. Results are plain links that take the real focus, so Tab works too, and the box is a
    search field, not a combobox. The result count is announced through a polite live region.
 
-   Matching: small words are ignored, a word matches its other forms and a few synonyms, and when no section
-   has every word the closest sections are shown and the list says so. Guides rank above design notes and
-   records for equal matches: the build writes the kind of each page into the index (KINDS in
-   scripts/build_docs.py). */
+   Matching: small words are ignored, and a word matches its other forms and a few synonyms. A rare word
+   counts for more than a common one, and a section counts for less when it misses a word. Guides rank above
+   design notes and records: the build writes the kind of each page into the index (KINDS in
+   scripts/build_docs.py). When sections have every word, only those are listed, with one exception: a guide
+   that scores higher is listed too, so that a chance match in a record does not hide the answer. When no
+   section has every word, the closest ones are listed and the list says so. */
 (function () {
   'use strict';
 
@@ -27,8 +29,8 @@
 
   /* Words of a question that say nothing about its subject. "ccshelf" is on every page. */
   var STOP = words('a about am an and any are as at be been but by can could did do does for from get had has have how i if in into ' +
-    'is it its just like me my of on or our please should so than that the their them then there these they this those to ' +
-    'us was we were what when where which while who why will with would you your ccshelf');
+    'go is it its just like me my of on or our please should so than that the their them then there these they this those to ' +
+    'turn us use was we were what when where which while who why will with work would you your ccshelf');
 
   /* Words that readers use for the same thing. A match through a synonym counts for less than the word itself. */
   var SYNONYMS = [
@@ -40,7 +42,11 @@
     ['org', 'organization', 'organisation', 'company', 'team'],
     ['change', 'modify', 'write'],
     ['settings', 'config', 'configuration'],
-    ['update', 'upgrade']
+    ['update', 'upgrade'],
+    ['off', 'disable', 'mask', 'hide'],
+    ['original', 'back', 'default', 'previous'],
+    ['login', 'account'],
+    ['two', 'multiple', 'several', 'second']
   ];
 
   /* Weight of a match by the kind of page, from the index: guides, then reference, design notes, records. */
@@ -124,9 +130,12 @@
     for (i = 0; i < kept.length; i++) {
       var term = [stem(kept[i])];
       term.raw = kept[i];
+      var file = /^([a-z]+)\.(?:json|toml|md)$/.exec(kept[i]); /* settings.json is also about settings */
+      if (file) term.push(stem(file[1]));
+      var word = term[term.length - 1];
       for (var g = 0; g < SYNONYMS.length; g++) {
         var group = SYNONYMS[g].map(stem);
-        if (group.indexOf(term[0]) === -1) continue;
+        if (group.indexOf(word) === -1) continue;
         for (var k = 0; k < group.length; k++) if (term.indexOf(group[k]) === -1) term.push(group[k]);
       }
       if (!out.some(function (t) { return t.indexOf(term[0]) !== -1; })) out.push(term);
@@ -159,23 +168,28 @@
     return best;
   }
 
-  /* Every entry with at least one term, the most matched terms first. When entries hold all the terms,
-     only those are results; otherwise "partial" says that they are the closest ones. */
+  /* The entries that match, best first. "partial" says that none has all the terms. */
   function search(list, q) {
-    var ts = terms(q), found = [], most = 0;
-    for (var i = 0; i < list.length; i++) {
-      var e = list[i], score = 0, n = 0;
-      for (var t = 0; t < ts.length; t++) {
-        var s = scoreTerm(e, ts[t]);
-        if (s) { n++; score += s; }
+    var ts = terms(q), found = [], df = ts.map(function () { return 0; }), all = 0, best = 0, i, t;
+    for (i = 0; i < list.length; i++) {
+      var each = [], n = 0;
+      for (t = 0; t < ts.length; t++) {
+        each.push(scoreTerm(list[i], ts[t]));
+        if (each[t]) { n++; df[t]++; }
       }
-      if (n) found.push({ e: e, n: n, score: score * e.kind, order: i });
-      if (n > most) most = n;
+      if (n) found.push({ e: list[i], n: n, each: each, score: 0, order: i });
     }
-    var partial = most < ts.length;
-    if (!partial) found = found.filter(function (h) { return h.n === most; });
-    found.sort(function (a, b) { return b.n - a.n || b.score - a.score || a.order - b.order; });
-    return { hits: found, partial: partial, marks: [].concat.apply([], ts) };
+    var weight = df.map(function (d) { return Math.log(1 + list.length / (d || 1)); });
+    var total = weight.reduce(function (a, b) { return a + b; }, 0);
+    found.forEach(function (h) {
+      var sum = 0, has = 0;
+      for (t = 0; t < ts.length; t++) if (h.each[t]) { sum += weight[t] * h.each[t]; has += weight[t]; }
+      h.score = sum * h.e.kind * Math.pow(has / total, 2);
+      if (h.n === ts.length) { all++; best = Math.max(best, h.score); }
+    });
+    if (all) found = found.filter(function (h) { return h.n === ts.length || (h.e.kind === KIND[0] && h.score > best); });
+    found.sort(function (a, b) { return b.score - a.score || a.order - b.order; });
+    return { hits: found, partial: !all, marks: [].concat.apply([], ts) };
   }
 
   /* The next marked word of the text: from its start to its end. */
