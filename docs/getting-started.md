@@ -66,8 +66,10 @@ ccshelf run sre-night --resume
 When a profile names a plugin that Claude Code does not list, `ccshelf run` prints a warning with the install command:
 
 ```text
-warn: plugin sre-kit@acme is in the profile but not installed. Install it inside Claude Code with: /plugin install sre-kit@acme
+warn: plugin sre-kit@acme is in the profile but not installed. To install it, run: ccshelf run --install-missing sre-night. Or install it inside Claude Code with: /plugin install sre-kit@acme
 ```
+
+When the marketplace is not added, the warning first gives the `/plugin marketplace add` command.
 
 In a terminal, it then asks whether to start anyway. You have two ways to fix this.
 

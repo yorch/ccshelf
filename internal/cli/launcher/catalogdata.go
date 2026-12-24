@@ -3,6 +3,7 @@ package launcher
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/yorch/ccshelf/internal/cli/clicore"
@@ -21,8 +22,12 @@ import (
 //
 // Remote catalogs require HTTPS and are size and format checked. Without that
 // setting, a dir source is used as it is and a git source is used from its
-// verified cache, at a commit that the trust model accepted. It tries the
-// sources in order. When none is usable, it returns clicore.ErrNoCatalog.
+// verified cache, at a commit that the trust model accepted. When no source
+// gives a catalog that way, a git source with no usable accepted commit is
+// prepared as "ls" prepares it (a fetch, or the offline fallback), and the
+// result is marked Untrusted unless the user trusts a profile at that commit.
+// Reading the catalog runs nothing and records no trust. It tries the sources
+// in order. When none has a catalog, it returns clicore.ErrNoCatalog.
 func CatalogProvider(opt Options) clicore.CatalogProvider {
 	l := &launcher{opt: opt}
 	return l.catalogData
@@ -37,7 +42,7 @@ func (l *launcher) catalogData(ctx context.Context, cc *clicore.Context) (*clico
 	if err != nil {
 		return nil, fmt.Errorf("working directory: %w", err)
 	}
-	s := &session{l: l, cc: cc, cfg: cfg, cwd: cwd, gitIDs: map[string]bool{}}
+	s := &session{l: l, cc: cc, cfg: cfg, cwd: cwd, gitIDs: map[string]bool{}, branchFresh: map[string]bool{}}
 	if cfg.Catalog.RemoteURL != "" {
 		return l.fetchCatalog(ctx, cfg.Catalog.RemoteURL)
 	}
@@ -45,9 +50,10 @@ func (l *launcher) catalogData(ctx context.Context, cc *clicore.Context) (*clico
 	if newGit == nil {
 		newGit = defaultGit
 	}
-	untrusted := false
+	var unprepared []int // git sources with no accepted commit in the cache
 	for i, sc := range cfg.Sources {
 		var root, label string
+		untrusted := false
 		switch sc.Type {
 		case config.SourceDir:
 			p, err := sc.ResolvedPath()
@@ -62,30 +68,85 @@ func (l *launcher) catalogData(ctx context.Context, cc *clicore.Context) (*clico
 			}
 			commit := s.cachedCheckout(ctx, g, sc)
 			if commit == "" {
-				untrusted = untrusted || len(s.catalogCommits(sc)) == 0
+				unprepared = append(unprepared, i)
 				continue
 			}
-			root, label = g.Root(), fmt.Sprintf("git %s at %s", ui.SanitizeLine(sc.URL), shortSHA(commit))
+			root, label, untrusted = g.Root(), gitCatalogLabel(sc, commit), !s.trustedAt(sc, commit)
 		default:
 			continue // plugin sources have no cached copy of the org data repo
 		}
 		if root != "" && hasCatalogData(root) {
-			return &clicore.CatalogData{Root: root, Source: label}, nil
+			return &clicore.CatalogData{Root: root, Source: label, Untrusted: untrusted}, nil
 		}
 	}
-	if untrusted {
-		return nil, fmt.Errorf("%w: a git source has no accepted commit yet (run `ccshelf ls --refresh`, then `ccshelf trust`)", clicore.ErrNoCatalog)
+	if len(unprepared) > 0 {
+		// The accepted commits are unknown, so nothing may be called untrusted.
+		if s.lockEntries(); s.lockErr != nil {
+			return nil, fmt.Errorf("trust lockfile: %w", s.lockErr)
+		}
+	}
+	var failed error
+	for _, i := range unprepared {
+		sc := cfg.Sources[i]
+		g, err := s.prepareForCatalog(ctx, newGit, sc)
+		if cerr := ctx.Err(); cerr != nil {
+			return nil, cerr
+		}
+		if err != nil {
+			err = fmt.Errorf("source %d (git %s) is unavailable: %w", i+1, ui.SanitizeLine(sc.URL), err)
+			if failed != nil {
+				warnf(cc, "%s", ui.SanitizeLine(err.Error()))
+				continue
+			}
+			failed = err
+			continue
+		}
+		commit := ""
+		if v, ok := g.(interface{ Commit() string }); ok {
+			commit = v.Commit()
+		}
+		if g.Root() == "" || !hasCatalogData(g.Root()) {
+			continue
+		}
+		if failed != nil {
+			warnf(cc, "%s", ui.SanitizeLine(failed.Error()))
+		}
+		return &clicore.CatalogData{Root: g.Root(), Source: gitCatalogLabel(sc, commit), Untrusted: !s.trustedAt(sc, commit)}, nil
+	}
+	if failed != nil {
+		return nil, withHint(failed, "check the network and the source (ccshelf config source ls), then run: ccshelf ls")
 	}
 	return nil, clicore.ErrNoCatalog
 }
 
+// prepareForCatalog prepares a git source that has no accepted commit in the
+// cache. An accepted commit that is only missing from the cache is fetched
+// again by its id. Otherwise it does what "ls" does.
+func (s *session) prepareForCatalog(ctx context.Context, newGit GitFactory, sc config.SourceConfig) (PreparedSource, error) {
+	if locked := s.lockedCommits(sc); len(locked) > 0 {
+		if g, err := newGit(gitOptions(sc, s.cfg.Trust.RequirePin)); err == nil {
+			if ap, ok := g.(commitPreparer); ok && ap.PrepareAt(ctx, locked[0]) == nil {
+				return g, nil
+			}
+		}
+	}
+	return s.prepareGit(ctx, newGit, sc)
+}
+
+func gitCatalogLabel(sc config.SourceConfig, commit string) string {
+	return fmt.Sprintf("git %s at %s", ui.SanitizeLine(sc.URL), shortSHA(commit))
+}
+
+// trustedAt reports whether the user trusts a profile of the git source at
+// commit.
+func (s *session) trustedAt(sc config.SourceConfig, commit string) bool {
+	return slices.Contains(s.lockedCommits(sc), commit)
+}
+
 // cachedCheckout prepares g from a verified checkout already in the cache,
-// without network access, and returns the commit it used ("" when none). Only
-// a commit the user accepted is ever read: the one a full-SHA ref names, else
+// without network access, and returns the commit it used ("" when none). It
+// reads only a commit the user accepted: the one a full-SHA ref names, else
 // the commits the trust lockfile recorded for the tag, the most recent first.
-// The cache is never searched for "the newest checkout": that commit may never
-// have been reviewed (the offline fallback of run feeds the trust check, a
-// catalog read has none).
 func (s *session) cachedCheckout(ctx context.Context, g PreparedSource, sc config.SourceConfig) string {
 	cp, ok := g.(cachedPreparer)
 	if !ok {

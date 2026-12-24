@@ -148,6 +148,9 @@ type session struct {
 	lockLoaded bool
 	// lockErr is why the lockfile could not be read (lock is then empty).
 	lockErr error
+	// marketplaces is the memoized answer of listMarketplaces.
+	marketplaces       []claude.Marketplace
+	marketplacesListed bool
 }
 
 // loadConfig reads the configuration named by --config or the default path.

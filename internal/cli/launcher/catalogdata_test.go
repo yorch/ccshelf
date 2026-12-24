@@ -48,7 +48,7 @@ func TestCatalogProviderUsesACachedGitSourceWithoutTheNetwork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cd.Root != rem.org || !strings.Contains(cd.Source, "git "+fakeURL+" at "+fakeSHA[:12]) {
+	if cd.Untrusted || cd.Root != rem.org || !strings.Contains(cd.Source, "git "+fakeURL+" at "+fakeSHA[:12]) {
 		t.Errorf("got %+v", cd)
 	}
 	if got := strings.Join(rem.calls, ","); got != "cached:"+fakeSHA {
@@ -56,42 +56,82 @@ func TestCatalogProviderUsesACachedGitSourceWithoutTheNetwork(t *testing.T) {
 	}
 }
 
-// A cached checkout nobody accepted is never read for the catalog, whatever
-// else is in the cache.
-func TestCatalogProviderNeverReadsACommitThatWasNotAccepted(t *testing.T) {
+// Before any trust, the catalog of the configured source is readable: it is
+// prepared as "ls" prepares it, the result says that nothing is trusted, and no
+// trust is recorded.
+func TestCatalogProviderReadsAnUntrustedSourceAndSaysSo(t *testing.T) {
 	check := func(t *testing.T, h *harness, rem *fakeRemote) {
 		t.Helper()
+		lock := filepath.Join(h.configDir(), "lock.json")
+		before, _ := os.ReadFile(lock)
 		rem.calls = nil
-		_, err := h.catalogOf()
-		if !errors.Is(err, clicore.ErrNoCatalog) || !strings.Contains(err.Error(), "ccshelf trust") {
-			t.Errorf("err = %v, want ErrNoCatalog with the trust hint", err)
+		cd, err := h.catalogOf()
+		if err != nil {
+			t.Fatal(err)
 		}
-		if len(rem.calls) > 0 {
-			t.Errorf("the source was touched: %v", rem.calls)
+		if !cd.Untrusted || cd.Root != rem.org {
+			t.Errorf("got %+v, want the untrusted catalog of %s", cd, rem.org)
+		}
+		if got := strings.Join(rem.calls, ","); got != "prepare" {
+			t.Errorf("calls = %s, want the same prepare as ls", got)
+		}
+		if after, _ := os.ReadFile(lock); string(after) != string(before) {
+			t.Errorf("the trust lockfile changed:\n%s", after)
+		}
+		if code := h.run("run", "seo"); code != ui.ExitTrust || h.started != 0 {
+			t.Errorf("run after a catalog read: code %d started %d, want %d and 0", code, h.started, ui.ExitTrust)
 		}
 	}
 	t.Run("nothing accepted", func(t *testing.T) {
 		h := newHarness(t)
 		rem := newRemote(h)
-		rem.cachedList = []string{fakeSHA}
 		h.useFakeGit(rem)
 		check(t, h, rem)
 	})
-	t.Run("accepted for another tag", func(t *testing.T) {
-		h := newHarness(t)
-		rem := trustedRemote(t, h)
-		rem.cachedList = []string{fakeSHA}
-		h.writeConfig(strings.Replace(gitConf, "v1.0.0", "v2.0.0", 1))
-		check(t, h, rem)
-	})
-	t.Run("require_pin off does not widen it", func(t *testing.T) {
+	t.Run("require_pin off", func(t *testing.T) {
 		h := newHarness(t)
 		rem := newRemote(h)
-		rem.cachedList = []string{fakeSHA}
 		h.useFakeGit(rem)
 		h.writeConfig("[trust]\nrequire_pin = false\n" + gitConf)
 		check(t, h, rem)
 	})
+}
+
+// A commit that was accepted for another tag is not accepted for this one.
+func TestCatalogProviderAcceptedForAnotherTagIsUntrusted(t *testing.T) {
+	h := newHarness(t)
+	trustedRemote(t, h)
+	h.writeConfig(strings.Replace(gitConf, "v1.0.0", "v2.0.0", 1))
+	cd, err := h.catalogOf()
+	if err != nil || !cd.Untrusted {
+		t.Errorf("got %+v, %v, want an untrusted catalog", cd, err)
+	}
+}
+
+func TestCatalogProviderOfflineNamesTheSourceAndTheNextCommand(t *testing.T) {
+	h := newHarness(t)
+	rem := newRemote(h)
+	rem.prepareErr = errors.New("could not resolve host")
+	h.useFakeGit(rem)
+	_, err := h.catalogOf()
+	var hint interface{ Hint() string }
+	if err == nil || errors.Is(err, clicore.ErrNoCatalog) || !errors.As(err, &hint) {
+		t.Fatalf("err = %v, want the failure of the source with a hint", err)
+	}
+	if !strings.Contains(err.Error(), fakeURL) || !strings.Contains(err.Error(), "could not resolve host") || !strings.Contains(hint.Hint(), "ccshelf ls") {
+		t.Errorf("err = %v, hint = %s", err, hint.Hint())
+	}
+}
+
+// With an unreadable lockfile nobody knows what is trusted.
+func TestCatalogProviderStopsOnABrokenLockfile(t *testing.T) {
+	h := newHarness(t)
+	rem := newRemote(h)
+	h.useFakeGit(rem)
+	testutil.WriteFile(t, filepath.Join(h.configDir(), "lock.json"), "{broken")
+	if _, err := h.catalogOf(); err == nil || !strings.Contains(err.Error(), "trust lockfile") || len(rem.calls) > 0 {
+		t.Errorf("err = %v calls = %v", err, rem.calls)
+	}
 }
 
 func TestCatalogProviderUsesExactlyAFullSHARef(t *testing.T) {
@@ -114,11 +154,12 @@ func TestCatalogProviderUsesExactlyAFullSHARef(t *testing.T) {
 }
 
 func TestCatalogProviderSkipsSourcesWithNothingUsable(t *testing.T) {
-	// Accepted but not cached: nothing available.
+	// Accepted, but not cached and not reachable: the source is unavailable.
 	h := newHarness(t)
 	rem := trustedRemote(t, h)
 	rem.cachedErr = gitsource.ErrNotCached
-	if _, err := h.catalogOf(); !errors.Is(err, clicore.ErrNoCatalog) {
+	rem.prepareErr = errors.New("offline")
+	if _, err := h.catalogOf(); err == nil || !strings.Contains(err.Error(), "is unavailable: offline") {
 		t.Errorf("uncached: err = %v", err)
 	}
 	// A cached checkout that is not an org data repo (no marketplace file).

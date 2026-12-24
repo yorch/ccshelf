@@ -68,3 +68,45 @@ func TestRecommendEmptyAndErrors(t *testing.T) {
 		t.Errorf("cwd default: %d %s", r.code, r.out)
 	}
 }
+
+// The starter's frontend profile says "React, CSS and accessibility work" only
+// in its description. A React project must find it, and unrelated projects must
+// not.
+func TestRecommendFindsAProfileByDescription(t *testing.T) {
+	h := newHarness(t, copyExample(t))
+	profiles := func(files map[string]string) []string {
+		t.Helper()
+		dir := t.TempDir()
+		for name, body := range files {
+			write(t, dir, name, body)
+		}
+		r := h.run("--json", "recommend", "--limit", "0", "--dir", dir)
+		if r.code != 0 {
+			t.Fatalf("%d %s", r.code, r.err)
+		}
+		_, data := decode(t, r.out)
+		var out []string
+		for _, x := range data["recommendations"].([]any) {
+			if m := x.(map[string]any); m["kind"] == "profile" {
+				out = append(out, m["name"].(string))
+			}
+		}
+		return out
+	}
+	react := map[string]string{"package.json": `{"dependencies":{"react":"^18"}}`, "src/App.tsx": "x", "src/app.css": "x"}
+	if got := strings.Join(profiles(react), ","); got != "frontend" {
+		t.Errorf("React project: %q, want frontend", got)
+	}
+	if got := strings.Join(profiles(map[string]string{"package.json": `{"dependencies":{"react":"^18"}}`}), ","); got != "frontend" {
+		t.Errorf("React project without JSX files: %q, want frontend", got)
+	}
+	for name, files := range map[string]map[string]string{
+		"go with a docs page": {"go.mod": "module example.com/x\n", "main.go": "package main", "docs/index.html": "x", "docs/site.css": "x", "Makefile": "all:\n", "README.md": "x"},
+		"python":              {"pyproject.toml": "[project]\n", "app/content.py": "x", "docs/search.md": "x"},
+		"rust":                {"Cargo.toml": "[package]\n", "src/main.rs": "x", "style.yaml": "x"},
+	} {
+		if got := profiles(files); len(got) != 0 {
+			t.Errorf("%s: suggested %v", name, got)
+		}
+	}
+}

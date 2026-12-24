@@ -321,6 +321,9 @@ func (l *launcher) initConfig(ctx context.Context, cc *clicore.Context, f *initF
 		}
 		printEquivalent(cc, rec)
 	}
+	if len(cfg.Sources) > 0 {
+		printNextSource(cc)
+	}
 	return nil
 }
 

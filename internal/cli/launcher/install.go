@@ -95,7 +95,7 @@ func (s *session) installMissing(ctx context.Context, bin string, missing []stri
 
 	// A plugin installs only from a marketplace that the user already added.
 	// Adding a marketplace is a separate trust step that ccshelf does not take.
-	added, err := claude.ListMarketplaces(ctx, bin, dir, s.env)
+	added, err := s.listMarketplaces(ctx, bin)
 	if err != nil {
 		if cerr := ctx.Err(); cerr != nil {
 			return nil, fmt.Errorf("listing marketplaces: %w", cerr)
@@ -115,7 +115,7 @@ func (s *session) installMissing(ctx context.Context, bin string, missing []stri
 			// claude reads <package>@npm as an npm install, not as a marketplace.
 			warnf(cc, "plugin %s is not installed. ccshelf does not install an npm package", id)
 		case count[mkt] == 0:
-			warnf(cc, "plugin %s is not installed and marketplace %s is not added. Add it inside Claude Code with: /plugin marketplace add <source>", id, mkt)
+			// The caller reports the missing plugin and how to add the marketplace.
 		case count[mkt] > 1:
 			warnf(cc, "plugin %s is not installed and marketplace %s is listed more than once. ccshelf does not install from it", id, mkt)
 		default:

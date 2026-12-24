@@ -157,6 +157,9 @@ type CatalogData struct {
 	// Source describes where it came from, without machine paths for git
 	// sources, for example "git https://example.com/acme/data.git at 1a2b3c4d5e6f".
 	Source string
+	// Untrusted is true when Root is a commit of a git source at which the
+	// user trusts no profile. Callers may only read the catalog, and say so.
+	Untrusted bool
 }
 
 // ErrNoCatalog is the error that a CatalogProvider returns when none of the
