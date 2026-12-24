@@ -513,7 +513,7 @@ func (s *session) newNamespaces(ctx context.Context, prepared bool, destination 
 				}
 				s.addShared(label, g)
 			case config.SourcePlugin:
-				s.failSource(fmt.Sprintf("source %d (plugin %s)", i+1, ui.Sanitize(sc.Plugin)), errors.New("plugin namespaces have no verified offline cache, so use the full terminal new wizard or --from <parent> to prepare sources as part of content gathering"), nil)
+				s.failSource(fmt.Sprintf("source %d (plugin %s)", i+1, ui.Sanitize(sc.Plugin)), errors.New("ccshelf new reads a plugin source only when you give --from <parent>, or use the questions in a terminal"), nil)
 			}
 		}
 	}
@@ -570,10 +570,14 @@ func (s *session) unavailableNamespace(label string, err error) {
 	s.warn("%s cannot be inspected for existing profile names: %s", label, ui.SanitizeLine(err.Error()))
 }
 
+// errNotDownloaded is a git source with no usable checkout in the cache. "new"
+// does not fetch only to check a name.
+var errNotDownloaded = errors.New("this machine has no usable copy of it, and ccshelf new does not download one. To download it, run: ccshelf ls")
+
 func (s *session) prepareNewCached(ctx context.Context, g PreparedSource, sc config.SourceConfig) error {
 	cp, ok := g.(cachedPreparer)
 	if !ok {
-		return errors.New("no verified cached namespace (prepare the source explicitly)")
+		return errNotDownloaded
 	}
 	commits := s.lockedCommits(sc)
 	if names.FullSHA.MatchString(strings.ToLower(sc.Ref)) {
@@ -590,7 +594,7 @@ func (s *session) prepareNewCached(ctx context.Context, g PreparedSource, sc con
 			return nil
 		}
 	}
-	return errors.New("no usable verified cached namespace (prepare the source explicitly)")
+	return errNotDownloaded
 }
 
 func (s *session) checkNewName(name, scope string) error {
