@@ -22,7 +22,7 @@ If you added one of these lines to a startup file, delete it:
 
 | Shell | File | Line to delete |
 |---|---|---|
-| bash | `~/.bashrc` or `~/.bash_profile` | `eval "$(ccshelf shell-init bash)"` and `source <(ccshelf completion bash)` |
+| bash | `~/.bashrc` or `~/.bash_profile` | `eval "$(ccshelf shell-init bash)"` and `source <(ccshelf completion bash)`. With bash 3.2 (macOS), the second line is `eval "$(ccshelf completion bash)"` |
 | zsh | `~/.zshrc` | `eval "$(ccshelf shell-init zsh)"` and `source <(ccshelf completion zsh)` |
 | fish | `~/.config/fish/config.fish` | `ccshelf shell-init fish \| source` and `ccshelf completion fish \| source` |
 | PowerShell | the file in `$PROFILE` | `ccshelf shell-init pwsh \| Out-String \| Invoke-Expression`, and the same with `completion powershell` |
