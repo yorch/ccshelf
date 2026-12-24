@@ -656,6 +656,21 @@ func TestBranchPromptWordingForDryRun(t *testing.T) {
 	}
 }
 
+// recordedCommit returns the commit that the trust lockfile holds for name.
+func recordedCommit(t *testing.T, name string) string {
+	t.Helper()
+	store, err := openTrustStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range store.List() {
+		if e.Profile == name {
+			return e.Commit
+		}
+	}
+	return ""
+}
+
 // acceptedElsewhereSetup trusts seo and sre at the first commit, then accepts
 // the second commit for sre in a terminal. The profile seo sets the model that
 // shows in the settings, so it is the profile that is still at the first
@@ -670,8 +685,10 @@ func acceptedElsewhereSetup(t *testing.T, extraConfig string) (*harness, *branch
 	h.prompt = ui.NewScripted("yes", true)
 	h.now = h.now.Add(25 * time.Hour)
 	h.mustRun("run", "sre")
-	if rem.used[len(rem.used)-1] != branchSHA2 {
-		t.Fatalf("sre ran %v; want %s", rem.used, branchSHA2)
+	// The review reads the old commit from the cache too, so the last prepared
+	// commit does not say what ran. The run starts only at the commit it records.
+	if got := recordedCommit(t, "sre"); got != branchSHA2 || h.started != 1 {
+		t.Fatalf("sre recorded %s, started %d. Want %s and one start", got, h.started, branchSHA2)
 	}
 	if extraConfig != "" {
 		h.writeConfig(extraConfig + branchConf)
@@ -777,9 +794,10 @@ func TestBranchAcceptedElsewhereDeclineDoesNotHideAnotherCommit(t *testing.T) {
 	rem.head = branchSHA3
 	h.now = h.now.Add(25 * time.Hour)
 	h.prompt = ui.NewScripted("yes", true)
+	h.started = 0
 	h.mustRun("run", "sre")
-	if rem.used[len(rem.used)-1] != branchSHA3 {
-		t.Fatalf("sre ran %v; want %s", rem.used, branchSHA3)
+	if got := recordedCommit(t, "sre"); got != branchSHA3 || h.started != 1 {
+		t.Fatalf("sre recorded %s, started %d. Want %s and one start", got, h.started, branchSHA3)
 	}
 	h.started = 0
 	h.now = h.now.Add(time.Hour)

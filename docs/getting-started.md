@@ -126,7 +126,7 @@ ccshelf trust sre
 ccshelf run sre
 ```
 
-`ccshelf trust sre` shows what the profile runs and asks you to confirm. In a script, you name exactly what you accept with `ccshelf trust sre --accept <closure-hash>`. `--yes` never accepts trust.
+`ccshelf trust sre` shows what the profile runs, with the text of its prompts, and asks you to confirm. In a script, you name exactly what you accept with `ccshelf trust sre --accept <closure-hash>`. `--yes` never accepts trust.
 
 If your organization publishes a bundle for the profile, one command installs all of its plugins. Inside Claude Code, run `/plugin install profile-sre@acme`. A **profile bundle** is a generated plugin whose only content is the list of plugins of the profile. It does not activate anything. You still start the session with `ccshelf run sre`.
 

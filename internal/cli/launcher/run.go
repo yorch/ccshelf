@@ -639,7 +639,7 @@ func (s *session) settleTrust(ctx context.Context, r *profile.Resolved) error {
 		return ui.TrustRequired(withHint(needs, "%s", accept))
 	}
 	fmt.Fprintf(cc.Streams.Err, "Profile %s needs trust (closure %s):\n", ui.Sanitize(r.Name), v.Hash)
-	v.Describe(cc.Streams.Err)
+	s.review(ctx, cc.Streams.Err, v, false)
 	ok, err := ui.ConfirmRisky(ctx, cc.Prompt, fmt.Sprintf("Trust profile %s as shown?", ui.Sanitize(r.Name)))
 	if err != nil {
 		return err

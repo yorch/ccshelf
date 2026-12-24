@@ -27,6 +27,7 @@ type InstructionFile struct {
 	Digest string
 
 	content []byte
+	file    string
 }
 
 // InstructionsHeader returns the fixed first lines of the generated CLAUDE.md

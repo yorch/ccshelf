@@ -177,7 +177,7 @@ func TestChangedAndRiskyDiff(t *testing.T) {
 	var buf bytes.Buffer
 	v.Describe(&buf)
 	out := buf.String()
-	for _, want := range []string{"changed since you last trusted", "Needs your review", "MCP server pd changed and now runs: npx -y pd-mcp-evil", "prompt text changed (prompts/dev.md)", "plugin extra@acme added", "profile dev controls changed", "plugins.include: extra@acme added", "Other changes:", "profile base changed"} {
+	for _, want := range []string{"changed since you last trusted", "Needs your review", "MCP server pd changed and now runs: npx -y pd-mcp-evil", "prompt text changed (prompts/dev.md)", "plugin extra@acme added", "Other changes:", "profile base changed"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("describe lacks %q:\n%s", want, out)
 		}

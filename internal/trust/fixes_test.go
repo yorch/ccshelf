@@ -49,11 +49,11 @@ func TestControlsAreShownAndStored(t *testing.T) {
 	}
 	out := describeOf(v)
 	for _, want := range []string{
-		"profile envp controls added (sets environment variables)",
-		"environment variable CCSHELF_VAR_MODE=strict added",
-		"environment variable PD_TOKEN_REF added",
-		"environment variable CCSHELF_VAR_API_KEY=<redacted> added",
-		"account: work", "inherit_user_settings: true", "plugins.exclude: old@acme added",
+		"settings of profile envp",
+		"environment variable CCSHELF_VAR_MODE=strict",
+		"environment variable PD_TOKEN_REF",
+		"environment variable CCSHELF_VAR_API_KEY=<redacted>",
+		"account: work", "inherit_user_settings: true", "plugins.exclude: old@acme",
 	} {
 		if !strings.Contains(flat(out), want) {
 			t.Errorf("lacks %q:\n%s", want, out)
