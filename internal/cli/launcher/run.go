@@ -187,15 +187,16 @@ func (l *launcher) runProfile(ctx context.Context, cc *clicore.Context, name str
 		s = l.checkBranches(ctx, cc, s, name, yes)
 	}
 	s.install = install
-	ln, err := s.buildLaunch(ctx, name, pass, yes)
+	// dry-run starts nothing, so it does not ask whether to start.
+	ln, err := s.buildLaunch(ctx, name, pass, yes || dry)
 	if err != nil {
 		return err
 	}
-	if picked {
 	if err := ctx.Err(); err != nil {
 		// Ctrl+C while the pipeline ran: do not print a command or start claude.
 		return fmt.Errorf("interrupted before starting claude: %w", err)
 	}
+	if picked {
 		// Built by hand: global flags must come before the profile name, and
 		// the Recorder only supports flags after positional arguments.
 		eq := []string{command}
