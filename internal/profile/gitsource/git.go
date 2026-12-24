@@ -154,6 +154,7 @@ func (s *Source) run(ctx context.Context, dir, repo string, stdin io.Reader, max
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	cmd.WaitDelay = waitDelay
 	if err := cmd.Run(); err != nil {
+		waitForInterrupt(ctx, err)
 		if ctx.Err() != nil {
 			return "", fmt.Errorf("git %s: %w", args[0], ctx.Err())
 		}
@@ -170,6 +171,23 @@ func (s *Source) run(ctx context.Context, dir, repo string, stdin io.Reader, max
 		return "", fmt.Errorf("git %s failed: %s", args[0], msg)
 	}
 	return out.buf.String(), nil
+}
+
+// interruptGrace is how long waitForInterrupt waits.
+const interruptGrace = 250 * time.Millisecond
+
+// waitForInterrupt waits a moment for ctx when a signal ended git. Ctrl+C in a
+// terminal goes to git and to ccshelf at the same time, so git can end before
+// ctx is canceled. Without the wait, that looks like a source that failed.
+func waitForInterrupt(ctx context.Context, err error) {
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) || ee.ExitCode() != -1 {
+		return
+	}
+	select {
+	case <-ctx.Done():
+	case <-time.After(interruptGrace):
+	}
 }
 
 // gitMessage turns git's standard error into one safe line. A remote server

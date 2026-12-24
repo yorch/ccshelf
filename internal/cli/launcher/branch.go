@@ -236,6 +236,9 @@ func (l *launcher) alignBranchCommits(ctx context.Context, cc *clicore.Context, 
 	}
 	s2, err := l.openWith(ctx, cc, openOpts{prepare: true, needClaude: true, pinned: pins})
 	if err != nil {
+		if ctx.Err() != nil {
+			return s // the run stops
+		}
 		s.warn("cannot use the commit that profile %s trusted: %s. ccshelf uses the newest trusted commit of the source", ui.SanitizeLine(name), ui.SanitizeLine(err.Error()))
 		return s
 	}
@@ -303,6 +306,9 @@ func (l *launcher) checkBranches(ctx context.Context, cc *clicore.Context, s *se
 		cctx, cancel := context.WithTimeout(ctx, branchCheckTimeout)
 		head, err := bs.ResolveHead(cctx)
 		cancel()
+		if ctx.Err() != nil {
+			return s // the run stops
+		}
 		if err != nil {
 			s.warn("cannot check branch %s of %s: %s. ccshelf keeps the trusted commit %s.",
 				ui.SanitizeLine(bs.Branch()), ui.SanitizeLine(trimLocator(bs.Locator())), ui.SanitizeLine(err.Error()), shortSHA(bs.Commit()))
@@ -477,6 +483,9 @@ func (l *launcher) offerBranchUpdate(ctx context.Context, cc *clicore.Context, s
 	opts := openOpts{prepare: true, needClaude: true, refreshBranches: pins == nil, pinned: pins}
 	s2, err := l.openWith(ctx, cc, opts)
 	if err != nil {
+		if ctx.Err() != nil {
+			return s // the run stops
+		}
 		return keep("cannot read the new commit: " + ui.SanitizeLine(err.Error()))
 	}
 	r2, err := s2.resolve(name)

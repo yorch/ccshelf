@@ -522,6 +522,9 @@ func (s *session) buildSources(ctx context.Context, prepare bool) error {
 			label := fmt.Sprintf("source %d (git %s)", i+1, ui.Sanitize(sc.URL))
 			g, err := s.prepareGit(ctx, newGit, sc)
 			if err != nil {
+				if cerr := sourcesInterrupted(ctx); cerr != nil {
+					return cerr
+				}
 				if errors.Is(err, orgconfig.ErrInvalid) && s.check == nil {
 					return fmt.Errorf("%s: %w", label, err)
 				}
@@ -550,6 +553,9 @@ func (s *session) buildSources(ctx context.Context, prepare bool) error {
 			// cannot be read this time.
 			s.protectedPlugins = append(s.protectedPlugins, ps.ProtectedPluginIDs()...)
 			if err := ps.Prepare(ctx); err != nil {
+				if cerr := sourcesInterrupted(ctx); cerr != nil {
+					return cerr
+				}
 				if errors.Is(err, orgconfig.ErrInvalid) && s.check == nil {
 					return fmt.Errorf("%s: %w", label, err)
 				}
@@ -568,7 +574,20 @@ func (s *session) buildSources(ctx context.Context, prepare bool) error {
 	if !prepare {
 		return nil
 	}
+	if err := sourcesInterrupted(ctx); err != nil {
+		return err
+	}
 	return s.collectProtected()
+}
+
+// sourcesInterrupted returns an error when the user interrupted the command
+// while it read the sources. A source that is not ready then is not
+// "unavailable", and a warning about its protection would be wrong.
+func sourcesInterrupted(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("reading the profile sources: %w", err)
+	}
+	return nil
 }
 
 var errNoSourceDir = errors.New("the folder does not exist")
@@ -716,8 +735,8 @@ func (s *session) prepareGit(ctx context.Context, newGit GitFactory, sc config.S
 		}
 		return g, nil
 	}
-	if errors.Is(err, orgconfig.ErrInvalid) || s.refresh || (s.refreshBranches && sc.Branch != "") {
-		// A broken org config is fatal, and a review (trust, ls --refresh)
+	if ctx.Err() != nil || errors.Is(err, orgconfig.ErrInvalid) || s.refresh || (s.refreshBranches && sc.Branch != "") {
+		// After Ctrl+C nothing else is tried. A broken org config is fatal, and a review (trust, ls --refresh)
 		// wants the current state of the remote, never an older checkout.
 		return nil, err
 	}

@@ -192,6 +192,10 @@ func (l *launcher) runProfile(ctx context.Context, cc *clicore.Context, name str
 		return err
 	}
 	if picked {
+	if err := ctx.Err(); err != nil {
+		// Ctrl+C while the pipeline ran: do not print a command or start claude.
+		return fmt.Errorf("interrupted before starting claude: %w", err)
+	}
 		// Built by hand: global flags must come before the profile name, and
 		// the Recorder only supports flags after positional arguments.
 		eq := []string{command}
@@ -221,10 +225,6 @@ func (l *launcher) runProfile(ctx context.Context, cc *clicore.Context, name str
 	}
 	if dry {
 		return printDryRun(cc, ln)
-	}
-	if err := ctx.Err(); err != nil {
-		// Ctrl+C while the pipeline ran: do not start claude.
-		return fmt.Errorf("interrupted before starting claude: %w", err)
 	}
 	// Give claude the signal dispositions plain claude would have had.
 	releaseSignals()
