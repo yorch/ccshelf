@@ -473,8 +473,8 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 			warn("%s", w)
 		}
 	}
-	for _, msg := range s.runSkillTypos(r) {
-		warn("%s", msg)
+	for _, t := range s.runSkillTypos(r) {
+		warn("%s", t.warning())
 	}
 	if len(res.Missing) > 0 {
 		ids := make([]string, 0, len(installed))

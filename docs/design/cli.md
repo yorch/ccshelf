@@ -41,7 +41,7 @@ The setup mode has these rules:
 2. **Git sources come from the cache.** It uses the commit that a run would use. Without a trusted commit, it uses the newest cached one. `ccshelf ls --refresh` refreshes the sources.
 3. **It agrees with `run`.** It builds the same session, and it evaluates managed policy with the same function (`launchNeeds` in `internal/cli/launcher/run.go`). It names the profiles that `run` refuses.
 4. **One problem does not stop the rest.** Each source has a time limit, and so has each call of `claude`. It asks `claude` each question once for each account. After a timeout it does not ask again.
-5. **Each area gets `ok`, `warn`, `error` or `skipped`.** The areas are claude, config, accounts, sources, profiles, plugins, policy and update. Each finding has a stable code (DOC101 to DOC121, or POL001 to POL007).
+5. **Each area gets `ok`, `warn`, `error` or `skipped`.** The areas are claude, config, accounts, sources, profiles, plugins, policy and update. Each finding has a stable code (DOC101 to DOC122, or POL001 to POL007).
 
 The severity follows the effect on a run. A profile that needs trust is information. A policy block on a profile that the user does not trust yet is a warning, because `run` stops at the trust check first.
 

@@ -44,6 +44,7 @@ const (
 	SetupNoMarketplace  = "DOC119"
 	SetupUpdate         = "DOC120"
 	SetupPolicyNotKnown = "DOC121"
+	SetupSkillName      = "DOC122"
 )
 
 // setupRule is one kind of finding of the setup check.
@@ -74,6 +75,7 @@ var setupRules = []setupRule{
 	{Rule{SetupNoMarketplace, "marketplace-missing", Warning, "A profile that the user can run needs a marketplace that is not added."}, AreaPlugins},
 	{Rule{SetupUpdate, "update", Info, "A newer version of ccshelf is available, as an earlier check recorded."}, AreaUpdate},
 	{Rule{SetupPolicyNotKnown, "policy-detection", Error, "The managed policy could not be read, so a run stops."}, AreaPolicy},
+	{Rule{SetupSkillName, "skill-name", Warning, "A profile that the user can run names a skill that is not found, and a skill with a similar name exists."}, AreaProfiles},
 }
 
 func setupRuleOf(code string) (setupRule, bool) {

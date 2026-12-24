@@ -106,12 +106,13 @@ The setup check looks at:
   - each profile source, from the cache
   - each profile: whether it resolves, and whether you trust it
   - the plugins and marketplaces that the profiles you can run need
+  - the names of the skills that the profiles you can run change
   - managed policy, with the same rules as "ccshelf run"
   - a newer ccshelf, if an earlier check recorded one
 It writes nothing, records no trust, installs nothing and uses no network. It
 runs 'claude --version', 'claude plugin list' and 'claude plugin marketplace
 list', each with a time limit. To refresh the sources, run "ccshelf ls
---refresh". Its findings have the codes DOC101 to DOC121 and POL001 to POL007.
+--refresh". Its findings have the codes DOC101 to DOC122 and POL001 to POL007.
 A policy block on a profile that you do not trust yet is a warning.
 
 The check of an org data repo looks at overlapping plugins, plugins in no

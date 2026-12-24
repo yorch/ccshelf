@@ -203,8 +203,8 @@ func (s *session) standaloneSkills() (found []string, ok bool) {
 // find. Claude Code ignores an unknown name without a word, so the skill that
 // the user meant stays on. found cannot be complete: ccshelf does not know the
 // skills that Claude Code includes. With nearOnly, it returns only the messages
-// that have a suggestion. fix is a last sentence without its period, or "".
-func skillTypos(listed, found []string, nearOnly bool, fix string) []string {
+// that have a suggestion.
+func skillTypos(listed, found []string, nearOnly bool) []string {
 	var out, seen []string
 	for _, name := range listed {
 		// A name with ":" belongs to a plugin or a folder of commands.
@@ -222,9 +222,6 @@ func skillTypos(listed, found []string, nearOnly bool, fix string) []string {
 		} else {
 			msg += " It can be a skill that Claude Code includes. If the name is wrong, the setting has no effect."
 		}
-		if fix != "" {
-			msg += " " + fix
-		}
 		out = append(out, strings.TrimSuffix(msg, "."))
 	}
 	return out
@@ -240,19 +237,36 @@ func (s *session) warnTypos(ctx context.Context, m *profile.Manifest) {
 	s.warnPluginTypos(ctx, slices.Concat(m.Plugins.Include, m.Plugins.Exclude))
 	if skills := manifestSkills(m); len(skills) > 0 {
 		if found, ok := s.standaloneSkills(); ok {
-			for _, msg := range skillTypos(skills, found, false, "") {
+			for _, msg := range skillTypos(skills, found, false) {
 				warnf(s.cc, "%s", msg)
 			}
 		}
 	}
 }
 
+// skillTypo is a skill name that is probably wrong.
+type skillTypo struct {
+	// profile is the profile whose file names the skill.
+	profile, message string
+	// fix is "run: <command>", or "" when the file is not the user's own.
+	fix string
+}
+
+// warning is the text of a run.
+func (t skillTypo) warning() string {
+	if t.fix == "" {
+		return t.message
+	}
+	return t.message + " To correct it, " + t.fix
+}
+
 // runSkillTypos is the check of the skills before a run. A skill that ccshelf
 // does not find can be correct: Claude Code includes some skills, and a shared
 // profile can name a skill that only some of its users have. So a message at
-// each run needs more evidence: a similar name.
-func (s *session) runSkillTypos(r *profile.Resolved) []string {
-	var out, found []string
+// each run needs more evidence: a similar name. The setup check uses it too.
+func (s *session) runSkillTypos(r *profile.Resolved) []skillTypo {
+	var out []skillTypo
+	var found []string
 	read := false
 	for _, f := range r.Chain {
 		skills := manifestSkills(f.Manifest)
@@ -268,9 +282,11 @@ func (s *session) runSkillTypos(r *profile.Resolved) []string {
 		}
 		fix := ""
 		if f.Source.Kind() == profile.KindPersonal {
-			fix = "To correct it, run: " + commandLine(s.cc, "edit", f.Name)
+			fix = "run: " + commandLine(s.cc, "edit", f.Name)
 		}
-		out = append(out, skillTypos(skills, found, true, fix)...)
+		for _, msg := range skillTypos(skills, found, true) {
+			out = append(out, skillTypo{profile: f.Name, message: msg, fix: fix})
+		}
 	}
 	return out
 }

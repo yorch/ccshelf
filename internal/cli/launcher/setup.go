@@ -188,6 +188,8 @@ type setupRun struct {
 	missing map[string]*missingMarket
 	// failedLists has the accounts whose list failure is already reported.
 	failedLists map[string]bool
+	// skillsSeen has the skill messages that are already reported, by account.
+	skillsSeen map[string]bool
 }
 
 type missingMarket struct {
@@ -210,7 +212,7 @@ func (l *launcher) checkSetup(ctx context.Context, cc *clicore.Context) (*clicor
 	u := &setupRun{
 		l: l, cc: &quiet, rep: &doctor.SetupReport{},
 		check:  &setupCheck{installed: map[string]answer[[]claude.Plugin]{}, markets: map[string]answer[[]claude.Marketplace]{}},
-		pinned: map[string]*session{}, missing: map[string]*missingMarket{}, failedLists: map[string]bool{},
+		pinned: map[string]*session{}, missing: map[string]*missingMarket{}, failedLists: map[string]bool{}, skillsSeen: map[string]bool{},
 	}
 	u.data = &clicore.SetupData{Report: u.rep}
 
@@ -753,9 +755,29 @@ func (u *setupRun) listFailed(code string, env []string, err error) {
 	key := code + "\x00" + accountKey(env)
 	if u.failedLists[key] {
 		return
+	if runnable && err == nil {
+		u.skills(r, &own)
+	}
 	}
 	u.failedLists[key] = true
 	what := "claude plugin list --json"
+// skills reports the skills that a run would warn about. A skill in a parent
+// profile is reported once, not for each profile that extends the parent.
+func (u *setupRun) skills(r *profile.Resolved, s *session) {
+	for _, t := range s.runSkillTypos(r) {
+		key := accountKey(s.env) + "\x00" + t.profile + "\x00" + t.message
+		if u.skillsSeen[key] {
+			continue
+		}
+		u.skillsSeen[key] = true
+		hint := t.fix
+		if hint == "" {
+			hint = "ask the owner of profile " + ui.SanitizeLine(t.profile) + " to correct the name"
+		}
+		u.add(doctor.SetupSkillName, t.profile, fmt.Sprintf("profile %s changes a skill that is not found: %s", ui.SanitizeLine(t.profile), t.message), hint)
+	}
+}
+
 	if code == doctor.SetupMarketList {
 		what = "claude plugin marketplace list --json"
 	}
