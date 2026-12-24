@@ -93,16 +93,17 @@ func TestSkillTypo(t *testing.T) {
 
 	const typo = "ccshelf finds no standalone skill legacy-hepler for this account or project. Did you mean legacy-helper?"
 	h.mustRun("new", "bad", "--skill-off", "legacy-hepler", "--skill-off", "zzz")
-	wantErrText(t, h, []string{typo, "no standalone skill zzz for this account or project. If the name is wrong, the setting has no effect"}, nil)
+	wantErrText(t, h, []string{typo, "no standalone skill zzz for this account or project. It can be a skill that Claude Code includes. If the name is wrong, the setting has no effect"}, nil)
+	// zzz can be a skill that Claude Code includes, so a run says nothing.
 	h.mustRun("run", "bad")
-	wantErrText(t, h, []string{typo + " To correct it, run: ccshelf edit bad"}, nil)
+	wantErrText(t, h, []string{typo + " To correct it, run: ccshelf edit bad"}, []string{"zzz"})
 
 	// The check reads the directory of the account that the run uses.
 	other := t.TempDir()
-	testutil.WriteFile(t, filepath.Join(other, "skills", "zzz", "SKILL.md"), "x")
+	testutil.WriteFile(t, filepath.Join(other, "skills", "zzy", "SKILL.md"), "x")
 	t.Setenv("CLAUDE_CONFIG_DIR", other)
 	h.mustRun("run", "bad")
-	wantErrText(t, h, []string{"skill legacy-hepler"}, []string{"skill zzz", "Did you mean"})
+	wantErrText(t, h, []string{"skill zzz for this account or project. Did you mean zzy?"}, []string{"legacy"})
 }
 
 func TestEditWarnsAboutTypos(t *testing.T) {
@@ -113,4 +114,41 @@ func TestEditWarnsAboutTypos(t *testing.T) {
 	h.prompt = ui.NewScripted()
 	h.mustRun("edit", "mine")
 	wantErrText(t, h, []string{"Did you mean sre-kit@acme?", "no standalone skill nope"}, nil)
+}
+
+// A similar name is no evidence against a plugin that ccshelf cannot look up.
+func TestNoPluginSuggestionWithoutTheMarketplace(t *testing.T) {
+	h := newHarness(t)
+	// The fake claude lists sre-kit@acme, and acme has no local copy.
+	h.mustRun("new", "a", "--plugin", "sre-kit2@acme", "--plugin", "own@builtin", "--plugin", "own@skills-dir")
+	wantErrText(t, h, nil, []string{"warn"})
+	h.mustRun("run", "a")
+	wantErrText(t, h, []string{"plugin sre-kit2@acme is in the profile but not installed"}, []string{"Did you mean"})
+}
+
+func TestDoctorDoesNotAdviseToInstallATypo(t *testing.T) {
+	h := newHarness(t)
+	useMarketplace(t, "sre-kit", "brand-new")
+	h.writeProfile("mine", "name = \"mine\"\n[plugins]\ninclude = [\"sre-kti@acme\"]\n")
+	h.writeProfile("far", "name = \"far\"\n[plugins]\ninclude = [\"sre-kit@amce\"]\n")
+	var typo, market string
+	for _, f := range h.doctorJSON(0).Findings {
+		switch f.Code {
+		case "DOC118":
+			typo += f.Message + " | " + f.Hint
+		case "DOC119":
+			market += f.Message
+		}
+	}
+	for _, want := range []string{"marketplace acme does not list it. Did you mean sre-kit@acme?", "ccshelf edit mine"} {
+		if !strings.Contains(typo, want) {
+			t.Errorf("no %q in %s", want, typo)
+		}
+	}
+	if strings.Contains(typo, "install-missing") {
+		t.Errorf("doctor offers an install that cannot work: %s", typo)
+	}
+	if !strings.Contains(market, "Did you mean sre-kit@acme?") {
+		t.Errorf("marketplace typo: %s", market)
+	}
 }

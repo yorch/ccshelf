@@ -280,7 +280,7 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 	if err != nil {
 		return nil, err
 	}
-	if s.hasPluginSource && (choice.Account.ConfigDir != s.choice.Account.ConfigDir || choice.SetEnv != s.choice.SetEnv) {
+	if s.otherAccount(choice) {
 		return nil, ui.Usage(withHint(
 			fmt.Errorf("profile %q selects account %q, but a plugin profile source was already read under another account", r.Name, choice.Name),
 			"pass --account %s explicitly", choice.Name))
@@ -621,6 +621,12 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 	}
 	ln.Warnings = warnings
 	return ln, nil
+}
+
+// otherAccount reports whether a plugin profile source was already read under
+// another account than choice.
+func (s *session) otherAccount(choice config.AccountChoice) bool {
+	return s.hasPluginSource && (choice.Account.ConfigDir != s.choice.Account.ConfigDir || choice.SetEnv != s.choice.SetEnv)
 }
 
 // judgedPlugins lists the plugins whose marketplaces the policy check needs:

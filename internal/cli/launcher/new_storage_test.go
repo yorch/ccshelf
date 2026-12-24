@@ -376,6 +376,9 @@ func TestNewStorageUnavailableNamespaces(t *testing.T) {
 			if !strings.Contains(h.errb.String(), "unavailable") {
 				t.Fatalf("missing outage warning; stderr=%q", h.errb.String())
 			}
+			if namespace == "git" && (!strings.Contains(h.errb.String(), "To download it, run: ccshelf ls") || strings.Contains(h.errb.String(), "namespace")) {
+				t.Errorf("the warning does not say what to do in plain words: %s", h.errb)
+			}
 			if code := h.run("new", "project", "--scope", "project"); code != ui.ExitFailure {
 				t.Fatalf("unavailable project namespace: %d, %s", code, h.errb)
 			}

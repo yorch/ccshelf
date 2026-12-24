@@ -419,6 +419,10 @@ func (s MarketplaceSource) blockedBy(e MarketplaceSource) tri {
 // skills-dir is separate, because both lists can stop it.
 var notMarketplaces = map[string]bool{"": true, "synced": true, "builtin": true, "inline": true, "npm": true}
 
+// NotMarketplace reports whether the part of a plugin id after "@" names
+// something other than a marketplace that a user adds, for example "builtin".
+func NotMarketplace(name string) bool { return notMarketplaces[name] || name == "skills-dir" }
+
 func isSkillsDir(e MarketplaceSource) bool { return e.Kind == "skills-dir" }
 
 // listsActive reports whether policy restricts marketplaces at all. A blocklist

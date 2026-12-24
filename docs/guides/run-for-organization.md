@@ -43,7 +43,7 @@ ccshelf lint
 
 `compile` writes a profile bundle for each profile. For a new bundle, `lint` reports `CAT050` and prints the entry to paste into `marketplace.json`.
 
-To try a profile before you publish it, add your checkout as a local source: `ccshelf config source add --dir "$PWD/profiles"`.
+To try a profile before you publish it, add your checkout as a local source: `ccshelf config source add --dir "$PWD/profiles"`. If you have no ccshelf configuration yet, run `ccshelf init --dir "$PWD/profiles"` instead.
 
 ## 4. Protect what must stay on
 

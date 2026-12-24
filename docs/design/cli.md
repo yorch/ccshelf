@@ -101,12 +101,12 @@ A command that fails writes one document of kind `error` on stderr. The exit cod
 | `config-path` | `config path`, `config edit --path` | `path`, `exists` |
 | `config` | `config show` | `path`, `exists`, `sources`, `trust`, `update`, `catalog`, `accounts`, `default_account?`, `claude`, `ui` |
 | `config-sources` | `config source ls` | a list of `number`, `type`, `name?`, `url?`, `ref?`, `branch?`, `trusted_commit?`, `path?`, `plugin?`, `marketplace?` |
-| `config-change` | `config source add`, `pin` and `rm`, `config set` and `unset` | `path`, `changed`, `backup?`, `weakening`, `comments_dropped`, `nothing_fetched_or_trusted` |
+| `config-change` | `config source add`, `pin` and `rm`, `config set` and `unset` | `path`, `changed`, `backup?`, `weakening`, `comments_dropped`, `nothing_fetched_or_trusted`, and for `pin` `checked_commit?`, `protection?` |
 | `accounts` | `account ls` | a list of `name`, `config_dir`, `default`, `exists`, `builtin` (true for `claude-default`) |
 | `account-add` | `account add` | `name`, `dir`, `created`, `persisted`, `default`, `steps`, `comments_dropped` |
 | `account-rm` | `account rm` | `name`, `config_dir`, `was_default`, `directory_deleted`, `comments_dropped` |
 | `lint` | `lint` | `summary`, `findings` |
-| `doctor` | `doctor` | `summary`, `findings`, `skipped`, `capabilities?`, `policy_sources?` |
+| `doctor` | `doctor` | `mode`, `summary`, `findings`, `skipped`, `capabilities?`, `policy_sources?`, `setup?` |
 | `compile` | `compile` | `check`, `changed`, `bundles`, `skipped`, `drift`, `notes`, `written` |
 | `catalog-build` | `catalog build` | `out`, `files`, `pruned?`, `kept?`, `plugins`, `profiles`, `lint` |
 | `catalog-init` | `catalog init` | `dir`, `mode`, `dry_run`, `entries`, `written`, `overwritten`, `backups`, `suggestions`, `refused`, `git_init`, `notes`, `todo` |
