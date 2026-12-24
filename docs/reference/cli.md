@@ -435,12 +435,14 @@ adopt  a directory with content, such as a marketplace repo that has
        The command never rewrites a marketplace.json or a sidecar. --force
        replaces the other differing files after it saves <file>.bak.
        Without --force, the command changes one kind of existing file: a
-       validate.yml or catalog.yml that you did not edit since this version
-       of the command wrote it, when you give --ccshelf-ref and
+       validate.yml or catalog.yml that you did not edit since this or an
+       earlier release of ccshelf wrote it, when you give --ccshelf-ref and
        --ccshelf-version. It sets the new pin, keeps the runner label and
        the branch (unless a flag names others) and saves <file>.bak first.
        The plan says when the new version is older. The command leaves any
        other workflow alone and prints the lines to edit.
+       An existing <file>.bak stops the run, unless it holds no edit: it
+       equals the file, or it is a workflow that nobody edited.
 ```
 
 Generated files (a --no-<group> flag leaves out its group):
@@ -468,7 +470,7 @@ ccshelf has no built-in profiles. The command writes profiles/example.toml.sampl
 
 An existing ccshelf.toml must already have [catalog] enabled = false. Add it yourself, or use --force to replace the file. The command refuses --no-config unless the file has it.
 
-The workflows call the ccshelf action pinned by full commit SHA. Pass --ccshelf-ref <40-hex SHA> and --ccshelf-version <vX.Y.Z> to pin it. A tag given as --ccshelf-ref sets the version only. Without them, the workflows contain a placeholder and fail with a clear message until you pin them. Run the command again with both flags to pin workflows that you did not edit, or to move them to a new version. Use the SHA of the commit "chore: pin checksums for <tag>" on main, not of the release commit. This page lists those commits: https://github.com/yorch/ccshelf/commits/main/action/pins.txt
+The workflows call the ccshelf action pinned by full commit SHA. Pass --ccshelf-ref <40-hex SHA> and --ccshelf-version <vX.Y.Z> to pin it. A tag given as --ccshelf-ref sets the version only. Without them, the workflows contain a placeholder and fail with a clear message until you pin them. Run the command again with both flags to pin workflows that you did not edit, or to move them to a new version. Use the SHA of the commit "chore: pin checksums for <tag>" on main, not of the release commit. The history of action/pins.txt in the ccshelf repository lists those commits. If it has none for a tag, choose another version.
 
 Flags are the contract: you can give every value as a flag. In a terminal, the command asks for the missing values, shows the plan and prints the equivalent flag command. Without a terminal, a missing value is a usage error (exit 2) that names the flag. Writing needs --yes (or --dry-run to print the plan). The command commits, pushes and fetches nothing. --git-init only runs git init when the directory is not a repository yet.
 

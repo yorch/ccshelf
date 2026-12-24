@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path"
 	"regexp"
 	"slices"
 	"sort"
@@ -57,7 +58,8 @@ type Entry struct {
 	Old     []byte
 	OldMode fs.FileMode
 	// OldBackup, when set, holds the bytes of an existing Path+BackupSuffix that
-	// the overwrite may replace: an unedited workflow of an earlier re-pin.
+	// the overwrite may replace, because it holds no edit that would be lost: an
+	// unedited workflow, or the same bytes as Old.
 	OldBackup []byte
 }
 
@@ -535,7 +537,7 @@ func render(name string, v view) ([]byte, error) {
 		return nil, fmt.Errorf("template %s: %w", name, err)
 	}
 	var buf bytes.Buffer
-	if err := t.ExecuteTemplate(&buf, name, v); err != nil {
+	if err := t.ExecuteTemplate(&buf, path.Base(name), v); err != nil {
 		return nil, fmt.Errorf("template %s: %w", name, err)
 	}
 	return buf.Bytes(), nil
@@ -615,12 +617,13 @@ func (b *builder) file(path string, g Group, k kind, content gen, rules func() [
 		return
 	}
 	if b.p.Force && ok {
-		if _, err := b.fs.Lstat(path + BackupSuffix); err == nil {
-			add(Entry{Action: actionConflict, Reason: "the backup " + path + BackupSuffix + " already exists: move it away or remove it first"})
+		bak, ok := b.replaceableBackup(path, old)
+		if !ok {
+			add(Entry{Action: actionConflict, Reason: backupConflict(path)})
 			return
 		}
 		add(Entry{
-			Action: ActionOverwrite, Content: want, Old: old, OldMode: fi.Mode().Perm(),
+			Action: ActionOverwrite, Content: want, Old: old, OldMode: fi.Mode().Perm(), OldBackup: bak,
 			Reason: "replaces the existing file and saves the old one as " + path + BackupSuffix,
 		})
 		return
@@ -651,6 +654,10 @@ func (b *builder) file(path string, g Group, k kind, content gen, rules func() [
 	default:
 		add(Entry{Action: ActionSkip, Reason: "exists; left alone"})
 	}
+}
+
+func backupConflict(path string) string {
+	return "the backup " + path + BackupSuffix + " already exists and can hold your edits: move it away or remove it first"
 }
 
 // noteBlockedSuggestion notes a <file>.ccshelf-suggested that exists and was
