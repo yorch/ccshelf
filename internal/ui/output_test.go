@@ -2,6 +2,7 @@ package ui
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -147,3 +148,23 @@ func TestRedact(t *testing.T) {
 
 // norm makes comparisons independent of git line-ending conversion.
 func norm(s string) string { return strings.ReplaceAll(s, "\r\n", "\n") }
+
+// TestWriteJSONEscapesUnsafeCharacters: a name from a hostile source must not
+// reach the terminal raw, and a parser still gets the exact name.
+func TestWriteJSONEscapesUnsafeCharacters(t *testing.T) {
+	in := "a\u009b31m\u202eb\U000E0041\x1b c\u00e9\u4e2d"
+	var b bytes.Buffer
+	if err := WriteJSON(&b, "x", map[string]string{in: in}); err != nil {
+		t.Fatal(err)
+	}
+	if out := b.String(); out != Sanitize(out) || !strings.Contains(out, "\u00e9\u4e2d") {
+		t.Errorf("output %q", out)
+	}
+	var env struct{ Data map[string]string }
+	if err := json.Unmarshal(b.Bytes(), &env); err != nil {
+		t.Fatal(err)
+	}
+	if env.Data[in] != in {
+		t.Errorf("parsed %q", env.Data)
+	}
+}

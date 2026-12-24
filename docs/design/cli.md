@@ -81,7 +81,7 @@ With `--json`, the kind stays `doctor`. The field `mode` is `org` or `setup`. In
 10. **Command groups.** A group such as `account` or `config source` prints its help when it has no argument. An unknown subcommand exits 2.
 
 ### JSON output
-With `--json`, a command that succeeds writes one JSON document on stdout: `{"version": 1, "kind": "<kind>", "data": ...}`. Within a version, `data` can get new fields, but no field goes away or changes its type. Fields marked with `?` are absent when they are empty. `--json` never asks a question.
+With `--json`, a command that succeeds writes one JSON document on stdout: `{"version": 1, "kind": "<kind>", "data": ...}`. Within a version, `data` can get new fields, but no field goes away or changes its type. Fields marked with `?` are absent when they are empty. A character that a terminal obeys or hides is written as a `\u` escape. `--json` never asks a question.
 
 A command that fails writes one document of kind `error` on stderr. The exit code is the same as without `--json`. `lint`, `compile --check`, `doctor` and `catalog build` can write their result on stdout and still fail because of what they found.
 
