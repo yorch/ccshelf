@@ -3,7 +3,7 @@
 Where profile files come from, how shared profiles are trusted, and the manifest format.
 
 ## Profile sources and sharing
-Claude Code has no native concept of a profile repo. Marketplaces distribute plugins. A bundle plugin distributes "which plugins go together" but not the activation side (masking, MCP server definitions, skill overrides, session defaults). Profile files need their own distribution path. Design proposal:
+Claude Code has no native concept of a profile repo. Marketplaces distribute plugins. A bundle plugin distributes "which plugins go together" but not the activation side (masking, MCP server definitions, skill overrides, session defaults). Profile files need their own distribution path. All three source types are implemented:
 
 | Source type | How it works | Notes |
 |---|---|---|
@@ -96,8 +96,8 @@ Still undecided:
 
 A full wizard (no content flags) asks for the location unless `--scope` was given, and ends in the default-no `Create this profile? (does not grant trust)` confirmation. `--yes` answers that question alone. See [cli.md](cli.md), "Wizards and write confirmations".
 
-## Manifest sketch (`profiles/frontend.toml`)
-A design proposal. Field names are not final. See [workflows.md](workflows.md) for how it is used.
+## Manifest format (`profiles/frontend.toml`)
+This format is implemented. The closed schema [profile.schema.json](../../schema/profile.schema.json) lists every field, and ccshelf refuses an unknown field. The example is fictional. See [workflows.md](workflows.md) for how it is used.
 ```toml
 # One file per profile. The file name must match `name`.
 

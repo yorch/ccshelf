@@ -2,8 +2,17 @@
 
 Security requirements SR1 to SR5 (added after the security review) and the managed-policy model (R3).
 
+## Present status
+SR1 to SR5 are implemented and released. The tool stays in adversarial review, and we know of no independent security audit. The threat model and the way to report a problem are in [SECURITY.md](../../SECURITY.md). The question "is it safe to use?" has its own page for reviewers: [Is ccshelf safe?](../guides/security-review.md).
+
+Known limits:
+- The trust review does not list the hooks and MCP servers inside a plugin.
+- The closure pins the name of a plugin, not its version.
+- The installer and `ccshelf update` check the signature only when `cosign` is present, unless you require it.
+- A user can undo each ccshelf setting on their own machine. Only the managed settings of Claude Code enforce a rule.
+
 ## Security requirements (SR1 to SR5)
-Added 2026-10-06 after the security review. The verdict of the review was that the trust model was "not acceptable as written". SR1 to SR3 are required before a first release. SR4 and SR5 are required before anyone runs the tool in corporate CI. A written threat model and a `SECURITY.md` are also required before the repo goes public. I verified the settings-file claim underneath SR1 (see [stage0.md](../research/stage0.md)): a `--settings` file can switch a session to `bypassPermissions`.
+**History:** added 2026-10-06 after the security review. The verdict of the review was that the trust model was "not acceptable as written". That verdict was about the first design, before any product code. The review required SR1 to SR3 before a first release, and SR4 and SR5 before anyone runs the tool in corporate CI. It also required a written threat model and a `SECURITY.md` before the repo goes public. I verified the settings-file claim underneath SR1 (see [stage0.md](../research/stage0.md)): a `--settings` file can switch a session to `bypassPermissions`.
 
 **SR1: closed profile schema.** The generator writes only an allowlist of settings keys: `enabledPlugins`, `skillOverrides`, `disableClaudeAiConnectors`, `deniedMcpServers`, `model`, `outputStyle` and env names that pass the env allowlist (`internal/envpolicy`). The env allowlist accepts **only** these names:
 - Names in the `CCSHELF_VAR_<NAME>` namespace.
