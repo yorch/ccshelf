@@ -23,12 +23,20 @@ import (
 // A source is gone when after has no source at the same place
 // (config.SameSource). A source is re-pinned when after has it with another ref
 // or branch. The org config at the new ref can protect less, and nobody reviews
-// it for a personal profile, so the lists are compared when both are cached. A
+// it for a personal profile, so the lists are compared when both are cached
+// ("config source pin" fetches them, see checkPin). A
 // name that a source in after also protects is not lost. When ccshelf cannot
 // read what a source protects, the result says so, and the caller asks for the
 // same confirmation. A re-pinned source that is known to protect nothing needs
 // none. Nothing here uses the network or starts claude.
 func (l *launcher) lostProtection(ctx context.Context, cc *clicore.Context, before, after *config.Config) ([]string, error) {
+	return l.compareProtection(ctx, cc, before, after, nil)
+}
+
+// compareProtection is lostProtection. A check, when it is not nil, already
+// read the old and the new lists of the source that "config source pin"
+// changes (see checkPin).
+func (l *launcher) compareProtection(ctx context.Context, cc *clicore.Context, before, after *config.Config, check *pinCheck) ([]string, error) {
 	// changed maps the index of a source to its index in after, or to -1 when
 	// the source is gone. A source with the same pin is not in it.
 	changed := map[int]int{}
@@ -48,7 +56,13 @@ func (l *launcher) lostProtection(ctx context.Context, cc *clicore.Context, befo
 	for i, sc := range after.Sources {
 		// A list that is not exact counts as not protected. The plugin of a
 		// plugin source is always exact.
-		p, err := next.declaredProtection(ctx, i)
+		var p orgconfig.Protect
+		var err error
+		if check.covers(i) {
+			p, err = check.next.protect, check.next.err
+		} else {
+			p, err = next.declaredProtection(ctx, i)
+		}
 		exact[i] = err == nil
 		if err != nil && sc.Type != config.SourcePlugin {
 			continue
@@ -63,7 +77,13 @@ func (l *launcher) lostProtection(ctx context.Context, cc *clicore.Context, befo
 			continue
 		}
 		label := fmt.Sprintf("source %d (%s %s)", i+1, sc.Type, sc.SourceLocation())
-		p, err := old.declaredProtection(ctx, i)
+		var p orgconfig.Protect
+		var err error
+		if check.covers(i) {
+			p, err = check.old.protect, check.old.err
+		} else {
+			p, err = old.declaredProtection(ctx, i)
+		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -75,12 +95,19 @@ func (l *launcher) lostProtection(ctx context.Context, cc *clicore.Context, befo
 				if err == nil && len(plugins)+len(mcp) == 0 {
 					continue
 				}
-				msg := fmt.Sprintf("ccshelf cannot check what %s protects at %s, because no trusted or pinned commit of it is cached", label, pin)
+				why := "no trusted or pinned commit of it is cached"
+				if check.covers(to) && check.next.fetchFailed {
+					why = "ccshelf could not fetch and read it"
+				}
+				msg := fmt.Sprintf("ccshelf cannot check what %s protects at %s, because %s", label, pin, why)
 				if len(plugins) > 0 {
 					msg += ". These plugins can lose their protection: " + strings.Join(plugins, ", ")
 				}
 				if len(mcp) > 0 {
 					msg += ". These MCP servers can lose their protection: " + strings.Join(mcp, ", ")
+				}
+				if check == nil && sc.Type == config.SourceGit {
+					msg += ". To fetch the new ref and compare, use: ccshelf config source pin"
 				}
 				out = append(out, msg)
 				continue
@@ -158,6 +185,16 @@ func (s *session) declaredProtection(ctx context.Context, i int) (orgconfig.Prot
 	return orgconfig.Protect{}, fmt.Errorf("unknown type %q", sc.Type)
 }
 
+// runCommit returns the commit of a git source that a run uses without asking
+// the remote: the full commit id in ref, or the trusted commit. It is "" when
+// a run resolves the ref on the remote.
+func (s *session) runCommit(sc config.SourceConfig) string {
+	if sha := strings.ToLower(sc.Ref); names.FullSHA.MatchString(sha) {
+		return sha
+	}
+	return s.lockedCommit(sc)
+}
+
 // cachedProtection reads the protect lists of a git source from its verified
 // cache. The commit that a run uses without network access (the trusted commit,
 // or the ref when it is a full commit id) gives the exact lists. Otherwise the
@@ -169,7 +206,9 @@ func (s *session) cachedProtection(ctx context.Context, sc config.SourceConfig) 
 	if newGit == nil {
 		newGit = defaultGit
 	}
-	g, err := newGit(gitOptions(sc, s.cfg.Trust.RequirePin))
+	opts := gitOptions(sc, s.cfg.Trust.RequirePin)
+	opts.Peek = true
+	g, err := newGit(opts)
 	if err != nil {
 		return none, err
 	}
@@ -187,11 +226,7 @@ func (s *session) cachedProtection(ctx context.Context, sc config.SourceConfig) 
 		}
 		return oc.Protect, true
 	}
-	commit := s.lockedCommit(sc)
-	if sha := strings.ToLower(sc.Ref); names.FullSHA.MatchString(sha) {
-		commit = sha
-	}
-	if commit != "" {
+	if commit := s.runCommit(sc); commit != "" {
 		if p, ok := read(commit); ok {
 			return p, nil
 		}

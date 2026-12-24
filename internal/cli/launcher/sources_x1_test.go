@@ -34,18 +34,33 @@ type fakeRemote struct {
 	// then selects one, and any other commit is not cached.
 	orgs   map[string]string
 	useCfg bool // answer OrgConfig from the source instead of the disk
+	// refs are the commits of the remote, by tag, commit id or "branch:NAME",
+	// for PrepareAside (their trees are in orgs or remoteOrgs). asideErr is a
+	// remote that cannot be reached. onAside runs during the fetch.
+	refs       map[string]string
+	remoteOrgs map[string]string
+	asideErr   error
+	onAside    func()
+	settled    []string // "keep:<commit>" or "drop:<commit>"
 }
 
 // fakeGit is a git source backed by a directory.
 type fakeGit struct {
-	rem   *fakeRemote
-	inner profile.Source
+	rem    *fakeRemote
+	inner  profile.Source
+	opts   gitOpts
+	commit string // set by PrepareAside
 }
 
-func (g *fakeGit) ID() string               { return "git:" + fakeURL + "@" + fakeSHA }
-func (g *fakeGit) Kind() profile.Kind       { return profile.KindOrg }
-func (g *fakeGit) Root() string             { return g.inner.Root() }
-func (g *fakeGit) Commit() string           { return fakeSHA }
+func (g *fakeGit) ID() string         { return "git:" + fakeURL + "@" + fakeSHA }
+func (g *fakeGit) Kind() profile.Kind { return profile.KindOrg }
+func (g *fakeGit) Root() string       { return g.inner.Root() }
+func (g *fakeGit) Commit() string {
+	if g.commit != "" {
+		return g.commit
+	}
+	return fakeSHA
+}
 func (g *fakeGit) Locator() string          { return "git:" + fakeURL }
 func (g *fakeGit) Ref() string              { return "v1.0.0" }
 func (g *fakeGit) Names() ([]string, error) { return g.inner.Names() }
@@ -75,6 +90,42 @@ func (g *fakeGit) PrepareCached(_ context.Context, commit string) error {
 	return g.rem.cachedErr
 }
 
+func (g *fakeGit) PrepareAside(ctx context.Context, commit string) (func(bool), error) {
+	ref := g.opts.Ref
+	if g.opts.Branch != "" {
+		ref = "branch:" + g.opts.Branch
+	}
+	if commit != "" {
+		ref = commit
+	}
+	g.rem.calls = append(g.rem.calls, "aside:"+ref)
+	if g.rem.onAside != nil {
+		g.rem.onAside()
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if g.rem.asideErr != nil {
+		return nil, g.rem.asideErr
+	}
+	sha, ok := g.rem.refs[ref]
+	if !ok {
+		return nil, fmt.Errorf("%w: %s", gitsource.ErrRefNotFound, ref)
+	}
+	org, ok := g.rem.remoteOrgs[sha]
+	if !ok {
+		org = g.rem.orgs[sha]
+	}
+	g.commit, g.inner = sha, dirSourceFor(org)
+	return func(keep bool) {
+		if keep {
+			g.rem.settled = append(g.rem.settled, "keep:"+sha)
+		} else {
+			g.rem.settled = append(g.rem.settled, "drop:"+sha)
+		}
+	}, nil
+}
+
 func (g *fakeGit) CachedCommits() ([]string, error) { return g.rem.cachedList, nil }
 
 func (g *fakeGit) OrgConfig() (*orgconfig.Config, bool) {
@@ -87,8 +138,8 @@ func (g *fakeGit) OrgConfig() (*orgconfig.Config, bool) {
 
 func (h *harness) useFakeGit(rem *fakeRemote) {
 	h.t.Helper()
-	h.newGit = func(gitOpts) (PreparedSource, error) {
-		return &fakeGit{rem: rem, inner: dirSourceFor(rem.org)}, nil
+	h.newGit = func(o gitOpts) (PreparedSource, error) {
+		return &fakeGit{rem: rem, inner: dirSourceFor(rem.org), opts: o}, nil
 	}
 	h.writeConfig(gitConf)
 }

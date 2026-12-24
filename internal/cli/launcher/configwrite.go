@@ -122,6 +122,9 @@ type writePlan struct {
 	// note is printed under the summary, for example that nothing is fetched.
 	note string
 	yes  bool
+	// pin, for "config source pin", is what the command learned about the
+	// source before it took the lock.
+	pin *pinCheck
 	// rec, when set, means the change was gathered by prompts: the equivalent
 	// flag command is printed after a successful write.
 	rec *ui.Recorder
@@ -134,6 +137,10 @@ type changeResult struct {
 	Weakening      []string `json:"weakening"`
 	CommentsLost   bool     `json:"comments_dropped"`
 	NothingFetched bool     `json:"nothing_fetched_or_trusted"`
+	// Only for "config source pin" with a new ref or branch: the commit whose
+	// lists were compared (empty when none could be read), and the result.
+	CheckedCommit string `json:"checked_commit,omitempty"`
+	Protection    string `json:"protection,omitempty"`
 }
 
 // commit shows what changes, asks when there is a terminal, and writes. It is
@@ -152,7 +159,7 @@ func (l *launcher) commitConfig(ctx context.Context, cc *clicore.Context, w *wri
 		same = string(w.nextRaw) == string(f.raw)
 	} else {
 		if err := next.ValidateUnexpanded(); err != nil {
-			return ui.Usage(fmt.Errorf("configuration: %s", renumberSources(err.Error())))
+			return invalidChange(err)
 		}
 		var err error
 		if data, err = config.EncodeUnexpanded(next); err != nil {
@@ -175,9 +182,21 @@ func (l *launcher) commitConfig(ctx context.Context, cc *clicore.Context, w *wri
 	}
 	res.Changed = true
 	res.Weakening = append(res.Weakening, config.Weakening(f.cfg, next)...)
-	lost, err := l.lostProtection(ctx, cc, f.cfg, next)
+	lost, err := l.compareProtection(ctx, cc, f.cfg, next, w.pin)
 	if err != nil {
 		return err
+	}
+	note := w.note
+	if w.pin != nil {
+		res.NothingFetched = !w.pin.network
+		res.CheckedCommit, res.Protection = w.pin.next.commit, w.pin.result(lost)
+		if res.CheckedCommit != "" {
+			checked := fmt.Sprintf("Checked %s at commit %s.", pinLabel(next.Sources[w.pin.index]), shortSHA(res.CheckedCommit))
+			if res.Protection == protectionKept {
+				checked += " No plugin or MCP server loses its protection."
+			}
+			note = checked + " " + note
+		}
 	}
 	res.Weakening = append(res.Weakening, lost...)
 	if f.invalid {
@@ -201,8 +220,8 @@ func (l *launcher) commitConfig(ctx context.Context, cc *clicore.Context, w *wri
 			}
 			fmt.Fprintf(out, "  %s\n", ui.SanitizeLine(ln))
 		}
-		if w.note != "" {
-			fmt.Fprintf(out, "  %s\n", ui.SanitizeLine(w.note))
+		if note != "" {
+			fmt.Fprintf(out, "  %s\n", ui.SanitizeLine(note))
 		}
 	}
 	warnWeakening(cc, res.Weakening)
@@ -245,13 +264,19 @@ func (l *launcher) commitConfig(ctx context.Context, cc *clicore.Context, w *wri
 	}
 	okf(cc, "wrote %s", f.path)
 	okf(cc, "the previous file is kept as %s", config.BackupPath(f.path))
-	if w.note != "" && !(interactive || weak) {
-		fmt.Fprintf(cc.Streams.Err, "  %s\n", ui.SanitizeLine(w.note))
+	if note != "" && !(interactive || weak) {
+		fmt.Fprintf(cc.Streams.Err, "  %s\n", ui.SanitizeLine(note))
 	}
 	if w.rec != nil {
 		printEquivalent(cc, w.rec)
 	}
 	return nil
+}
+
+// invalidChange is the refusal of a change that makes the configuration
+// invalid.
+func invalidChange(err error) error {
+	return ui.Usage(fmt.Errorf("configuration: %s", renumberSources(err.Error())))
 }
 
 // weakeningNeedsYes is the refusal of a weakening change without a terminal and

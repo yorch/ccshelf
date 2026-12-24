@@ -39,7 +39,8 @@ These changes weaken a security setting:
   - removing, replacing or re-pinning a source, when plugins or MCP servers
     that it protects can lose that protection
   - changing claude.path or the update source
-Nothing here fetches a source or records trust. Nothing here creates the file:
+Nothing here records trust. Only "config source pin" uses the network: it
+fetches the new ref to compare what it protects. Nothing here creates the file:
 "ccshelf init" and "ccshelf account add" do.
 
 Settings you can change with "config set": ` + strings.Join(config.SettingKeys(), ", ") + `.
@@ -355,9 +356,9 @@ func (l *launcher) configSourceCmd() *cobra.Command {
 		Use:   "source",
 		Short: "List, add, pin and remove profile sources",
 		Long: `Change the [[sources]] of the configuration. Sources are numbered from 1 in the
-order of "config source ls". The order carries no meaning. The command fetches
-nothing and records no trust. ccshelf fetches shared profiles when you first
-use them, and they need your trust then.`,
+order of "config source ls". The order carries no meaning. These commands record
+no trust, and only "pin" uses the network. ccshelf fetches shared profiles when
+you first use them, and they need your trust then.`,
 	}
 	c.AddCommand(l.configSourceLsCmd(), l.configSourceAddCmd(), l.configSourcePinCmd(), l.configSourceRmCmd())
 	return clicore.Group(c)
@@ -573,7 +574,7 @@ func parseSourceNumber(cfg *config.Config, arg string) (int, error) {
 
 func (l *launcher) configSourcePinCmd() *cobra.Command {
 	var ref, branch string
-	var yes bool
+	var yes, offline bool
 	c := &cobra.Command{
 		Use:   "pin [n]",
 		Short: "Change the pinned ref or the tracked branch of git source number n",
@@ -581,39 +582,48 @@ func (l *launcher) configSourcePinCmd() *cobra.Command {
 is pinned to, or make it track a branch with --branch. Give --ref or --branch,
 not both. A source can switch between a tag or commit and a branch. A branch can
 move, so a switch to a branch weakens a setting and needs --yes without a
-terminal. The next run that needs a profile from that source fetches the new
-ref. When its commit differs from the one you trusted, the profile needs your
-trust again. This command never records trust. Pinning to something that is not
-a tag or full commit is possible only while trust.require_pin is off, and it
-needs --yes without a terminal.
+terminal. When the commit of the new ref differs from the one you trusted, the
+profile needs your trust again. This command never records trust. Pinning to
+something that is not a tag or full commit is possible only while
+trust.require_pin is off, and it needs --yes without a terminal.
 
-The new ref can protect fewer plugins and MCP servers. The command compares the
-lists when both commits are cached, because it fetches nothing. When protection
-is lost, or when the command cannot compare the lists, the change needs --yes
-without a terminal. A source that is known to protect nothing needs no --yes for
-this.`,
-		Example: "  ccshelf config source pin 1 --ref v2026.11.0\n  ccshelf config source pin 1 --branch main --yes",
+The new ref can protect fewer plugins and MCP servers. The command fetches the
+new ref from the repository of the source and compares the lists. It uses no
+network for a commit that is already cached. When protection is lost, the change
+needs --yes without a terminal. A ref that does not exist in the repository is an
+error, also with --yes.
+
+When ccshelf cannot fetch the ref, it prints a warning and uses only local files.
+When it then cannot compare the lists, the change also needs --yes without a
+terminal. A source that is known to protect nothing needs no --yes for this. With
+--offline, the command does not use the network and does not check that the ref
+exists.`,
+		Example: "  ccshelf config source pin 1 --ref v2026.11.0\n  ccshelf config source pin 1 --branch main --yes\n  ccshelf config source pin 1 --ref v2026.11.0 --offline --yes",
 		Args:    cobra.MaximumNArgs(1),
 	}
 	c.Flags().StringVar(&ref, "ref", "", "the new tag or full commit id")
 	c.Flags().StringVar(&branch, "branch", "", "the branch to track, instead of --ref")
 	c.Flags().BoolVar(&yes, "yes", false, "confirm the write (and a weakening change), but never accept trust")
+	c.Flags().BoolVar(&offline, "offline", false, "do not use the network, and compare only what is cached")
 	c.RunE = l.do(func(ctx context.Context, cc *clicore.Context, _ *cobra.Command, args []string) error {
-		return l.sourcePin(ctx, cc, args, ref, branch, yes)
+		return l.sourcePin(ctx, cc, args, ref, branch, yes, offline)
 	})
 	return c
 }
 
-// sourcePin is "config source pin"; without an argument it asks.
-func (l *launcher) sourcePin(ctx context.Context, cc *clicore.Context, args []string, ref, branch string, yes bool) error {
+// sourcePin is "config source pin"; without an argument it asks. It asks and
+// fetches without the configuration lock. A command that asks nothing then
+// takes the lock and reads the file again, so parallel commands still build on
+// each other.
+func (l *launcher) sourcePin(ctx context.Context, cc *clicore.Context, args []string, ref, branch string, yes, offline bool) error {
 	if ref != "" && branch != "" {
 		return ui.Usage(errors.New("give --ref or --branch, not both"))
 	}
-	file, err := openConfigFile(ctx, cc, asksNothing(cc, yes, len(args) == 1 && ref+branch != ""))
+	lock := asksNothing(cc, yes, len(args) == 1 && ref+branch != "")
+	file, err := openConfigFile(ctx, cc, false)
 	if err != nil {
 		return err
 	}
-	defer file.close()
 	cfg := file.clone()
 	asked := false
 	var idx int
@@ -653,14 +663,37 @@ func (l *launcher) sourcePin(ctx context.Context, cc *clicore.Context, args []st
 		if err := config.ValidateBranch(branch); err != nil {
 			return ui.Usage(fmt.Errorf("--branch: %w", err))
 		}
-		src.Ref, src.Branch = "", branch
 	} else {
 		if cfg.Trust.RequirePin {
 			if err := config.ValidatePin(ref); err != nil {
 				return ui.Usage(fmt.Errorf("--ref: %w", err))
 			}
 		}
-		src.Ref, src.Branch = ref, ""
+	}
+	old := *src
+	src.Ref, src.Branch = ref, branch
+	var check *pinCheck
+	if *src != old {
+		if err := cfg.ValidateUnexpanded(); err != nil {
+			return invalidChange(err)
+		}
+		if check, err = l.checkPin(ctx, cc, file.cfg, cfg, idx, offline); err != nil {
+			return err
+		}
+		defer func() { check.done(false) }()
+	}
+	if lock {
+		requirePin := cfg.Trust.RequirePin
+		if file, err = openConfigFile(ctx, cc, true); err != nil {
+			return err
+		}
+		defer file.close()
+		cfg = file.clone()
+		if idx >= len(cfg.Sources) || cfg.Sources[idx] != old || cfg.Trust.RequirePin != requirePin {
+			return ui.Failure(withHint(fmt.Errorf("source %d in %s changed while ccshelf checked the new ref, nothing written", idx+1, ui.SanitizeLine(file.path)),
+				"run the command again to start from the current file"))
+		}
+		cfg.Sources[idx].Ref, cfg.Sources[idx].Branch = ref, branch
 	}
 	var rec *ui.Recorder
 	if asked {
@@ -670,12 +703,19 @@ func (l *launcher) sourcePin(ctx context.Context, cc *clicore.Context, args []st
 		} else {
 			rec.Flag("--ref", ref)
 		}
+		if offline {
+			rec.Bool("--offline")
+		}
 		rec.Bool("--yes")
 	}
-	return l.commitConfig(ctx, cc, &writePlan{
-		file: file, next: cfg, yes: yes, rec: rec,
-		note: "Nothing is fetched or trusted here. If the new ref or branch resolves to a different commit, profiles from this source need your trust again on the next run.",
-	})
+	if err := l.commitConfig(ctx, cc, &writePlan{
+		file: file, next: cfg, yes: yes, rec: rec, pin: check,
+		note: "Nothing is trusted here. If the commit is new to you, profiles from this source need your trust again. To see them, run: ccshelf ls. Then run: ccshelf trust <profile>",
+	}); err != nil {
+		return err
+	}
+	check.done(true)
+	return nil
 }
 
 func refValidator(cfg *config.Config) func(string) error {

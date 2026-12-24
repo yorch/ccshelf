@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"io"
 	"io/fs"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/yorch/ccshelf/internal/cli/clicore"
 	"github.com/yorch/ccshelf/internal/policy"
+	"github.com/yorch/ccshelf/internal/profile/gitsource"
 	"github.com/yorch/ccshelf/internal/testutil"
 	"github.com/yorch/ccshelf/internal/ui"
 )
@@ -133,6 +135,10 @@ func (h *harness) build() *cobra.Command {
 	pf.BoolVar(&h.g.NoColor, "no-color", false, "")
 	pf.BoolVar(&h.g.Plain, "plain", false, "")
 	pf.BoolVar(&h.g.JSON, "json", false, "")
+	newGit := h.newGit
+	if newGit == nil {
+		newGit = unreachableGit
+	}
 	get := func() (*clicore.Context, error) { return env.Context(&h.g, "", ""), nil }
 	opt := Options{
 		Start: func(bin string, args, e []string) (int, error) {
@@ -166,7 +172,7 @@ func (h *harness) build() *cobra.Command {
 			return "/opt/ccshelf/bin/ccshelf", nil
 		},
 		Policy: policy.Options{GOOS: "linux", ManagedDir: h.managed, WSL: &no},
-		NewGit: h.newGit,
+		NewGit: newGit,
 
 		validateSettings: h.validate, afterSettingsWrite: h.afterWrite,
 	}
@@ -197,6 +203,26 @@ func (h *harness) run(args ...string) int {
 		}
 	}
 	return ui.CodeOf(err)
+}
+
+// unreachableGit is a real git source whose remote never answers: a unit test
+// uses no network.
+func unreachableGit(o gitOpts) (PreparedSource, error) {
+	s, err := gitsource.New(o)
+	if err != nil {
+		return nil, err
+	}
+	return noNetworkGit{s}, nil
+}
+
+type noNetworkGit struct{ *gitsource.Source }
+
+var errNoNetwork = errors.New("no network in unit tests")
+
+func (noNetworkGit) Prepare(context.Context) error           { return errNoNetwork }
+func (noNetworkGit) PrepareAt(context.Context, string) error { return errNoNetwork }
+func (noNetworkGit) PrepareAside(context.Context, string) (func(bool), error) {
+	return nil, errNoNetwork
 }
 
 func asExit(err error, target **ui.ExitError) bool {

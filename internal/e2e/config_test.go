@@ -22,7 +22,7 @@ func TestConfigCommandLifecycle(t *testing.T) {
 	s.mustRun("config", "source", "add", "--dir", filepath.Join(s.root, "team"))
 	r := s.mustRun("config", "source", "ls")
 	contains(t, "source ls", r.Stdout, "example.com/acme/data.git", "v1.0.0", "team")
-	s.mustRun("config", "source", "pin", "1", "--ref", "v1.1.0", "--yes")
+	s.mustRun("config", "source", "pin", "1", "--ref", "v1.1.0", "--offline", "--yes")
 	s.mustRun("config", "set", "update.mode", "notify")
 	s.mustRun("config", "set", "update.interval", "48h")
 	s.mustRun("config", "unset", "update.interval")
@@ -78,4 +78,34 @@ func TestConfigCommandLifecycle(t *testing.T) {
 		t.Errorf("edit without a terminal: exit %d\n%s", r.Code, r.Stderr)
 	}
 	contains(t, "edit --path", s.mustRun("config", "edit", "--path").Stdout, cfgFile)
+}
+
+// The real binary fetches the new ref from a real git server to compare it.
+func TestConfigSourcePinComparesWithTheRemote(t *testing.T) {
+	s := newSandbox(t)
+	org := exampleOrg(t) // protects audit-logger@acme in ccshelf.toml
+	rem := newGitRemote(t, s, org)
+	rem.publish("v1")
+	rem.publish("v2")
+	write(t, filepath.Join(org, "ccshelf.toml"), "")
+	rem.publish("v3")
+	s.useGitSource(rem.URL, "v1")
+	pin := func(ref string, more ...string) result {
+		return s.run(append([]string{"config", "source", "pin", "1", "--ref", ref}, more...)...)
+	}
+
+	if r := pin("v2"); r.Code != 0 || !strings.Contains(r.Stderr, "No plugin or MCP server loses its protection") {
+		t.Fatalf("a kept protection: exit %d\n%s", r.Code, r.Stderr)
+	}
+	if r := pin("v3"); r.Code != 2 || !strings.Contains(r.Stderr, "lose their protection: audit-logger@acme") {
+		t.Fatalf("a lost protection: exit %d\n%s", r.Code, r.Stderr)
+	}
+	if r := pin("v9.9.9", "--yes"); r.Code != 1 || !strings.Contains(r.Stderr, "is not a tag of") {
+		t.Fatalf("a missing tag: exit %d\n%s", r.Code, r.Stderr)
+	}
+	rem.stop()
+	if r := pin("v9.9.9"); r.Code != 2 || !strings.Contains(r.Stderr, "could not fetch and read") {
+		t.Fatalf("an unreachable remote: exit %d\n%s", r.Code, r.Stderr)
+	}
+	contains(t, "the pin", s.mustRun("config", "source", "ls").Stdout, "v2")
 }
