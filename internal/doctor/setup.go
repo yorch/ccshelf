@@ -119,6 +119,9 @@ type SetupSource struct {
 	// Follows is "tag v1.2.0", "branch main" or "commit <sha>" for a git source.
 	Follows string `json:"follows,omitempty"`
 	Commit  string `json:"commit,omitempty"`
+	// Unconfirmed is true when nothing on this machine says that the ref names
+	// this commit: no profile is trusted at the ref.
+	Unconfirmed bool `json:"unconfirmed,omitempty"`
 	// FetchedAt is when the commit was fetched, and CheckedAt is when the
 	// remote was last asked for the head of the branch. Both are RFC 3339.
 	FetchedAt string `json:"fetched_at,omitempty"`

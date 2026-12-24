@@ -161,6 +161,7 @@ func (s *session) prepareGitOffline(ctx context.Context, newGit GitFactory, sc c
 		}
 		for _, c := range commits {
 			if err = cp.PrepareCached(ctx, c); err == nil {
+				s.markUnconfirmed(g)
 				return g, nil
 			}
 			if ctx.Err() != nil {
@@ -409,7 +410,7 @@ func (u *setupRun) sources() {
 			for _, src := range s.sources {
 				if c, ok := s.gitConf[src.ID()]; ok && c == sc {
 					if v, ok := src.(interface{ Commit() string }); ok {
-						row.Commit = v.Commit()
+						row.Commit, row.Unconfirmed = v.Commit(), s.unconfirmed[src.ID()]
 					}
 				}
 			}
@@ -478,7 +479,11 @@ func describeSource(r doctor.SetupSource) string {
 		d += " " + r.Follows
 	}
 	if r.Commit != "" && !strings.HasPrefix(r.Follows, "commit ") {
-		d += " @ " + shortSHA(r.Commit)
+		if r.Unconfirmed {
+			d += ", checked with the cached commit " + shortSHA(r.Commit) + ", which can be another version"
+		} else {
+			d += " @ " + shortSHA(r.Commit)
+		}
 	}
 	day := func(at string) string { return strings.SplitN(at, "T", 2)[0] }
 	switch {
