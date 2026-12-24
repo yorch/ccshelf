@@ -75,6 +75,8 @@ It also states what the tool does **not** enforce. Only Claude Code managed sett
 ccshelf makes no network call of its own accord, has no telemetry and sends no identifier. Its network use is:
 
 - the `git` fetches you configure for profile sources (the `git` you have, with your credentials). `ccshelf config source pin` also fetches from the source that it changes, unless you give `--offline`.
+- `ccshelf search` and `recommend`, only when you set `[catalog] remote_url`: one HTTPS request to that address.
+- `ccshelf doctor --usage-api`, only when you give the flag: requests to `api.anthropic.com` with the key in `CCSHELF_ANALYTICS_KEY`.
 - the **one optional exception, self-update**, which is off by default.
 
 Self-update works like this:

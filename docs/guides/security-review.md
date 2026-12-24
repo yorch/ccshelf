@@ -21,7 +21,7 @@ ccshelf is before version 1.0. The project reviews its own code, and we know of 
 | Account directories, only with `ccshelf account add` or `ccshelf init --account-name` | `~/.claude-<name>`, or the directory you give | `%USERPROFILE%\.claude-<name>`, or the directory you give |
 | The binary and its previous version `ccshelf.old`, only with the installer or `ccshelf update` | `~/.local/bin` by default | `%LOCALAPPDATA%\Programs\ccshelf` by default |
 
-`$XDG_CONFIG_HOME` and `$XDG_CACHE_HOME` replace the first two locations on macOS and Linux when they hold an absolute path. ccshelf creates its files for the user only (mode 0600, and 0700 for directories). It checks a cached file again before each use.
+`$XDG_CONFIG_HOME` and `$XDG_CACHE_HOME` replace the first two locations on macOS and Linux when they hold an absolute path. ccshelf creates its files for the user only (mode 0600, and 0700 for directories). It checks each generated file and each checkout again before each use.
 
 Some commands also write where you point them:
 
@@ -41,8 +41,8 @@ With no git source and the default configuration, `run`, `ls`, `show` and `dry-r
 
 | When | Host | What it sends |
 |---|---|---|
-| First use of a git source, a new pin, `ccshelf trust`, `ls --refresh`, and at most once per day for a source that tracks a branch | The git host in your configuration, through your own `git`, over HTTPS or SSH only | What `git` sends, with your git credentials |
-| `ccshelf update`, or the automatic check if you turn it on (off by default) | `api.github.com`, `github.com` and three `githubusercontent.com` hosts for downloads. Or the server in `[update] base_url` | HTTPS `GET` requests with the ccshelf version. No credentials and no identifier |
+| For a git source: first use, a new pin, `ccshelf trust`, `ls --refresh`, `run --refresh`, and at most once per day for a tracked branch. **Until you trust a profile at the present tag or branch, each command that reads the profiles asks the host.** With `require_pin = false`, a tag is always asked for | The git host in your configuration, through your own `git`, over HTTPS or SSH only | What `git` sends, with your git credentials |
+| `ccshelf update`, or the automatic check if you turn it on (off by default) | `api.github.com`, `github.com` and three `githubusercontent.com` hosts for downloads. Or the server in `[update] base_url`, and the hosts in `[update] asset_hosts` | HTTPS `GET` requests with the ccshelf version. No credentials and no identifier |
 | The signature check, when `cosign` is installed | The Sigstore services that `cosign` uses | What `cosign` sends |
 | `ccshelf search` and `recommend`, only with `[catalog] remote_url` | The host in that URL | One HTTPS `GET` request |
 | `ccshelf doctor --usage-api` | `api.anthropic.com` | The admin key from `CCSHELF_ANALYTICS_KEY` |
@@ -51,8 +51,8 @@ The installer downloads from `github.com`, or from the mirror in `--base-url`. C
 
 ## Which programs ccshelf starts
 
-- `claude`: to list plugins and marketplaces, to install plugins with `--install-missing`, and to start the session. On macOS and Linux, the `claude` process replaces the ccshelf process.
-- `git`: for git sources and for some org data repo commands. ccshelf turns off git hooks and password prompts for the fetch of a source.
+- `claude`: to list plugins and marketplaces, to read its version (`doctor`), to install plugins with `--install-missing`, and to start the session. On macOS and Linux, the `claude` process replaces the ccshelf process.
+- `git`: for git sources and for some org data repo commands. ccshelf turns off git hooks and the password prompts of `git` for the fetch of a source. `git` can start `ssh` and your credential helper, and these can still ask you.
 - `cosign`: for `ccshelf update`, when it is on `PATH`.
 - `$VISUAL` or `$EDITOR`: for `edit` and `config edit`.
 - The new ccshelf binary: `update` runs it once to check its version before it replaces the old one.
@@ -65,8 +65,8 @@ ccshelf starts each program directly, without a shell. The MCP servers and hooks
 | Control | Where | What it does |
 |---|---|---|
 | Review of profiles, prompts and MCP servers | `CODEOWNERS` and branch rules of your org data repo | Decides what developers can be asked to trust |
-| Pins | `ref` in the configuration of the user | A tag or commit. Trust is bound to the commit and the content, so a moved tag cannot change what runs |
-| Protected plugins and MCP servers | `[protect]` in `ccshelf.toml` of your org data repo | No profile turns them off while the user has your source configured |
+| Pins | `ref` in the configuration of the user | A tag or commit. Trust is bound to the commit and the content, so a moved tag cannot change a profile that the user trusted. Before the first trust, ccshelf follows the tag (see "Known limits") |
+| Protected plugins and MCP servers | `[protect]` in `ccshelf.toml` of your org data repo | No profile turns them off while the user has your source configured and ccshelf can read it. If ccshelf cannot read it, the lists that the user trusted before still apply. Without an earlier trust or a cached copy, there is no protection, and ccshelf prints a warning |
 | `on_blocked = "fail"` | `[policy]` in a profile | ccshelf refuses to start (exit code 3) when it can see that managed policy blocks something the profile needs. The default `warn` starts without it |
 | Managed settings of Claude Code | Your device management | The only real enforcement. It covers sessions with and without ccshelf |
 
@@ -107,6 +107,7 @@ Therefore, do not use `[protect]` as your only audit control. Force the audit pl
 
 - The trust review does **not** list the hooks, MCP servers and programs inside a plugin. It names the plugin only. Review plugins in the marketplace repository.
 - A pin of the org data repo does not pin the installed plugins. Claude Code installs and updates them from the marketplace.
+- Protection can change without a question when the user trusts no profile of your source. Then each run reads `[protect]` from the commit that the tag or branch names at that time. The comparison of `config source pin` covers only the commit that it names. Pin a full commit id, or block tag updates in the repository.
 - An MCP command such as `npx -y some-package` runs what the package registry serves. Pin the version in the command.
 - Policy detection is best effort. ccshelf reports what it cannot tell as unknown, and `on_blocked = "fail"` does not stop on unknown.
 - Default-deny works at launch. A plugin that somebody installs during a session can load in it.

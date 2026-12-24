@@ -8,7 +8,7 @@ You need three things:
 
 - `claude` (Claude Code) on this machine, with a login.
 - `ccshelf`. [Getting started, step 1](../getting-started.md#1-install-ccshelf) has the install command.
-- Read access to the repository with your own `git`. If `git ls-remote <url>` works without a question, ccshelf works too. ccshelf uses your SSH keys and credential helpers, and it never asks for a password.
+- Read access to the repository with your own `git`. If `git ls-remote <url>` works without a question, ccshelf works too. ccshelf uses your SSH keys and credential helpers, and it never asks for a password itself.
 
 ## 1. Add the organization
 
