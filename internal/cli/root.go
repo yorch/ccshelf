@@ -91,7 +91,10 @@ Flags and arguments work without prompts. Use --no-interactive in scripts.`,
 		}
 	}
 	root.AddCommand(lc...)
-	root.AddCommand(orgcmd.CommandsWith(get, orgcmd.Options{Catalog: launcher.CatalogProvider(launcher.Options{})})...)
+	root.AddCommand(orgcmd.CommandsWith(get, orgcmd.Options{
+		Catalog: launcher.CatalogProvider(launcher.Options{}),
+		Setup:   launcher.SetupProvider(launcher.Options{}),
+	})...)
 	root.AddCommand(updatecmd.Commands(get, updatecmd.Options{})...)
 	updatecmd.Hook(root, get, updatecmd.Options{})
 	configureHelp(root)

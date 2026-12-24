@@ -342,13 +342,7 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 	// because a project must not add or shadow a marketplace (SR3).
 	var markets []claude.Marketplace
 	var marketsErr error
-	judged := slices.Clone(m.Plugins.Include)
-	for _, p := range installed {
-		if slices.Contains(s.protectedPlugins, p.ID) {
-			judged = append(judged, p.ID)
-		}
-	}
-	listed := matrix.NeedsMarketplaces(judged)
+	listed := matrix.NeedsMarketplaces(s.judgedPlugins(m.Plugins.Include, installed))
 	if listed {
 		markets, marketsErr = s.listMarketplaces(ctx, bin)
 		if cerr := ctx.Err(); cerr != nil {
@@ -356,26 +350,9 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 		}
 		matrix.SetMarketplaces(markets, marketsErr)
 	}
-	strict := m.MCP.Strict != nil && *m.MCP.Strict
 	hide := m.MCP.ClaudeAIConnectors == profile.ConnectorsNone
-
-	// mcp.strict: --strict-mcp-config removes every server but the profile's,
-	// protected ones included, and managed policy can block the flag. Where the
-	// flag cannot be used, deniedMcpServers names the known plugin servers
-	// instead (protected ones excluded), and the profile degrades with a note.
-	strictFlag, denyRoute, strictWhy := strict, false, ""
-	if strict {
-		if gone := missingFrom(s.protectedMCP, r.MCP); gone != "" {
-			strictFlag, denyRoute = false, true
-			strictWhy = fmt.Sprintf("it would also remove the protected MCP server %s", ui.SanitizeLine(gone))
-		} else if f := matrix.Features[policy.StrictMCPConfig]; f.State == policy.Blocked && m.Policy.OnBlocked != profile.OnBlockedFail {
-			strictFlag, denyRoute = false, true
-			strictWhy = "managed policy blocks it: " + f.Reason
-		}
-	}
-	needs := clicore.PolicyNeeds(r, cc.GOOS)
-	needs.StrictMCPConfig, needs.DenyMCPServers = strictFlag, denyRoute
-	needs.ExtraMCPServers = strictFlag || len(r.MCP) > 0
+	needs, strictWhy := s.launchNeeds(r, matrix)
+	denyRoute := needs.DenyMCPServers
 	plan := func(matrix *policy.Matrix) (*policy.Applied, error) {
 		applied, err := matrix.Plan(needs, m.Policy.OnBlocked)
 		var be *policy.BlockedError
@@ -614,6 +591,44 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 	}
 	ln.Warnings = warnings
 	return ln, nil
+}
+
+// judgedPlugins lists the plugins whose marketplaces the policy check needs:
+// the included ones and the installed protected ones.
+func (s *session) judgedPlugins(include []string, installed []claude.Plugin) []string {
+	judged := slices.Clone(include)
+	for _, p := range installed {
+		if slices.Contains(s.protectedPlugins, p.ID) {
+			judged = append(judged, p.ID)
+		}
+	}
+	return judged
+}
+
+// launchNeeds says what a launch of r asks of the policy matrix. run and
+// doctor both use it, so that they agree.
+//
+// mcp.strict: --strict-mcp-config removes every server but the profile's,
+// protected ones included, and managed policy can block the flag. Where the
+// flag cannot be used, deniedMcpServers names the known plugin servers instead
+// (protected ones excluded), and the profile degrades with a note. strictWhy
+// is then the reason, and needs.DenyMCPServers is true.
+func (s *session) launchNeeds(r *profile.Resolved, matrix *policy.Matrix) (needs policy.Needs, strictWhy string) {
+	m := r.Merged.WithDefaults()
+	needs = clicore.PolicyNeeds(r, s.cc.GOOS)
+	if !needs.StrictMCPConfig {
+		return needs, ""
+	}
+	if gone := missingFrom(s.protectedMCP, r.MCP); gone != "" {
+		strictWhy = fmt.Sprintf("it would also remove the protected MCP server %s", ui.SanitizeLine(gone))
+	} else if f := matrix.Features[policy.StrictMCPConfig]; f.State == policy.Blocked && m.Policy.OnBlocked != profile.OnBlockedFail {
+		strictWhy = "managed policy blocks it: " + f.Reason
+	}
+	if strictWhy != "" {
+		needs.StrictMCPConfig, needs.DenyMCPServers = false, true
+		needs.ExtraMCPServers = len(r.MCP) > 0
+	}
+	return needs, strictWhy
 }
 
 // settleTrust enforces the trust model (SR2). A closure that is not trusted

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/yorch/ccshelf/internal/cli/clicore"
+	"github.com/yorch/ccshelf/internal/doctor"
 	"github.com/yorch/ccshelf/internal/policy"
 )
 
@@ -98,14 +99,20 @@ func TestCatalogCommandsWithNothingAvailableSayWhatToDo(t *testing.T) {
 }
 
 func TestDoctorPolicyRunsOutsideAnOrgRepo(t *testing.T) {
-	fakePolicy(t, &policy.Policy{ManagedSourcesBehavior: "first-wins"}, nil)
+	// The launcher package tests the real setup check. This one has only a policy.
+	setup := func(pol *policy.Policy) clicore.SetupProvider {
+		return func(context.Context, *clicore.Context) (*clicore.SetupData, error) {
+			return &clicore.SetupData{Report: &doctor.SetupReport{}, Policy: pol, Matrix: policy.Evaluate(pol, nil)}, nil
+		}
+	}
 	h := newHarness(t, "")
+	h.setup = setup(&policy.Policy{ManagedSourcesBehavior: "first-wins"})
 	r := h.run("doctor", "--policy")
 	if r.code != 0 || !strings.Contains(r.out, "capability matrix") {
 		t.Fatalf("code %d\n%s\n%s", r.code, r.out, r.err)
 	}
-	if !strings.Contains(r.err, "shows only the managed policy") {
-		t.Errorf("no note:\n%s", r.err)
+	if !strings.HasPrefix(r.out, "Checking the setup of this machine") {
+		t.Errorf("the first line does not name the mode:\n%s", r.out)
 	}
 	j := h.run("--json", "doctor", "--policy")
 	_, data := decode(t, j.out)
@@ -113,16 +120,63 @@ func TestDoctorPolicyRunsOutsideAnOrgRepo(t *testing.T) {
 		t.Fatalf("json: %d %v\n%s", j.code, data, j.err)
 	}
 	// An unreadable policy is still reported, and --strict still exits 3.
-	fakePolicy(t, &policy.Policy{Unreadable: true, Unknown: []string{"managed-settings.json: permission denied"}}, nil)
+	h.setup = setup(&policy.Policy{Unreadable: true, Unknown: []string{"managed-settings.json: permission denied"}})
 	if r := h.run("doctor", "--policy", "--strict"); r.code != 3 || !strings.Contains(r.out, "POL001") {
 		t.Errorf("strict: %d\n%s", r.code, r.out)
 	}
-	// Without --policy, and with an explicit --root, it is still an error.
-	if r := h.run("doctor"); r.code != 1 || !strings.Contains(r.err, "--policy works anywhere") {
-		t.Errorf("no --policy: %d\n%s", r.code, r.err)
+	// Without --policy, the same check runs, without the matrix.
+	if r := h.run("doctor"); r.code != 0 || !strings.HasPrefix(r.out, "Checking the setup") || strings.Contains(r.out, "capability matrix") {
+		t.Errorf("no --policy: %d\n%s%s", r.code, r.out, r.err)
 	}
+	// An explicit --root that is not an org data repo is still an error.
 	h2 := newHarness(t, t.TempDir())
-	if r := h2.run("doctor", "--policy"); r.code != 1 {
+	h2.setup = h.setup
+	if r := h2.run("doctor", "--policy"); r.code != 1 || !strings.Contains(r.err, "--setup works anywhere") {
 		t.Errorf("explicit --root: %d\n%s", r.code, r.err)
+	}
+}
+
+func TestDoctorModeSelection(t *testing.T) {
+	calls := 0
+	setup := func(context.Context, *clicore.Context) (*clicore.SetupData, error) {
+		calls++
+		return &clicore.SetupData{Report: &doctor.SetupReport{}}, nil
+	}
+	org := newHarness(t, "")
+	org.setup = setup
+	write(t, org.cwd, ".claude-plugin/marketplace.json", `{"name":"acme","owner":{"name":"x"},"plugins":[]}`)
+	r := org.run("doctor")
+	if calls != 0 || !strings.HasPrefix(r.err, "note: checking the org data repo ") || !strings.Contains(r.err, "ccshelf doctor --setup") {
+		t.Errorf("org repo: calls %d code %d\n%s%s", calls, r.code, r.out, r.err)
+	}
+	_, data := decode(t, org.run("--json", "doctor").out)
+	if data["mode"] != "org" || data["setup"] != nil {
+		t.Errorf("org JSON: %v", data)
+	}
+	if r := org.run("doctor", "--setup"); r.code != 0 || calls != 1 {
+		t.Errorf("--setup in an org repo: calls %d code %d\n%s", calls, r.code, r.err)
+	}
+	calls = 0
+	for name, args := range map[string][]string{
+		"root":  {"doctor", "--setup", "--root", org.cwd},
+		"usage": {"doctor", "--setup", "--usage-file", "x"},
+	} {
+		h := newHarness(t, "")
+		h.setup = setup
+		if r := h.run(args...); r.code != 2 || calls != 0 {
+			t.Errorf("%s: code %d calls %d\n%s", name, r.code, calls, r.err)
+		}
+	}
+	// A broken org data repo and an org-only flag keep the org error.
+	broken := newHarness(t, "")
+	broken.setup = setup
+	write(t, broken.cwd, ".claude-plugin/marketplace.json", `{`)
+	if r := broken.run("doctor"); r.code != 1 || calls != 0 {
+		t.Errorf("broken org repo: code %d calls %d", r.code, calls)
+	}
+	plain := newHarness(t, "")
+	plain.setup = setup
+	if r := plain.run("doctor", "--skills-dir", t.TempDir()); r.code != 1 || calls != 0 {
+		t.Errorf("org-only flag outside a repo: code %d calls %d", r.code, calls)
 	}
 }

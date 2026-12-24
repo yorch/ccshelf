@@ -155,9 +155,12 @@ func (h *harness) build() *cobra.Command {
 	root.SetErr(h.errb)
 	root.AddCommand(Commands(get, h.opt)...)
 	// Stand-ins for the commands the hooks must (or must not) act around.
-	for _, name := range []string{"ls", "run", "dry-run", "version", "completion", "shell-init", "show", "fail"} {
+	for _, name := range []string{"ls", "run", "dry-run", "version", "completion", "shell-init", "show", "fail", "readonly"} {
 		root.AddCommand(&cobra.Command{Use: name, Args: cobra.ArbitraryArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 			fmt.Fprintln(h.out, "ran "+cmd.Name())
+			if cmd.Name() == "readonly" {
+				cmd.Annotations = map[string]string{clicore.NoAutoUpdate: "true"}
+			}
 			if cmd.Name() == "fail" {
 				return errors.New("boom")
 			}
