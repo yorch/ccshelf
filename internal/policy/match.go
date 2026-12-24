@@ -90,6 +90,21 @@ func (r mcpRule) match(s MCPServer) tri {
 	return t
 }
 
+// documentedName holds the characters that the documentation allows in the
+// serverName of an allowedMcpServers entry.
+var documentedName = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
+// allows is match for an entry of the allow list. Claude Code may drop an entry
+// whose serverName has other characters than the documented ones, so a match of
+// one is undecided.
+func (r mcpRule) allows(s MCPServer) tri {
+	t := r.match(s)
+	if r.kind == "serverName" && !documentedName.MatchString(r.value) {
+		t = min(t, maybe)
+	}
+	return t
+}
+
 func hasVar(s string) bool { return strings.Contains(s, "${") }
 
 // matchCommand compares the command and every argument, in order. Claude Code
@@ -204,7 +219,7 @@ func (p *Policy) judgeServer(s MCPServer) (state State, reason string) {
 		t := no
 		for _, r := range p.mcpAllow {
 			if r.kind == kind {
-				t = max(t, r.match(s))
+				t = max(t, r.allows(s))
 			}
 		}
 		switch {
