@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -31,6 +32,7 @@ type harnessOut struct {
 		Commands []string `json:"commands"`
 		Links    []string `json:"links"`
 	} `json:"cards"`
+	Pressed   []string `json:"pressed"`
 	Clipboard []string `json:"clipboard"`
 	Plugins   struct {
 		Headings []string `json:"headings"`
@@ -208,6 +210,19 @@ func TestAppKeepsFocus(t *testing.T) {
 		if got := runApp(t, overlapCatalog(), "", tt.steps...).Focus; got != tt.want {
 			t.Errorf("%s: focus = %q, want %q", tt.name, got, tt.want)
 		}
+	}
+}
+
+func TestAppTagChipIsASwitch(t *testing.T) {
+	all := runApp(t, overlapCatalog(), "")
+	if slices.Contains(all.Pressed, "web true") || !slices.Contains(all.Pressed, "web false") {
+		t.Errorf("without a filter, pressed = %q", all.Pressed)
+	}
+	if got := runApp(t, overlapCatalog(), "", "chip:web").Pressed; !slices.Contains(got, "web true") {
+		t.Errorf("with the filter, pressed = %q", got)
+	}
+	if got := runApp(t, overlapCatalog(), "", "chip:web", "chip:web"); !reflect.DeepEqual(got.Headings, all.Headings) {
+		t.Errorf("a second press must clear the filter: headings = %q, want %q", got.Headings, all.Headings)
 	}
 }
 

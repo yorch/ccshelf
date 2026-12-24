@@ -374,7 +374,11 @@
       var tl = el('ul', { cls: 'chips' });
       p.tags.forEach(function (t) {
         var li = el('li');
-        li.appendChild(chipButton(t, function () { setFilter('tag', t); }, 'Filter by tag ' + t));
+        // The chip is a switch: it shows that its tag is the filter, and a second press clears it.
+        var on = state.tag === t;
+        var chip = chipButton(t, function () { setFilter('tag', on ? '' : t); }, (on ? 'Remove the filter by tag ' : 'Filter by tag ') + t);
+        chip.setAttribute('aria-pressed', on ? 'true' : 'false');
+        li.appendChild(chip);
         tl.appendChild(li);
       });
       fact(dl, 'Tags', tl);

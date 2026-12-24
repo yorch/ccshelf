@@ -214,7 +214,7 @@ func TestAppJSAvoidsDangerousAPIs(t *testing.T) {
 
 func TestStyleCoversRequirements(t *testing.T) {
 	css := fileMap(t, fixtureCatalog(t))["style.css"]
-	for _, need := range []string{"prefers-color-scheme: dark", "prefers-reduced-motion: reduce", ":focus-visible", "@media (max-width"} {
+	for _, need := range []string{"prefers-color-scheme: dark", "prefers-reduced-motion: reduce", ":focus-visible", "@media (max-width", "@media print", "forced-colors: active"} {
 		if !strings.Contains(css, need) {
 			t.Errorf("style.css lacks %q", need)
 		}
