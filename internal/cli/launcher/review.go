@@ -13,26 +13,24 @@ import (
 	"github.com/yorch/ccshelf/internal/names"
 	"github.com/yorch/ccshelf/internal/profile"
 	"github.com/yorch/ccshelf/internal/trust"
-	"github.com/yorch/ccshelf/internal/ui"
 )
 
 // review prints what a person must judge before trusting the closure of v. For
 // a closure that changed, it looks for the trusted version in the cache, so
-// that the review can show the old values. It never uses the network.
-func (s *session) review(ctx context.Context, w io.Writer, v trust.Verdict, full bool) {
+// that the review can show the old values. It never uses the network. The caller
+// calls recap directly before it asks the question.
+func (s *session) review(ctx context.Context, w io.Writer, v trust.Verdict, full bool) (recap func()) {
 	o := trust.ReviewOptions{GOOS: s.cc.GOOS, Width: s.cc.Mode.Width, Full: full, OldText: cachedPrompt}
 	if !full && v.AcceptedFor == "" {
 		// For a commit that another profile accepted, "ccshelf trust" could
 		// show a newer commit, so no command is named.
-		words, err := ui.Join(ui.ShellForGOOS(s.cc.GOOS), []string{"ccshelf", "trust", v.Profile, "--full"})
-		if err == nil {
-			o.FullCommand = words
-		}
+		o.FullCommand = commandLine(s.cc, "trust", v.Profile, "--full")
 	}
 	if v.Accepted != nil {
 		o.Previous = s.previousVersions(ctx, v)
 	}
 	v.Review(w, o)
+	return func() { v.Recap(w, o) }
 }
 
 // cachedPrompt returns the system prompt that a run wrote to the cache, by its
@@ -173,7 +171,7 @@ func reviewProjectFiles(w io.Writer, width int, ps *trust.ProjectStore, root, ha
 	for _, f := range files {
 		if n, ok := strings.CutPrefix(f.Path, "profiles/"); ok && !strings.HasPrefix(n, ".") && !strings.Contains(n, "/") {
 			if n, ok = strings.CutSuffix(n, ".toml"); ok {
-				profiles = append(profiles, n)
+				profiles = append(profiles, trust.NameText(n))
 			}
 		}
 	}
@@ -196,7 +194,7 @@ func reviewProjectFiles(w io.Writer, width int, ps *trust.ProjectStore, root, ha
 		} else {
 			state = ""
 		}
-		trust.WriteItem(w, width, "  "+state, path+size)
+		trust.WriteItem(w, width, "  "+state, trust.NameText(path)+size)
 	}
 	switch {
 	case trusted == hash:

@@ -20,6 +20,11 @@ func TestLsRefreshShowsAMovedRef(t *testing.T) {
 			t.Errorf("lacks %q:\n%s", want, h.errb)
 		}
 	}
+	h.mustRun("--config", h.configFile(), "ls", "--refresh")
+	if want := "ccshelf --config " + h.configFile() + " trust <profile>"; !strings.Contains(h.errb.String(), want) {
+		t.Errorf("lacks %q:\n%s", want, h.errb)
+	}
+	h.g.ConfigPath = ""
 	h.mustRun("ls", "--refresh", "--json")
 	var doc struct {
 		Data []lsRow `json:"data"`

@@ -65,8 +65,8 @@ func warnUpdates(cc *clicore.Context, rows []lsRow) {
 		if b, ok := strings.CutPrefix(u.Ref, config.BranchRefPrefix); ok {
 			what = "branch " + b
 		}
-		warnf(cc, "%s of %s now points to commit %s (you trusted %s). This is an untrusted update of: %s. To review it, run: ccshelf trust <profile>",
-			what, trimLocator(u.Source), shortSHA(u.Commit), shortSHA(u.TrustedCommit), join(byUpdate[u]))
+		warnf(cc, "%s of %s now points to commit %s (you trusted %s). This is an untrusted update of: %s. To review it, run: %s <profile>",
+			what, trimLocator(u.Source), shortSHA(u.Commit), shortSHA(u.TrustedCommit), join(byUpdate[u]), commandLine(cc, "trust"))
 	}
 }
 
