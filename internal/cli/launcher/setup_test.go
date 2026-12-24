@@ -370,3 +370,44 @@ func TestDoctorSetupStopsAskingASilentClaude(t *testing.T) {
 		t.Errorf("claude was asked again:\n%s", b)
 	}
 }
+
+// TestDoctorSetupUsesTheAccountOfARun: --account claude-default removes
+// CLAUDE_CONFIG_DIR for claude, so doctor must not ask about the other account.
+func TestDoctorSetupUsesTheAccountOfARun(t *testing.T) {
+	h := newHarness(t)
+	h.writeProfile("mine", "name = \"mine\"\n[plugins]\ninclude = [\"ghost@acme\"]\n")
+	log := filepath.Join(t.TempDir(), "log")
+	t.Setenv("FAKE_CLAUDE_LOG", log)
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(t.TempDir(), "elsewhere"))
+	h.doctorJSON(0, "--account", "claude-default")
+	b, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "elsewhere") {
+		t.Errorf("claude got the CLAUDE_CONFIG_DIR of the environment:\n%s", b)
+	}
+}
+
+// TestDoctorSetupAcceptsTheDefaultAccountOfAPluginSource: claude-default and no
+// account are the same directory, so run and doctor both accept the profile.
+func TestDoctorSetupAcceptsTheDefaultAccountOfAPluginSource(t *testing.T) {
+	h := newHarness(t)
+	install := filepath.Join(t.TempDir(), "orgplugin")
+	testutil.WriteFile(t, filepath.Join(install, "profiles", "pp.toml"), "name = \"pp\"\naccount = \"claude-default\"\n")
+	b, err := json.Marshal([]map[string]any{{
+		"id": "orgprofiles@acme", "version": "1.0.0", "scope": "user", "enabled": true, "installPath": filepath.ToSlash(install),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pl := filepath.Join(t.TempDir(), "plugins.json")
+	testutil.WriteFile(t, pl, string(b))
+	t.Setenv("FAKE_CLAUDE_PLUGINS", pl)
+	h.writeConfig("[[sources]]\ntype = \"plugin\"\nplugin = \"orgprofiles@acme\"\n")
+	h.mustRun("trust", "pp", "--accept", orgHash(t, h, "pp"))
+	h.mustRun("run", "pp")
+	if o := h.doctorJSON(0); o.profile("pp") != "ready" || slices.Contains(o.codes(), "DOC108") {
+		t.Errorf("%+v", o)
+	}
+}

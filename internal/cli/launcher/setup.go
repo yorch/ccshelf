@@ -227,7 +227,7 @@ func (l *launcher) checkSetup(ctx context.Context, cc *clicore.Context) (*clicor
 	if err != nil {
 		return nil, fmt.Errorf("working directory: %w", err)
 	}
-	u.base = u.session(cwd, choice, claude.Env(u.cc.Environ(), extra), nil)
+	u.base = u.session(cwd, choice, u.cc.AccountEnviron(choice, extra), nil)
 
 	u.claude(ctx)
 	u.config(path, cfgErr)
@@ -691,7 +691,7 @@ func (u *setupRun) trustState(store *trust.Store, r *profile.Resolved, s *sessio
 func (u *setupRun) needs(ctx context.Context, r *profile.Resolved, s *session, runnable bool) (refused bool) {
 	m := r.Merged.WithDefaults()
 	choice, extra, err := u.cc.AccountEnv(u.cfg, m.Account)
-	if err == nil && s.hasPluginSource && (choice.Name != s.choice.Name || choice.SetEnv != s.choice.SetEnv) {
+	if err == nil && s.hasPluginSource && (choice.Account.ConfigDir != s.choice.Account.ConfigDir || choice.SetEnv != s.choice.SetEnv) {
 		err = fmt.Errorf("it selects account %q, but the plugin profile source uses another account", choice.Name)
 	}
 	own := *s
@@ -706,7 +706,7 @@ func (u *setupRun) needs(ctx context.Context, r *profile.Resolved, s *session, r
 		}
 		u.rep.Add(doctor.Finding{Code: doctor.SetupAccount, Severity: sev, Profile: r.Name, Message: fmt.Sprintf("profile %s cannot run: %v", r.Name, err), Hint: hint})
 	} else {
-		own.choice, own.env = choice, claude.Env(u.cc.Environ(), extra)
+		own.choice, own.env = choice, u.cc.AccountEnviron(choice, extra)
 	}
 	installed, lerr := u.check.listInstalled(ctx, &own)
 	if lerr != nil {
