@@ -681,7 +681,7 @@ The command writes a change by encoding the file again. Comments and layout are 
 - changing claude.path or the update source
 ```
 
-Nothing here fetches a source or records trust. Nothing here creates the file: "ccshelf init" and "ccshelf account add" do.
+Nothing here records trust. Only "config source pin" uses the network: it fetches the new ref to compare what it protects. Nothing here creates the file: "ccshelf init" and "ccshelf account add" do.
 
 Settings you can change with "config set": trust.on_change, trust.require_pin, trust.trust_project_profiles, trust.branch_check_interval, update.mode, update.interval, catalog.remote_url, default_account, ui.color, ui.interactive. Anything else (accounts, claude.path, the update source) has its own command or needs "ccshelf config edit".
 
@@ -814,7 +814,7 @@ ccshelf config show [flags]
 
 ## ccshelf config source
 
-Change the [[sources]] of the configuration. Sources are numbered from 1 in the order of "config source ls". The order carries no meaning. The command fetches nothing and records no trust. ccshelf fetches shared profiles when you first use them, and they need your trust then.
+Change the [[sources]] of the configuration. Sources are numbered from 1 in the order of "config source ls". The order carries no meaning. These commands record no trust, and only "pin" uses the network. ccshelf fetches shared profiles when you first use them, and they need your trust then.
 
 **Usage**
 
@@ -904,9 +904,11 @@ ccshelf config source ls [flags]
 
 ## ccshelf config source pin
 
-Change the tag or full commit id that git source number n (see config source ls) is pinned to, or make it track a branch with --branch. Give --ref or --branch, not both. A source can switch between a tag or commit and a branch. A branch can move, so a switch to a branch weakens a setting and needs --yes without a terminal. The next run that needs a profile from that source fetches the new ref. When its commit differs from the one you trusted, the profile needs your trust again. This command never records trust. Pinning to something that is not a tag or full commit is possible only while trust.require_pin is off, and it needs --yes without a terminal.
+Change the tag or full commit id that git source number n (see config source ls) is pinned to, or make it track a branch with --branch. Give --ref or --branch, not both. A source can switch between a tag or commit and a branch. A branch can move, so a switch to a branch weakens a setting and needs --yes without a terminal. When the commit of the new ref differs from the one you trusted, the profile needs your trust again. This command never records trust. Pinning to something that is not a tag or full commit is possible only while trust.require_pin is off, and it needs --yes without a terminal.
 
-The new ref can protect fewer plugins and MCP servers. The command compares the lists when both commits are cached, because it fetches nothing. When protection is lost, or when the command cannot compare the lists, the change needs --yes without a terminal. A source that is known to protect nothing needs no --yes for this.
+The new ref can protect fewer plugins and MCP servers. The command fetches the new ref from the repository of the source and compares the lists. It uses no network for a commit that is already cached. When protection is lost, the change needs --yes without a terminal. A ref that does not exist in the repository is an error, also with --yes.
+
+When ccshelf cannot fetch the ref, it prints a warning and uses only local files. When it then cannot compare the lists, the change also needs --yes without a terminal. A source that is known to protect nothing needs no --yes for this. With --offline, the command does not use the network and does not check that the ref exists.
 
 **Usage**
 
@@ -919,6 +921,7 @@ ccshelf config source pin [n] [flags]
 ```text
 ccshelf config source pin 1 --ref v2026.11.0
 ccshelf config source pin 1 --branch main --yes
+ccshelf config source pin 1 --ref v2026.11.0 --offline --yes
 ```
 
 **Flags**
@@ -927,6 +930,7 @@ ccshelf config source pin 1 --branch main --yes
 |---|---|---|
 | `--branch` | `string` | the branch to track, instead of --ref |
 | `-h`, `--help` |  | help for pin |
+| `--offline` |  | do not use the network, and compare only what is cached |
 | `--ref` | `string` | the new tag or full commit id |
 | `--yes` |  | confirm the write (and a weakening change), but never accept trust |
 
