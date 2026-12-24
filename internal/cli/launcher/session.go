@@ -154,6 +154,9 @@ type session struct {
 	marketplaces       []claude.Marketplace
 	marketplacesErr    error
 	marketplacesListed bool
+	// check is set for "ccshelf doctor" only. The session then writes nothing,
+	// uses no network and goes on after a problem that stops a run.
+	check *setupCheck
 }
 
 // loadConfig reads the configuration named by --config or the default path.
@@ -518,7 +521,7 @@ func (s *session) buildSources(ctx context.Context, prepare bool) error {
 			label := fmt.Sprintf("source %d (git %s)", i+1, ui.Sanitize(sc.URL))
 			g, err := s.prepareGit(ctx, newGit, sc)
 			if err != nil {
-				if errors.Is(err, orgconfig.ErrInvalid) {
+				if errors.Is(err, orgconfig.ErrInvalid) && s.check == nil {
 					return fmt.Errorf("%s: %w", label, err)
 				}
 				s.failSource(label, err, nil)
@@ -546,7 +549,7 @@ func (s *session) buildSources(ctx context.Context, prepare bool) error {
 			// cannot be read this time.
 			s.protectedPlugins = append(s.protectedPlugins, ps.ProtectedPluginIDs()...)
 			if err := ps.Prepare(ctx); err != nil {
-				if errors.Is(err, orgconfig.ErrInvalid) {
+				if errors.Is(err, orgconfig.ErrInvalid) && s.check == nil {
 					return fmt.Errorf("%s: %w", label, err)
 				}
 				s.failSource(label, err, nil)
@@ -677,6 +680,9 @@ func (s *session) addShared(label string, src profile.Source) bool {
 // (trust, ls --refresh), for a ref that is not a tag or SHA pin
 // (trust.require_pin = false), and when nothing usable is cached.
 func (s *session) prepareGit(ctx context.Context, newGit GitFactory, sc config.SourceConfig) (PreparedSource, error) {
+	if s.check != nil {
+		return s.prepareGitOffline(ctx, newGit, sc)
+	}
 	g, err := newGit(gitOptions(sc, s.cfg.Trust.RequirePin))
 	if err != nil {
 		return nil, err
@@ -894,6 +900,9 @@ func (s *session) orgDirSource(i int, p string) profile.Source {
 // listInstalledFor lists installed plugins for the plugin source (never
 // cached: a source needs the live answer).
 func (s *session) listInstalledFor(ctx context.Context) ([]claude.Plugin, error) {
+	if s.check != nil {
+		return s.check.listInstalled(ctx, s)
+	}
 	bin, err := s.locate()
 	if err != nil {
 		return nil, err
@@ -909,6 +918,13 @@ func (s *session) listInstalledFor(ctx context.Context) ([]claude.Plugin, error)
 // cache directory, not the project: a project's extraKnownMarketplaces must
 // not be able to add or shadow the org marketplace (SR3).
 func (s *session) marketplaceSourceFor(ctx context.Context, name string) (string, error) {
+	if s.check != nil {
+		list, err := s.check.listMarketplaces(ctx, s)
+		if err != nil {
+			return "", err
+		}
+		return claude.MarketplaceIdentity(list, name)
+	}
 	bin, err := s.locate()
 	if err != nil {
 		return "", err
@@ -953,6 +969,10 @@ func (s *session) collectProtected() error {
 		}
 		oc, found, err := orgConfigOf(src)
 		if err != nil {
+			if s.check != nil {
+				s.failed = append(s.failed, sourceFailure{label: "org config of source " + ui.Sanitize(profile.PortableSourceID(src)), err: err})
+				continue
+			}
 			return fmt.Errorf("org config of source %s: %w", ui.Sanitize(profile.PortableSourceID(src)), err)
 		}
 		if !found && s.gitIDs[src.ID()] {

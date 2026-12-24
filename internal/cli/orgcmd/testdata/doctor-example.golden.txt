@@ -1,6 +1,6 @@
 DOC001 warning overlap: partner-linter@acme and sre-kit@acme list each other in overlaps_with
-skipped DOC006 standalone-skills: the skills directory was not read
-skipped DOC007 missing-upstream: installed plugins were not read
-skipped DOC008 not-installed: installed plugins were not read
-skipped DOC009 forced-by-policy: installed plugins were not read
+skipped DOC006 standalone-skills: the skills directory was not read (add --skills-dir <dir>)
+skipped DOC007 missing-upstream: installed plugins were not read (add --installed)
+skipped DOC008 not-installed: installed plugins were not read (add --installed)
+skipped DOC009 forced-by-policy: installed plugins were not read (add --installed)
 doctor: 0 error(s), 1 warning(s), 0 info

@@ -17,6 +17,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/yorch/ccshelf/internal/cli/clicore"
+	"github.com/yorch/ccshelf/internal/cli/orgcmd"
 	"github.com/yorch/ccshelf/internal/policy"
 	"github.com/yorch/ccshelf/internal/profile/gitsource"
 	"github.com/yorch/ccshelf/internal/testutil"
@@ -177,6 +178,12 @@ func (h *harness) build() *cobra.Command {
 		validateSettings: h.validate, afterSettingsWrite: h.afterWrite,
 	}
 	root.AddCommand(CommandsWith(get, opt)...)
+	// doctor is an org command, and its setup check comes from this package.
+	for _, c := range orgcmd.CommandsWith(get, orgcmd.Options{Setup: SetupProvider(opt)}) {
+		if c.Name() == "doctor" {
+			root.AddCommand(c)
+		}
+	}
 	root.SetOut(h.out)
 	root.SetErr(h.errb)
 	return root

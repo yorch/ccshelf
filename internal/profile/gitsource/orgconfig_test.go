@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yorch/ccshelf/internal/orgconfig"
 	"github.com/yorch/ccshelf/internal/profile"
@@ -378,5 +379,54 @@ func TestProfilesOnlyOrgConfig(t *testing.T) {
 	}
 	if names, err := s.Names(); err != nil || len(names) == 0 {
 		t.Errorf("Names = %v, %v", names, err)
+	}
+}
+
+func TestReadOnlySourceWritesNothing(t *testing.T) {
+	f := newFixture(t)
+	f.seed()
+	f.write("catalog/plugins/x.toml", sidecarDeprecated)
+	sha := f.commit("catalog")
+	f.git("tag", "v1")
+	readOnly := func() *Source {
+		s := f.source("v1", "")
+		s.opts.ReadOnly = true
+		return s
+	}
+	ctx := context.Background()
+	if err := readOnly().PrepareCached(ctx, sha); !errors.Is(err, ErrNotCached) {
+		t.Errorf("empty cache: %v", err)
+	}
+	if _, err := os.Stat(f.cache); err == nil {
+		if e, _ := os.ReadDir(f.cache); len(e) != 0 {
+			t.Errorf("the cache was written: %v", e)
+		}
+	}
+	if err := f.source("v1", "").Prepare(ctx); err != nil {
+		t.Fatal(err)
+	}
+	dir := CheckoutDir(f.cache, f.url(), sha)
+	past := time.Now().Add(-48 * time.Hour).Truncate(time.Second)
+	if err := os.Chtimes(dir, past, past); err != nil {
+		t.Fatal(err)
+	}
+	if err := readOnly().PrepareCached(ctx, sha); err != nil {
+		t.Fatalf("PrepareCached: %v", err)
+	}
+	if fi, err := os.Stat(dir); err != nil || !fi.ModTime().Equal(past) {
+		t.Errorf("the checkout was marked used: %v %v", fi.ModTime(), err)
+	}
+	if err := readOnly().Prepare(ctx); err == nil {
+		t.Error("Prepare must fail for a read-only source")
+	}
+	// A checkout that needs a repair is not repaired.
+	if err := os.RemoveAll(filepath.Join(dir, "catalog")); err != nil {
+		t.Fatal(err)
+	}
+	if err := readOnly().PrepareCached(ctx, sha); !errors.Is(err, ErrNotCached) {
+		t.Errorf("incomplete checkout: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "catalog")); err == nil {
+		t.Error("the checkout was repaired")
 	}
 }

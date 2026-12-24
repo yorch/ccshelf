@@ -21,8 +21,33 @@ Command set and the interactive and flag-based interaction model (R6).
 - `catalog build`
 - `search <q>`
 - `recommend` (rule-based, no LLM)
-- `doctor [--policy]` (overlap, unused, deprecated-in-use, stale owners, policy shadowing, capability matrix)
+- `doctor [--setup] [--policy]` (outside an org data repo: the setup of this machine. In one: overlap, unused, deprecated-in-use, stale owners. Both: policy shadowing and the capability matrix. See "The two checks of `doctor`")
 - `update [--check] [--version vX.Y.Z] [--prerelease] [--dry-run] [--require-signature] [--rollback] [--yes] [--force] [--allow-downgrade]` (verified self-update, see [update.md](update.md)).
+
+### The two checks of `doctor`
+`ccshelf doctor` has two modes, and its first line says which one runs.
+
+| Mode | When | What it checks |
+|---|---|---|
+| org | In the root of an org data repo, or with `--root <dir>` | The catalog and the profiles of the org |
+| setup | Elsewhere, or with `--setup` | The setup of this machine |
+
+- In org mode the first line is a note on stderr, so stdout stays as it was. In setup mode it is the first line of stdout.
+- `--setup` with `--root`, `--usage-file`, `--usage-api`, `--usage-days` or `--skills-dir` is a usage error.
+- A directory with a broken `ccshelf.toml` or marketplace file keeps the error of the org mode. An explicit `--root` that is not an org data repo is an error too.
+
+The setup mode has these rules:
+1. **Read only.** It writes nothing (no cache entry, no trust record, no update state), uses no network and starts no install. The automatic update does not run after it.
+2. **Git sources come from the cache.** It uses the commit that a run would use. Without a trusted commit, it uses the newest cached one. `ccshelf ls --refresh` refreshes the sources.
+3. **It agrees with `run`.** It builds the same session, and it evaluates managed policy with the same function (`launchNeeds` in `internal/cli/launcher/run.go`). It names the profiles that `run` refuses.
+4. **One problem does not stop the rest.** Each source has a time limit, and so has each call of `claude`. It asks `claude` each question once for each account. After a timeout it does not ask again.
+5. **Each area gets `ok`, `warn`, `error` or `skipped`.** The areas are claude, config, accounts, sources, profiles, plugins, policy and update. Each finding has a stable code (DOC101 to DOC121, or POL001 to POL007).
+
+The severity follows the effect on a run. A profile that needs trust is information. A policy block on a profile that the user does not trust yet is a warning, because `run` stops at the trust check first.
+
+The exit codes are the same in both modes: 3 when managed policy blocks something that a profile needs, else 1 for another error finding, else 0. Warnings keep 0.
+
+With `--json`, the kind stays `doctor`. The field `mode` is `org` or `setup`. In setup mode the object `setup` holds `areas`, `sources` and `profiles`. The other fields are the same in both modes.
 
 ## Interaction model (R6)
 **Requirement R6 (decided 2026-10-06):** the CLI supports both an **interactive mode** (prompts, pickers and wizards) and a **flag and option based mode**. Neither replaces the other.
@@ -222,4 +247,4 @@ Not in scope for the first release: a full-screen dashboard or persistent TUI ma
 - **Scope.** Nothing is committed, pushed or fetched. `--git-init` runs only `git init` (initial branch `main`) and only when there is no `.git`.
 
 ### Reading a published catalog
-Outside an org data repo, `ccshelf search` can retrieve the published `catalog.json` when `[catalog].remote_url` is set in the user's `~/.config/ccshelf/config.toml` (or the platform's config directory). For each search it fetches over HTTPS, caps the response at 8 MiB, and requires the current catalog format version. This setting takes precedence over the configured profile sources for search and profile recommendations. Plugin recommendations still need the org data repo's marketplace relevance rules. `catalog build` and `doctor` still use org data repo files.
+Outside an org data repo, `ccshelf search` can retrieve the published `catalog.json` when `[catalog].remote_url` is set in the user's `~/.config/ccshelf/config.toml` (or the platform's config directory). For each search it fetches over HTTPS, caps the response at 8 MiB, and requires the current catalog format version. This setting takes precedence over the configured profile sources for search and profile recommendations. Plugin recommendations still need the org data repo's marketplace relevance rules. `catalog build` and the org check of `doctor` still use org data repo files.

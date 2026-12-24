@@ -82,6 +82,10 @@ type Options struct {
 	RequirePin bool
 	// AllowLocal permits file:// URLs and plain paths. Tests only.
 	AllowLocal bool
+	// ReadOnly makes the source write nothing and use no network. Only
+	// PrepareCached and CachedCommits work then. A checkout that needs a repair
+	// is ErrNotCached.
+	ReadOnly bool
 	// GitPath is the git executable. Default "git".
 	GitPath string
 	// Timeout bounds Prepare. Default DefaultTimeout.
@@ -284,6 +288,9 @@ func (s *Source) PrepareAt(ctx context.Context, commit string) error {
 // not cached is fetched by id, otherwise it is ErrNotCached.
 func (s *Source) prepare(ctx context.Context, known string, fetchMissing bool) error {
 	cached := known
+	if s.opts.ReadOnly && (known == "" || fetchMissing) {
+		return errors.New("a read-only git source cannot use the network")
+	}
 	s.prepMu.Lock()
 	defer s.prepMu.Unlock()
 	timeout := s.opts.Timeout
@@ -326,7 +333,7 @@ func (s *Source) prepare(ctx context.Context, known string, fetchMissing bool) e
 	}
 	// Mark the checkout as used before verifying it, so a concurrent
 	// cache.PruneDir does not remove a checkout that is being used.
-	if !s.opts.Peek {
+	if !s.opts.Peek && !s.opts.ReadOnly {
 		now := time.Now()
 		_ = os.Chtimes(checkout, now, now)
 	}
@@ -348,10 +355,17 @@ func (s *Source) prepare(ctx context.Context, known string, fetchMissing bool) e
 }
 
 func (s *Source) cacheBase() (string, error) {
+	if s.opts.ReadOnly && s.opts.CacheDir == "" {
+		d, err := cache.Path()
+		return filepath.Join(d, "git"), err
+	}
 	if s.opts.CacheDir != "" {
 		abs, err := filepath.Abs(s.opts.CacheDir)
 		if err != nil {
 			return "", fmt.Errorf("resolving cache directory: %w", err)
+		}
+		if s.opts.ReadOnly {
+			return abs, nil
 		}
 		if err := cache.Ensure(abs); err != nil {
 			return "", err
@@ -390,7 +404,12 @@ const layoutVersion = "layout2"
 // ensureHooksDir creates the empty directory core.hooksPath points at.
 func (s *Source) ensureHooksDir(base string) error {
 	dir := filepath.Join(base, ".nohooks")
-	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+	if s.opts.ReadOnly {
+		if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
+			s.hooksDir = dir // git finds no hooks in a directory that does not exist
+			return nil
+		}
+	} else if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 		return fmt.Errorf("creating hooks directory: %w", err)
 	}
 	fi, err := os.Lstat(dir)
@@ -619,6 +638,9 @@ func (s *Source) verify(ctx context.Context, checkout, sha string) (root string,
 		if !errors.As(err, &mf) || !restorable(mf.paths, base, pl.watch) {
 			return "", nil, false, err
 		}
+		if s.opts.ReadOnly {
+			return "", nil, false, fmt.Errorf("%w: the checkout of %s is not complete", ErrNotCached, sha)
+		}
 		// A checkout from an older layout lacks only files the current layout
 		// added. The object store has just been verified, so the files are
 		// written again from it and the checkout is verified once more.
@@ -731,8 +753,10 @@ func (s *Source) verifyRepo(ctx context.Context, dir, sha string) error {
 	if err := checkCommitObject(dir, sha, raw); err != nil {
 		return err
 	}
-	if err := s.dropReplaceRefs(ctx, dir); err != nil {
-		return err
+	if !s.opts.ReadOnly {
+		if err := s.dropReplaceRefs(ctx, dir); err != nil {
+			return err
+		}
 	}
 	return s.verifyTrees(ctx, dir, sha, raw)
 }
