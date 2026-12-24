@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -52,6 +53,9 @@ The directory defaults to ~/.claude-<name>.`,
 				return ui.Usage(withHint(errors.New("missing argument <name>"), "run: ccshelf account add <name> [--dir <path>]"))
 			}
 			n, err := cc.Prompt.Input(ctx, "Account name", "", func(s string) error {
+				if s == "" {
+					return errors.New("a name is necessary. To cancel, press Ctrl+C")
+				}
 				if !config.ValidAccountName(s) {
 					return errors.New("use lower-case letters, digits and hyphens, at most 32 characters")
 				}
@@ -89,6 +93,7 @@ The directory defaults to ~/.claude-<name>.`,
 		}
 		defer wc.unlock()
 		cfg, path := wc.cfg, wc.path
+		_, existed := cfg.Accounts[name]
 		stored := ""
 		if keepText {
 			stored = dir
@@ -142,10 +147,31 @@ The directory defaults to ~/.claude-<name>.`,
 				Persisted: plan.Persisted, Default: makeDefault, Steps: lines, CommentsLost: wc.commentsDropped(),
 			})
 		}
+		// A directory that was made again, or a new marketplace or plugin,
+		// still needs the steps.
+		if existed && !plan.Created && len(marketplaces)+len(plugins) == 0 {
+			okf(cc, "account %s already uses %s", plan.Name, plan.Dir)
+			login, err := loginCommand(shell(cc), plan)
+			if err != nil {
+				return ui.Failure(fmt.Errorf("rendering the steps: %w", err))
+			}
+			fmt.Fprintf(cc.Streams.Out, "If you did not log in yet, run %s and then type /login\n", ui.Sanitize(login))
+			return nil
+		}
 		printAccountSteps(cc, plan, lines)
 		return nil
 	})
 	return c
+}
+
+// loginCommand is the shell command of the first step, which starts Claude Code
+// in the directory of the account.
+func loginCommand(shell string, plan *account.Plan) (string, error) {
+	lines, err := (&account.Plan{Steps: plan.Steps[:1]}).Lines(shell)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(lines[len(lines)-1]), nil
 }
 
 // printAccountSteps prints the outcome of an account add and the steps the
@@ -233,6 +259,7 @@ func (l *launcher) accountRmCmd() *cobra.Command {
 		Long:    "Remove the account from the configuration. The directory, with its login and history, is never deleted.",
 		Args:    cobra.MaximumNArgs(1),
 	}
+	c.Flags().Bool("yes", false, "accepted for scripts. The command never asks a question")
 	c.RunE = l.do(func(ctx context.Context, cc *clicore.Context, _ *cobra.Command, args []string) error {
 		if len(args) == 0 {
 			return ui.Usage(withHint(errors.New("missing argument <name>"), "run: ccshelf account rm <name>  (ccshelf account ls lists them)"))

@@ -12,6 +12,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/yorch/ccshelf/internal/cache"
 	"github.com/yorch/ccshelf/internal/claude"
@@ -82,6 +83,7 @@ flags. ccshelf then writes nothing.`,
   ccshelf new sre-deep --from sre-night --plugin design-kit@acme`,
 		Args: cobra.MaximumNArgs(1),
 	}
+	c.SetFlagErrorFunc(newFlagHint)
 	c.Flags().StringVar(&f.scope, "scope", "user", "profile location: user or project")
 	c.Flags().BoolVar(&f.yes, "yes", false, "skip creation confirmation only (never accepts trust)")
 	c.Flags().BoolVar(&f.ifMissing, "if-missing", false, "succeed without a write when the profile already exists with the same values")
@@ -104,6 +106,18 @@ flags. ccshelf then writes nothing.`,
 	return c
 }
 
+// newFlagHint names the right flag for a flag that people expect in "new".
+func newFlagHint(_ *cobra.Command, err error) error {
+	var unknown *pflag.NotExistError
+	if errors.As(err, &unknown) {
+		switch unknown.GetSpecifiedName() {
+		case "disable-skill", "skills-off", "no-skill":
+			return ui.Usage(withHint(err, "to turn a standalone skill off, use --skill-off <name>"))
+		}
+	}
+	return err
+}
+
 func (l *launcher) newProfile(ctx context.Context, cc *clicore.Context, name string, f *newFlags) error {
 	if f.scope != "user" && f.scope != "project" {
 		return ui.Usage(errors.New("--scope must be user or project"))
@@ -116,6 +130,9 @@ func (l *launcher) newProfile(ctx context.Context, cc *clicore.Context, name str
 			return ui.Usage(withHint(errors.New("missing argument <name>"), "run: ccshelf new <name> [--from <profile>] [--plugin <id>]"))
 		}
 		n, err := cc.Prompt.Input(ctx, "Profile name", "", func(s string) error {
+			if s == "" {
+				return errors.New("a name is necessary. To cancel, press Ctrl+C")
+			}
 			if !profile.ValidName(s) {
 				return errors.New("use lower-case letters, digits and hyphens, starting with a letter or digit")
 			}

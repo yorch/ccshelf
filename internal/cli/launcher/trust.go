@@ -105,8 +105,14 @@ func (l *launcher) trustProfile(ctx context.Context, cc *clicore.Context, name, 
 	v := store.CheckWithProject(r, s.proj.Allowed)
 	if v.State == trust.Trusted {
 		if accept != "" && accept != v.Hash {
-			return ui.TrustRequired(withHint(fmt.Errorf("%w: expected %s, the profile resolves to %s", trust.ErrHashMismatch, ui.SanitizeLine(accept), v.Hash),
+			mismatch := ui.TrustRequired(withHint(fmt.Errorf("%w: expected %s, the profile resolves to %s", trust.ErrHashMismatch, ui.SanitizeLine(accept), v.Hash),
 				"%s is already trusted at closure %s, and nothing changed", ui.SanitizeLine(name), v.Hash))
+			if !cc.Mode.JSON {
+				return mismatch
+			}
+			shown := newReviewText(cc)
+			s.review(ctx, shown, v, full)
+			return dataError{mismatch, map[string]any{"profile": r.Name, "closure_hash": v.Hash, "review": shown.text()}}
 		}
 		okf(cc, "%s is already trusted (closure %s)", name, v.Hash)
 		printNext(cc, "start it", commandLine(cc, "run", name))
