@@ -191,8 +191,8 @@ type setupRun struct {
 }
 
 type missingMarket struct {
-	name, url         string
-	plugins, profiles []string
+	name, url               string
+	plugins, profiles, near []string
 }
 
 // SetupProvider returns the launcher's implementation of clicore.SetupProvider.
@@ -764,8 +764,10 @@ func (u *setupRun) listFailed(code string, env []string, err error) {
 
 func (u *setupRun) missingPlugins(ctx context.Context, r *profile.Resolved, s *session, installed []claude.Plugin, applied *policy.Applied) {
 	have := map[string]bool{}
+	ids := make([]string, 0, len(installed))
 	for _, p := range installed {
 		have[p.ID] = true
+		ids = append(ids, p.ID)
 	}
 	blockedMarket := map[string]bool{}
 	if applied != nil {
@@ -799,17 +801,24 @@ func (u *setupRun) missingPlugins(ctx context.Context, r *profile.Resolved, s *s
 	var rest []string
 	for _, id := range missing {
 		_, mkt := claude.SplitID(id)
-		if err == nil && added[mkt] == 0 && mkt != "npm" {
+		state, near := checkPlugin(id, ids, list, err)
+		switch state {
+		case pluginUnlisted:
+			u.add(doctor.SetupNotInstalled, r.Name, fmt.Sprintf("profile %s includes plugin %s, which is not installed, and your local copy of marketplace %s does not list it.%s", r.Name, id, mkt, didYouMean(near)),
+				correctName(s, r, func(m *profile.Manifest) bool { return slices.Contains(m.Plugins.Include, id) })+". If the plugin is new, first run inside Claude Code: /plugin marketplace update "+mkt)
+			continue
+		case marketplaceAbsent:
 			key := accountKey(s.env) + "\x00" + mkt
 			mm := u.missing[key]
 			if mm == nil {
 				mm = &missingMarket{name: mkt, url: s.marketplaceURL(mkt)}
 				u.missing[key] = mm
 			}
-			mm.plugins, mm.profiles = append(mm.plugins, id), append(mm.profiles, r.Name)
+			mm.plugins, mm.profiles, mm.near = append(mm.plugins, id), append(mm.profiles, r.Name), append(mm.near, near)
 			continue
+		case pluginListed, pluginUnknown:
 		}
-		if mkt == "npm" || added[mkt] > 1 {
+		if policy.NotMarketplace(mkt) || added[mkt] > 1 {
 			flag = false
 		}
 		rest = append(rest, id)
@@ -836,8 +845,8 @@ func (u *setupRun) plugins() {
 		if m.url == "" {
 			hint = "ask the owner of the profile for the source of the marketplace. Then, inside Claude Code, run: /plugin marketplace add <source>"
 		}
-		u.add(doctor.SetupNoMarketplace, "", fmt.Sprintf("marketplace %s is not added. Profiles that need it: %s. Plugins: %s",
-			m.name, strings.Join(uniqSorted(m.profiles), ", "), strings.Join(uniqSorted(m.plugins), ", ")), hint)
+		u.add(doctor.SetupNoMarketplace, "", fmt.Sprintf("marketplace %s is not added. Profiles that need it: %s. Plugins: %s.%s",
+			m.name, strings.Join(uniqSorted(m.profiles), ", "), strings.Join(uniqSorted(m.plugins), ", "), didYouMean(m.near...)), hint)
 	}
 	detail, skipped := "the plugins of the profiles that you can run are installed", false
 	ready := 0

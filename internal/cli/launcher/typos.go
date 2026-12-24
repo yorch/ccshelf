@@ -15,6 +15,7 @@ import (
 	"github.com/yorch/ccshelf/internal/config"
 	"github.com/yorch/ccshelf/internal/marketplace"
 	"github.com/yorch/ccshelf/internal/names"
+	"github.com/yorch/ccshelf/internal/policy"
 	"github.com/yorch/ccshelf/internal/profile"
 	"github.com/yorch/ccshelf/internal/ui"
 )
@@ -38,10 +39,12 @@ const (
 )
 
 // checkPlugin returns the state of a plugin that is not installed, and the
-// plugin id that the user probably meant, or "".
+// plugin id that the user probably meant, or "". It suggests a name only when
+// the id is known to be absent, because a plugin with a similar name can be a
+// different and correct one.
 func checkPlugin(id string, installed []string, markets []claude.Marketplace, listErr error) (pluginState, string) {
 	name, mkt := claude.SplitID(id)
-	if listErr != nil || mkt == "npm" {
+	if listErr != nil || policy.NotMarketplace(mkt) {
 		return pluginUnknown, ""
 	}
 	known := slices.Clone(installed)
@@ -71,9 +74,9 @@ func checkPlugin(id string, installed []string, markets []claude.Marketplace, li
 		}
 	}
 	if added > 1 {
-		return pluginUnknown, ""
+		state = pluginUnknown
 	}
-	if state == pluginListed {
+	if state == pluginListed || state == pluginUnknown {
 		return state, ""
 	}
 	return state, names.NearestPluginID(id, known)
@@ -129,11 +132,7 @@ func (s *session) warnPluginTypos(ctx context.Context, ids []string) {
 			warnf(s.cc, "plugin %s is not installed, and your local copy of marketplace %s does not list it.%s", id, mkt, didYouMean(near))
 		case marketplaceAbsent:
 			warnf(s.cc, "plugin %s is not installed, and marketplace %s is not added.%s", id, mkt, didYouMean(near))
-		case pluginListed:
-		case pluginUnknown:
-			if near != "" {
-				warnf(s.cc, "plugin %s is not installed.%s", id, didYouMean(near))
-			}
+		case pluginListed, pluginUnknown:
 		}
 	}
 }
@@ -202,8 +201,9 @@ func (s *session) standaloneSkills() (found []string, ok bool) {
 
 // skillTypos returns a message for each skill of listed that ccshelf does not
 // find. Claude Code ignores an unknown name without a word, so the skill that
-// the user meant stays on. With nearOnly, it returns only the messages that
-// have a suggestion. fix is a last sentence without its period, or "".
+// the user meant stays on. found cannot be complete: ccshelf does not know the
+// skills that Claude Code includes. With nearOnly, it returns only the messages
+// that have a suggestion. fix is a last sentence without its period, or "".
 func skillTypos(listed, found []string, nearOnly bool, fix string) []string {
 	var out, seen []string
 	for _, name := range listed {
@@ -220,7 +220,7 @@ func skillTypos(listed, found []string, nearOnly bool, fix string) []string {
 		if near != "" {
 			msg += didYouMean(near)
 		} else {
-			msg += " If the name is wrong, the setting has no effect."
+			msg += " It can be a skill that Claude Code includes. If the name is wrong, the setting has no effect."
 		}
 		if fix != "" {
 			msg += " " + fix
@@ -247,9 +247,10 @@ func (s *session) warnTypos(ctx context.Context, m *profile.Manifest) {
 	}
 }
 
-// runSkillTypos is the check of the skills before a run. The user cannot change
-// a shared profile, which can also name a skill that only some of its users
-// have. So a shared profile gives a message only when a similar name exists.
+// runSkillTypos is the check of the skills before a run. A skill that ccshelf
+// does not find can be correct: Claude Code includes some skills, and a shared
+// profile can name a skill that only some of its users have. So a message at
+// each run needs more evidence: a similar name.
 func (s *session) runSkillTypos(r *profile.Resolved) []string {
 	var out, found []string
 	read := false
@@ -265,11 +266,11 @@ func (s *session) runSkillTypos(r *profile.Resolved) []string {
 			}
 			read = true
 		}
+		fix := ""
 		if f.Source.Kind() == profile.KindPersonal {
-			out = append(out, skillTypos(skills, found, false, "To correct it, run: "+commandLine(s.cc, "edit", f.Name))...)
-		} else {
-			out = append(out, skillTypos(skills, found, true, "")...)
+			fix = "To correct it, run: " + commandLine(s.cc, "edit", f.Name)
 		}
+		out = append(out, skillTypos(skills, found, true, fix)...)
 	}
 	return out
 }

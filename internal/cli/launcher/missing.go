@@ -114,9 +114,6 @@ func (s *session) missingAdvice(ctx context.Context, bin string, r *profile.Reso
 				// With --install-missing, ccshelf already tried.
 				msg += ". Install " + them + " " + native
 			}
-			if meant := didYouMean(near...); meant != "" {
-				msg += "." + meant
-			}
 		case lerr != nil:
 			msg += fmt.Sprintf(". ccshelf cannot tell whether marketplace %s is added.%s If it is not, first add it inside Claude Code with: %s. Then %s", mkt, ask, addCmd, install)
 		default:
