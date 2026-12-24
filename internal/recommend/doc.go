@@ -51,8 +51,15 @@
 // three segments, file extensions and well known file names, implied
 // commands, and dependency names found in manifests. Each distinct
 // when_to_use match adds to the score and each avoid_when match subtracts
-// from it (keywordWeight, avoidWeight). The output does not list profiles
-// that score under minProfileScore.
+// from it (keywordWeight, avoidWeight).
+//
+// The profile name, the description, and the names, tags, categories and
+// keywords of the included plugins also match, but only on technologies that
+// the files imply (see technologies). Directory names, host names and common
+// words never match there. A word counts once. One word of a plugin, or one
+// incidental technology in a description, is not enough on its own.
+//
+// The output does not list profiles that score under minProfileScore.
 //
 // # Deprecation
 //
