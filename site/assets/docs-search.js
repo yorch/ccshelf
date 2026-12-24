@@ -114,7 +114,7 @@
   /* A query becomes a list of terms. A term is the stem of a word, then the stems of its synonyms. */
   function terms(q) {
     var seen = Object.create(null), out = [], all = [], i;
-    var parts = q.toLowerCase().replace(/[\u2018\u2019']s?(?=\s|$)/g, '').split(/[\s?!,;:"()]+/);
+    var parts = q.toLowerCase().replace(/[a-z]+n[\u2019']t(?![a-z])/g, ' ').replace(/[\u2018\u2019']s?(?=\s|$)/g, '').split(/[\s?!,;:"()]+/);
     for (i = 0; i < parts.length; i++) {
       var w = parts[i].replace(/^[^a-z0-9\u0080-\uffff]+|[^a-z0-9\u0080-\uffff]+$/g, '');
       if (w && !seen[w]) { seen[w] = true; all.push(w); }

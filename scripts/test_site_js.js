@@ -128,9 +128,12 @@ for (const [q, url] of [
   ['join my org', 'guides/d.html'],
   ['joining organizations', 'guides/d.html'],
   ['policy', 'guides/d.html#policies'],
+  ["why can't I uninstall", 'guides/a.html#un'],
+  ['why doesn\u2019t it join', 'guides/d.html'],
 ]) {
   assert.strictEqual(find(q).urls()[0], url, 'first result for "' + q + '"');
 }
+assert.strictEqual(find("it doesn't uninstall").id('docs-note').hidden, true, 'a negation is not a missing word');
 // A word inside another word is not a match for a short query word.
 assert.ok(!find('un').urls().includes('design/security.html#bundles'));
 // Only small words: they are searched for as they are. Names of object members are plain words.
