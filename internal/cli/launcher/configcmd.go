@@ -54,9 +54,11 @@ needs "ccshelf config edit".`,
 	}
 	c.RunE = l.do(func(ctx context.Context, cc *clicore.Context, cmd *cobra.Command, _ []string) error {
 		if !canPrompt(cc) {
-			cmd.SetOut(cc.Streams.Err)
-			_ = cmd.Help()
-			return ui.Usage(errors.New("config needs a subcommand when there is no terminal (or with --no-interactive)"))
+			if !cc.Mode.JSON {
+				cmd.SetOut(cc.Streams.Err)
+				_ = cmd.Help()
+			}
+			return ui.Usage(errors.New("config needs a subcommand when there is no terminal (or with --no-interactive or --json)"))
 		}
 		return l.configMenu(ctx, cc)
 	})
@@ -78,15 +80,18 @@ func (l *launcher) configPathCmd() *cobra.Command {
 		}
 		_, statErr := os.Lstat(path)
 		if cc.Mode.JSON {
-			return ui.WriteJSON(cc.Streams.Out, "config-path", struct {
-				Path   string `json:"path"`
-				Exists bool   `json:"exists"`
-			}{path, statErr == nil})
+			return writeResult(cc, "config-path", configPathResult{path, statErr == nil})
 		}
 		fmt.Fprintln(cc.Streams.Out, path)
 		return nil
 	})
 	return c
+}
+
+// configPathResult is the data of kind "config-path".
+type configPathResult struct {
+	Path   string `json:"path"`
+	Exists bool   `json:"exists"`
 }
 
 // ---- show -----------------------------------------------------------------
@@ -907,6 +912,9 @@ func (l *launcher) editConfig(ctx context.Context, cc *clicore.Context, printPat
 		return ui.Failure(withHint(fmt.Errorf("there is no configuration file at %s", ui.SanitizeLine(path)), "create it first with: ccshelf init"))
 	}
 	if printPath {
+		if cc.Mode.JSON {
+			return writeResult(cc, "config-path", configPathResult{path, true})
+		}
 		fmt.Fprintln(cc.Streams.Out, path)
 		return nil
 	}

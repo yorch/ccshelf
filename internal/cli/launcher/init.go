@@ -224,15 +224,16 @@ func (l *launcher) initConfig(ctx context.Context, cc *clicore.Context, f *initF
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	backup := ""
+	backup, changed := "", true
 	save := func(c *config.Config) error {
-		changed := func() error {
+		conflict := func() error {
 			return withHint(fmt.Errorf("%s changed since it was read, nothing written", path), "run the command again to start from the current file")
 		}
 		// An identical file is not written, so that a repeated command does not
 		// replace the backup of the original file.
 		if exists {
 			if data, err := config.Encode(c); err == nil && bytes.Equal(data, oldRaw) {
+				changed = false
 				return nil
 			}
 		}
@@ -251,7 +252,7 @@ func (l *launcher) initConfig(ctx context.Context, cc *clicore.Context, f *initF
 			}
 			if err := config.CreateNew(path, data); err != nil {
 				if errors.Is(err, fs.ErrExist) {
-					return changed()
+					return conflict()
 				}
 				return err
 			}
@@ -259,7 +260,7 @@ func (l *launcher) initConfig(ctx context.Context, cc *clicore.Context, f *initF
 		}
 		b, err := config.SaveChecked(path, c, oldRaw)
 		if errors.Is(err, config.ErrChangedWhileEditing) {
-			return changed()
+			return conflict()
 		}
 		backup = b
 		return err
@@ -287,7 +288,7 @@ func (l *launcher) initConfig(ctx context.Context, cc *clicore.Context, f *initF
 	}
 	okf(cc, "personal profiles go in %s", dir)
 
-	if plan != nil {
+	if plan != nil && !cc.Mode.JSON {
 		printAccountSteps(cc, plan, steps)
 	}
 	if asked {
@@ -324,7 +325,14 @@ func (l *launcher) initConfig(ctx context.Context, cc *clicore.Context, f *initF
 	if len(cfg.Sources) > 0 {
 		printNextSource(cc)
 	}
-	return nil
+	res := initResult{
+		Path: path, Created: !exists, Changed: changed, Backup: backup, ProfilesDir: dir,
+		Sources: sourceRows(cfg), UpdateMode: cfg.Update.EffectiveMode(),
+	}
+	if plan != nil {
+		res.Account = &initAccount{Name: plan.Name, Dir: plan.Dir, Created: plan.Created, Steps: steps}
+	}
+	return writeResult(cc, "init", res)
 }
 
 // existsHint says how to add what the flags name to an existing file, and how

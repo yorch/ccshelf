@@ -41,7 +41,7 @@ Command set and the interactive and flag-based interaction model (R6).
 5. **Trust prompts fail closed.** To accept a changed profile closure (any change, with risky items marked), the user must give one of these: an explicit interactive confirmation, or an explicit flag that names what is accepted. An example of the flag: `ccshelf trust sre --accept <closure-hash>`. `--yes` never accepts trust, and non-TTY and CI runs never default to allow (see the trust model in [profiles.md](profiles.md), "Profile sources and sharing").
 6. **No prompts after `claude` starts.** The launcher prompts only before it starts `claude`. It restores the terminal to its original state before it starts or replaces itself with `claude`, so Claude Code's own terminal handling is untouched.
 7. **Machine-readable output.**
-   - Read commands (`ls`, `show`, `search`, `doctor`, `diff`) support `--json` (stable schema, versioned) and a plain text format.
+   - Every command supports `--json` (stable schema, versioned) and a plain text format, with the exceptions in "JSON output" below.
    - `show --json` and `diff` use the effective value of a field that a profile does not set. In `mcp`, `claudeai_connectors` is `keep` and `strict` is `false`, and the `defaults` array lists the fields that fell back to these values. A profile that leaves a field unset and a profile that sets the default value give the same `diff` result. `diff` also compares the definition of each MCP server and the value of each environment variable that both profiles have. It prints only the name of an entry that differs (`changed` in `--json`), never the value.
    - The CLI honors `NO_COLOR` and `--no-color`.
    - When stderr is not a terminal, the CLI writes no color codes to it, unless `ui.color` is `always`.
@@ -53,6 +53,45 @@ Command set and the interactive and flag-based interaction model (R6).
    - It does not offer the profiles of `git` or `plugin` sources.
    - An error gives no candidates.
 10. **Command groups.** A group such as `account` or `config source` prints its help when it has no argument. An unknown subcommand exits 2.
+
+### JSON output
+With `--json`, a command that succeeds writes one JSON document on stdout: `{"version": 1, "kind": "<kind>", "data": ...}`. Within a version, `data` can get new fields, but no field goes away or changes its type. Fields marked with `?` are absent when they are empty. `--json` never asks a question.
+
+A command that fails writes one document of kind `error` on stderr. The exit code is the same as without `--json`. `lint`, `compile --check`, `doctor` and `catalog build` can write their result on stdout and still fail because of what they found.
+
+| Kind | Command | Fields of `data` |
+|---|---|---|
+| `error` | a command that fails (on stderr) | `message`, `hint?`, `code`, `data?`, `warnings?`, `notices?` |
+| `profiles` | `ls` | a list of `name`, `description?`, `owner?`, `status?`, `kind`, `source`, `tracks?`, `shadows`, `conflict`, `error?`, `update?` |
+| `profile` | `show` | the resolved profile, with `closure_hash`, `closure`, `trust` and `warnings` |
+| `diff` | `diff` | `a`, `b`, `identical`, `lists`, `scalars` |
+| `dry-run` | `dry-run` | `profile`, `account?`, `command`, `env?`, `settings`, `mcp_config?`, `prompt_file?`, `instructions_dir?`, `warnings` |
+| `new` | `new` | `name`, `scope` (`user` or `project`), `path`, `created` |
+| `edit-path` | `edit --path` | `profile`, `path` |
+| `trust` | `trust`, `trust --accept` | `profile`, `closure_hash`, `already_trusted`, `review?` |
+| `trust-project` | `trust --project --accept` | `path`, `folder_hash`, `already_trusted`, `enabled`, `review?` |
+| `trust-revoke` | `trust --revoke` | `profile?`, or `project_path?` with `--project` |
+| `init` | `init` | `path`, `created`, `changed`, `backup?`, `profiles_dir`, `sources`, `update_mode`, `account?` (`name`, `dir`, `created`, `steps`) |
+| `config-path` | `config path`, `config edit --path` | `path`, `exists` |
+| `config` | `config show` | `path`, `exists`, `sources`, `trust`, `update`, `catalog`, `accounts`, `default_account?`, `claude`, `ui` |
+| `config-sources` | `config source ls` | a list of `number`, `type`, `name?`, `url?`, `ref?`, `branch?`, `trusted_commit?`, `path?`, `plugin?`, `marketplace?` |
+| `config-change` | `config source add`, `pin` and `rm`, `config set` and `unset` | `path`, `changed`, `backup?`, `weakening`, `comments_dropped`, `nothing_fetched_or_trusted` |
+| `accounts` | `account ls` | a list of `name`, `config_dir`, `default`, `exists` |
+| `account-add` | `account add` | `name`, `dir`, `created`, `persisted`, `default`, `steps`, `comments_dropped` |
+| `account-rm` | `account rm` | `name`, `config_dir`, `was_default`, `directory_deleted`, `comments_dropped` |
+| `lint` | `lint` | `summary`, `findings` |
+| `doctor` | `doctor` | `summary`, `findings`, `skipped`, `capabilities?`, `policy_sources?` |
+| `compile` | `compile` | `check`, `changed`, `bundles`, `skipped`, `drift`, `notes`, `written` |
+| `catalog-build` | `catalog build` | `out`, `files`, `pruned?`, `kept?`, `plugins`, `profiles`, `lint` |
+| `catalog-init` | `catalog init` | `dir`, `mode`, `dry_run`, `entries`, `written`, `overwritten`, `backups`, `suggestions`, `refused`, `git_init`, `notes`, `todo` |
+| `search` | `search` | `source?`, `untrusted?`, `query`, `matches` |
+| `recommend` | `recommend` | `source?`, `untrusted?`, `dir`, `recommendations` |
+| `update` | `update` | `action`, `current`, `latest?`, `updateAvailable`, and more in [update.md](update.md) |
+| `version` | `version` | `version`, `commit`, `date`, `goVersion`, `os`, `arch` |
+
+- **Warnings.** After a success, warnings and other notices are text on stderr, as without `--json`. After a failure, stderr holds only the `error` document. Its `warnings` list holds the text of each `warn:` line, and `notices` holds the other lines.
+- **Trust without `--accept`.** `trust <profile>` exits 2 and writes nothing on stdout. In the `error` document, `data` holds `profile`, `closure_hash` and `review` (the text of the review). With `--project`, `data` holds `path`, `folder_hash` and `review`. A hash that does not match gives the same `data` and exits 4. To accept, give the hash to `--accept`.
+- **Exceptions.** `run` starts `claude` and writes no result of its own. `completion` and `shell-init` print a script. `--help` prints text, and so does a command group without a subcommand, except `config`, which gives an `error`.
 
 ### Keyboard prompts (D-46)
 `Select` and `MultiSelect` questions use an inline keyboard picker when stdin is a capable, file-backed terminal. The keys:

@@ -253,7 +253,7 @@ func (l *launcher) newProfile(ctx context.Context, cc *clicore.Context, name str
 		f.record(rec)
 		printEquivalent(cc, rec)
 	}
-	return nil
+	return writeResult(cc, "new", newResult{Name: name, Scope: f.scope, Path: target, Created: true})
 }
 
 // wizardNew asks for what is missing: a description, a parent, plugins, skills

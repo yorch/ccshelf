@@ -55,6 +55,9 @@ you start yourself.`,
 			return ui.Failure(fmt.Errorf("%s is not a regular file", path))
 		}
 		if printPath {
+			if cc.Mode.JSON {
+				return writeResult(cc, "edit-path", editPathResult{Profile: name, Path: path})
+			}
 			fmt.Fprintln(cc.Streams.Out, path)
 			return nil
 		}

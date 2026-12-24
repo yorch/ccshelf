@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -109,7 +110,7 @@ func (l *launcher) trustProfile(ctx context.Context, cc *clicore.Context, name, 
 		}
 		okf(cc, "%s is already trusted (closure %s)", name, v.Hash)
 		printNext(cc, "start it", commandLine(cc, "run", name))
-		return nil
+		return writeResult(cc, "trust", trustResult{Profile: r.Name, ClosureHash: v.Hash, AlreadyTrusted: true})
 	}
 	if v.Problem != "" {
 		// An inconsistent closure is a bug or tampering: exit 1, not exit 4.
@@ -120,21 +121,25 @@ func (l *launcher) trustProfile(ctx context.Context, cc *clicore.Context, name, 
 		return ui.TrustRequired(withHint(&trust.NeedsTrustError{Profile: r.Name, Verdict: v},
 			"project profiles need: ccshelf trust --project (then trust the profile)"))
 	}
-	fmt.Fprintf(cc.Streams.Out, "Profile %s needs trust (%s). Closure: %s\n", ui.Sanitize(r.Name), v.State, v.Hash)
-	recap := s.review(ctx, cc.Streams.Out, v, full)
+	shown := newReviewText(cc)
+	fmt.Fprintf(shown, "Profile %s needs trust (%s). Closure: %s\n", ui.Sanitize(r.Name), v.State, v.Hash)
+	recap := s.review(ctx, shown, v, full)
+	withReview := func(err error) error {
+		return dataError{err, map[string]any{"profile": r.Name, "closure_hash": v.Hash, "review": shown.text()}}
+	}
 	if accept != "" {
 		if err := store.Accept(r, accept); err != nil {
 			if errors.Is(err, trust.ErrHashMismatch) {
-				return ui.TrustRequired(withHint(err, "the closure is now %s. Review it above, and pass that hash if you accept it", v.Hash))
+				return withReview(ui.TrustRequired(withHint(err, "the closure is now %s. Review it above, and pass that hash if you accept it", v.Hash)))
 			}
 			return ui.Failure(fmt.Errorf("recording trust: %w", err))
 		}
 		okf(cc, "trusted %s (closure %s)", name, v.Hash)
 		printNext(cc, "start it", commandLine(cc, "run", name))
-		return nil
+		return writeResult(cc, "trust", trustResult{Profile: r.Name, ClosureHash: v.Hash, Review: shown.text()})
 	}
 	if !canPrompt(cc) {
-		return ui.Usage(ui.MissingFlags("review the closure above, then name what you accept", "--accept "+v.Hash))
+		return withReview(ui.Usage(ui.MissingFlags("review the closure above, then name what you accept", "--accept "+v.Hash)))
 	}
 	recap()
 	ok, err := ui.ConfirmRisky(ctx, cc.Prompt, fmt.Sprintf("Trust profile %s as shown?", ui.Sanitize(name)))
@@ -206,7 +211,7 @@ func revokeProfile(ctx context.Context, cc *clicore.Context, name string) error 
 		rec.Bool("--revoke")
 		printEquivalent(cc, rec)
 	}
-	return nil
+	return writeResult(cc, "trust-revoke", trustRevokeResult{Profile: name})
 }
 
 func (l *launcher) trustProject(ctx context.Context, cc *clicore.Context, accept string, revoke bool) error {
@@ -238,7 +243,7 @@ func (l *launcher) trustProject(ctx context.Context, cc *clicore.Context, accept
 			return ui.Failure(err)
 		}
 		okf(cc, "project trust removed")
-		return nil
+		return writeResult(cc, "trust-revoke", trustRevokeResult{ProjectPath: root})
 	}
 	hash, files, err := trust.ReadProjectFolder(root)
 	if err != nil {
@@ -247,15 +252,20 @@ func (l *launcher) trustProject(ctx context.Context, cc *clicore.Context, accept
 	if !cfg.Trust.TrustProjectProfiles {
 		warnf(cc, "trust.trust_project_profiles is false: project profiles stay off even when the folder is trusted")
 	}
-	fmt.Fprintf(cc.Streams.Out, "Project folder %s (content hash %s)\n", ui.SanitizeLine(root), hash)
-	reviewProjectFiles(cc.Streams.Out, cc.Mode.Width, ps, root, hash, files)
+	shown := newReviewText(cc)
+	fmt.Fprintf(shown, "Project folder %s (content hash %s)\n", ui.SanitizeLine(root), hash)
+	reviewProjectFiles(shown, cc.Mode.Width, ps, root, hash, files)
+	already := slices.ContainsFunc(ps.List(), func(p trust.ProjectRecord) bool { return p.Path == root && p.ContentHash == hash })
+	withReview := func(err error) error {
+		return dataError{err, map[string]any{"path": root, "folder_hash": hash, "review": shown.text()}}
+	}
 	if accept != "" {
 		if accept != hash {
-			return ui.TrustRequired(fmt.Errorf("the folder hash is %s, not the one you accepted", hash))
+			return withReview(ui.TrustRequired(fmt.Errorf("the folder hash is %s, not the one you accepted", hash)))
 		}
 	} else {
 		if !canPrompt(cc) {
-			return ui.Usage(ui.MissingFlags("review the folder, then name its hash", "--accept "+hash))
+			return withReview(ui.Usage(ui.MissingFlags("review the folder, then name its hash", "--accept "+hash)))
 		}
 		ok, err := ui.ConfirmRisky(ctx, cc.Prompt, "Trust this project's .ccshelf folder as it is now?")
 		if err != nil {
@@ -284,5 +294,7 @@ func (l *launcher) trustProject(ctx context.Context, cc *clicore.Context, accept
 	if cfg.Trust.TrustProjectProfiles {
 		printNext(cc, "review a profile of the folder before you run it", commandLine(cc, "trust")+" <profile>")
 	}
-	return nil
+	return writeResult(cc, "trust-project", trustProjectResult{
+		Path: root, FolderHash: hash, AlreadyTrusted: already, Enabled: cfg.Trust.TrustProjectProfiles, Review: shown.text(),
+	})
 }

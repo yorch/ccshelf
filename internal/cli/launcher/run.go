@@ -209,6 +209,7 @@ func (l *launcher) runProfile(ctx context.Context, cc *clicore.Context, name str
 	}
 	// Give claude the signal dispositions plain claude would have had.
 	releaseSignals()
+	cc.FlushNotices()
 	code, err := l.opt.Start(ln.Bin, ln.Args, ln.Env)
 	if err != nil {
 		return ui.Failure(fmt.Errorf("starting claude: %w", err))
