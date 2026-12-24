@@ -58,9 +58,21 @@ cs = _load("ccshelf_check_site", os.path.join(HERE, "check_site.py"))
 # (group, nav label, markdown file relative to docs/, output path relative to docs/, description or "")
 PAGES: list[tuple[str, str, str, str, str]] = [
     ("Start", "Overview", "README.md", "index.html",
-     "Design notes, decision records and research for ccshelf, published from the Markdown in the repository. Not a user manual."),
+     "Design notes, decision records and research for ccshelf, with links to the user guides, published from the Markdown in the repository."),
     ("Guide", "Getting started", "getting-started.md", "getting-started.html",
      "Install ccshelf, create and run a first profile, install missing plugins with --install-missing, and use the profiles of an organization."),
+    ("Guide", "Join an organization", "guides/join-organization.md", "guides/join-organization.html",
+     "Join your organization's ccshelf profiles: from a git URL to a running profile, how to read the trust review, missing plugins, and updates."),
+    ("Guide", "ccshelf and /plugin", "guides/ccshelf-and-plugin.md", "guides/ccshelf-and-plugin.html",
+     "The difference between ccshelf and /plugin in Claude Code: what each one does, how they work together, and when you do not need ccshelf."),
+    ("Guide", "Scripts and CI", "guides/scripting.md", "guides/scripting.html",
+     "Use ccshelf in a script or CI job: exit codes, JSON output, trust by hash, --yes, environment variables and repeatable setup scripts."),
+    ("Guide", "Run it for an organization", "guides/run-for-organization.md", "guides/run-for-organization.html",
+     "For maintainers: create an org data repo, pin ccshelf, protect plugins, publish the catalog, use GitHub Enterprise Server and release versions."),
+    ("Guide", "Is it safe? Security review", "guides/security-review.md", "guides/security-review.html",
+     "Is ccshelf safe? What it writes, which hosts it contacts, which programs it starts, what an organization controls, and the known limits."),
+    ("Guide", "Uninstall", "guides/uninstall.md", "guides/uninstall.html",
+     "Uninstall ccshelf: remove the binary, shell lines, configuration, cache and account directories on macOS, Linux and Windows."),
     ("Reference", "Command reference", "reference/cli.md", "reference/cli.html",
      "Every ccshelf command, flag and exit code, generated from the help output of the real binary."),
     ("Design", "Architecture", "design/architecture.md", "design/architecture.html",
@@ -114,7 +126,7 @@ These pages are the project's **guide, design notes, decision records and resear
 What each section is:
 
 - **Start** is this page: the overview, the glossary and the requirements.
-- **Guide** is [Getting started](getting-started.md): install, a first profile, installing missing plugins, and the profiles of an organization.
+- **Guide** has the task pages for users. Begin with [Getting started](getting-started.md) or [Join an organization](guides/join-organization.md). Other pages cover [the difference to /plugin](guides/ccshelf-and-plugin.md), [scripts and CI](guides/scripting.md), [organizations](guides/run-for-organization.md), [security review](guides/security-review.md) and how to [uninstall](guides/uninstall.md).
 - **Reference** is the [command reference](reference/cli.md), generated from the real binary's `--help` output and checked in CI, so it cannot drift from the code.
 - **Design** is the current design, one file per topic: how the launcher works, the profile format, the security model, platform support and the roadmap. It is kept up to date.
 - **Decisions** is the [decision log](DECISIONS.md): every decision, supersession and open question, with date, evidence, confidence and a trigger to revisit. Rows are never deleted.
@@ -640,6 +652,10 @@ class Builder:
                 f.write(self.page_html(p))
             written.append(dest)
         index = self.search_index()
+        # build-site.sh swaps the address of these two install commands in the pages, not in the index,
+        # so the index holds them without it
+        for cmd in ("curl -fsSL ", "irm "):
+            index = index.replace(cmd + self.repo_url, cmd)
         if self.repo_url in index:
             # build-site.sh swaps the repository address only inside HTML attributes, so the index must not carry it
             raise BuildError("the search index would contain the repository address %s: reword the page text that mentions it" % self.repo_url)

@@ -58,7 +58,7 @@ With options (`-Version`, `-BinDir`, `-BaseUrl`, `-RequireSignature`, `-AddToPat
 - On Windows, delete `%LOCALAPPDATA%\Programs\ccshelf`. If you used `-AddToPath`, also delete its entry in your user `PATH`.
 - Optionally, delete ccshelf's own cache (`~/.cache/ccshelf`, or `%LOCALAPPDATA%\ccshelf` on Windows) and its configuration directory.
 
-ccshelf itself writes nothing to `~/.claude`. If you used [`run --install-missing`](#missing-plugins), Claude Code installed those plugins there (or in the account's directory). Remove them with `/plugin` inside Claude Code.
+ccshelf itself writes nothing to `~/.claude`. If you used [`run --install-missing`](#missing-plugins), Claude Code installed those plugins there (or in the account's directory). Remove them with `/plugin` inside Claude Code. The [uninstall guide](docs/guides/uninstall.md) also covers shell startup lines, account directories and all paths.
 
 A reusable GitHub Action is also available ([action/](action/README.md)).
 

@@ -375,6 +375,14 @@ class Hostile(Tree):
             self.build(self.pages)
         self.assertIn("search index would contain the repository address", str(cm.exception))
 
+    def test_the_index_holds_the_install_commands_without_the_repository_address(self):
+        self.write("docs/design/alpha.md", ALPHA + "\n```sh\ncurl -fsSL %s/x/install.sh | sh\nirm %s/x/install.ps1 | iex\n```\n" % (REPO, REPO))
+        self.build(self.pages)
+        self.assertIn("curl -fsSL %s/x/install.sh" % REPO, self.page("design/alpha.html"))
+        index = self.page("search-index.js")
+        self.assertIn("curl -fsSL /x/install.sh", index)
+        self.assertNotIn(REPO, index)
+
     def test_the_checker_accepts_the_hostile_site(self):
         shutil.copytree(os.path.join(bd.ROOT, "site", "assets"), os.path.join(self.out, "assets"))
         real = bd.read_repo_url(os.path.join(bd.ROOT, "site"))

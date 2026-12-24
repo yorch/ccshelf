@@ -13,7 +13,9 @@ See the [roadmap](design/roadmap.md) and the [decision log](DECISIONS.md) (D-22)
 - a **launcher** that starts `claude` with a named profile of plugins, skills and MCP servers per terminal.
 - a **catalog** that lints and publishes an org's plugin marketplace.
 
-The interactive report, [report.html](report.html), is **generated from these files** by `build_report.py`. Never edit it by hand.
+New to ccshelf? Start with [Getting started](getting-started.md) and the user guides in the table below.
+
+The repository also has `docs/report.html`, one self-contained page with these notes. It is **generated from these files** by [build_report.py](build_report.py). To read it, clone the repository and open the file in a browser. Never edit it by hand.
 
 ## Where things are
 
@@ -33,6 +35,12 @@ The interactive report, [report.html](report.html), is **generated from these fi
 | [design/workflows.md](design/workflows.md) | Example workflows (mockups) |
 | [../site/](../site/index.html) | The project website: a static page with a loadout demo from captured output, plus these notes published as a `/docs` section (D-35, built by `scripts/build_docs.py`). `scripts/check-site.sh` validates it. A workflow deploys it to GitHub Pages automatically on every change to `main` (D-45), see `site/README.md` |
 | [getting-started.md](getting-started.md) | Install, first profile, `run --install-missing`, org profiles and updates: a short guide for new users |
+| [guides/join-organization.md](guides/join-organization.md) | User guide: from a git URL to a running profile, with the trust review and updates |
+| [guides/ccshelf-and-plugin.md](guides/ccshelf-and-plugin.md) | User guide: what Claude Code does itself, what ccshelf adds, and when you do not need ccshelf |
+| [guides/scripting.md](guides/scripting.md) | User guide: exit codes, `--json`, trust by hash, environment variables, CI |
+| [guides/uninstall.md](guides/uninstall.md) | User guide: how to remove ccshelf, with the paths on each system |
+| [guides/run-for-organization.md](guides/run-for-organization.md) | Guide for maintainers: create, pin, protect, publish and release an org data repo |
+| [guides/security-review.md](guides/security-review.md) | Guide for security reviewers: files, hosts, programs, controls and known limits |
 | [reference/cli.md](reference/cli.md) | The command reference, **generated from the real binary** (`scripts/gen-cli-reference.sh`). CI fails when it is stale {V} |
 | [design/roadmap.md](design/roadmap.md) | Phase 0 evidence, the MVP, deferred work and non-goals |
 | [research/context.md](research/context.md) | The two use cases and how the research was run |
@@ -61,6 +69,15 @@ Every document and the report use these terms the same way.
 | **Account** | A Claude Code identity and data directory (a separate `CLAUDE_CONFIG_DIR`). An independent axis from profiles: a profile chooses what is active, an account chooses who you are. |
 | **Profile source** | Where profile files come from: `dir`, `git` or `plugin`. Config key `[[sources]]` in the user's `config.toml`. |
 | **Masking** | Setting `enabledPlugins: false` (per plugin) in a generated `--settings` file for every installed plugin the profile doesn't list. |
+| **Closure** | Everything that a profile resolves to: the profile, its parents, its plugins, the definitions of its MCP servers, the full text of its prompts, the protected plugins and the source commit. The **closure hash** is one number for all of it. If anything changes, the hash changes. |
+| **Trust** | Your recorded decision that one closure hash may run. `ccshelf trust <profile>` shows the review and asks. Personal profiles that extend no shared profile need none. |
+| **Risky** | The mark on an item of a closure that can run code or change what the model does, for example a plugin, an MCP server or a prompt. It tells you what to read first. It does not mean that the item is bad. |
+| **Masked** | Turned off for one session by a profile. A masked plugin stays installed. See Masking. |
+| **Protected plugin** | A plugin that the org data repo lists in `[protect]`. No profile can mask it. It is a guard against mistakes, not enforcement. |
+| **Managed policy** | The settings of Claude Code that an administrator controls. ccshelf reads them and never bypasses them. |
+| **Sideload** | To load a plugin or MCP server for one session with a command-line flag of Claude Code, such as `--plugin-dir` or `--mcp-config`, and not from a marketplace. Managed policy can block these flags. |
+| **Pin** | The tag or commit (`ref`) that a git profile source stays at until you move it. |
+| **Registry** | The file `mcp/registry.toml` with the definitions of the MCP servers that profiles name. |
 | **Capability** | One thing the launcher needs from Claude Code (settings masking, strict MCP config, `--plugin-dir`, ...). It probes each one and degrades per feature when managed policy blocks it. |
 | **Launcher, `core`, catalog (modules)** | The parts of the tool: the launcher, the catalog and the code they share. They are not three directories. All are packages under `internal/` (see [design/architecture.md](design/architecture.md)). `core` is the design name for the shared code. |
 
