@@ -22,7 +22,12 @@
 .r-head { font-weight: 600; overflow-wrap: anywhere; }
 .r-snip { font-size: 0.88rem; color: var(--muted); overflow-wrap: anywhere; }
 .dresults mark { background: var(--tape); color: var(--tape-ink); border-radius: 2px; padding: 0 1px; }
-.r-none { margin: 0; padding: 12px 14px; color: var(--muted); }
+.r-none, .r-note { margin: 0; padding: 12px 14px; color: var(--muted); }
+.r-note { padding-bottom: 4px; font-size: 0.92rem; }
+.r-more { display: block; width: calc(100% - 8px); margin: 0 4px 4px; min-height: 44px; font: inherit; font-weight: 600; color: var(--accent); background: transparent; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+.r-more[hidden], .r-note[hidden] { display: none; }
+.r-more:hover { border-color: var(--ink); }
+.r-more:focus-visible { outline-offset: -3px; }
 
 /* page frame: sidebar and main column */
 .docs { max-width: 1280px; display: block; padding-block: 20px 8px; }
@@ -60,7 +65,7 @@
 .doc h2:first-child { margin-top: 0; border-top: 0; padding-top: 0; }
 .doc h3 { font-size: 1.15rem; margin: 1.8em 0 0.5em; }
 .doc h4, .doc h5, .doc h6 { font-size: 1rem; margin: 1.5em 0 0.4em; }
-.doc :is(h2, h3, h4, h5, h6) { position: relative; scroll-margin-top: 72px; }
+.doc :is(h2, h3, h4, h5, h6) { position: relative; }
 .anchor { margin-left: 0.4em; font: 400 0.9em var(--sans); color: var(--muted); text-decoration: none; opacity: 0; }
 :is(h2, h3, h4, h5, h6):hover .anchor, .anchor:focus-visible { opacity: 1; }
 @media (hover: none) { .anchor { opacity: 0.6; } }
@@ -74,14 +79,12 @@
 .doc blockquote { margin: 0 0 1em; padding: 4px 0 4px 14px; border-left: 4px solid var(--tape); color: var(--muted); }
 .doc blockquote p:last-child { margin-bottom: 0; }
 .doc hr { border: 0; border-top: 1px solid var(--line); margin: 2em 0; }
-.doc :target { scroll-margin-top: 72px; }
 .doc tr:target td { background: color-mix(in srgb, var(--tape) 35%, transparent); }
 .doc h2:target, .doc h3:target { text-decoration: underline; text-decoration-color: var(--tape); text-decoration-thickness: 3px; text-underline-offset: 6px; }
 
 /* code blocks reuse the site's .cmd */
 .doc .cmd { max-width: none; margin: 0 0 1.1em; }
 .doc .cmd pre { font-size: 0.85rem; line-height: 1.55; }
-.doc .cmd pre:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 
 /* tables scroll inside their own wrapper (sideways, and down when taller than 80% of the screen, which is
    what lets the header row stick: sticky needs the nearest scrolling box to be the one that scrolls) */
@@ -123,8 +126,7 @@
 }
 @media (max-width: 599px) {
   /* second row: the search box and the theme button share it, so the header is two rows, not three */
-  .docs-bar .dsearch { order: 5; flex: 1 1 8rem; }
-  .docs-bar .theme { order: 6; font-size: 0.8rem; padding: 6px 8px; }
+  .docs-bar .dsearch { flex: 1 1 8rem; }
   .dresults { left: 0; right: auto; width: 100%; }
 }
 @media (min-width: 900px) {
@@ -141,7 +143,20 @@
   .dmain:not(.dmain-wide) .toc summary::-webkit-details-marker { display: none; }
   .toc li li a { padding-left: 12px; }
 }
+/* Below 500px of height the header does not stick (site.css), so nothing is above these columns. */
+@media (max-height: 500px) {
+  .docnav, .dmain .dbody > .toc { top: 12px !important; max-height: calc(100vh - 24px); }
+}
+/* A contrast theme shows transparent borders, so only the current page may have the marked one. */
+@media (forced-colors: active) {
+  .docnav li a { border-left-color: Canvas; }
+  .docnav li a[aria-current="page"] { border-left-color: Highlight; border-left-width: 6px; }
+}
 @media print {
-  .docnav, .toc, .pager, .dsearch, .navbtn, .anchor { display: none; }
-  .docs { display: block; }
+  .docnav, .toc, .pager, .navbtn, .anchor { display: none; }
+  .docs, .dmain:not(.dmain-wide) .dbody { display: block; }
+  .tablewrap { max-height: none; overflow: visible; contain: none; border: 0; }
+  .doc table, .dmain-wide .doc table { min-width: 0; font-size: 0.8rem; }
+  .doc th { position: static; white-space: normal; }
+  .doc td { min-width: 0; overflow-wrap: anywhere; }
 }

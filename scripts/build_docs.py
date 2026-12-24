@@ -107,6 +107,10 @@ PAGES: list[tuple[str, str, str, str, str]] = [
      "The fixed protocol and success criterion of the Phase 0.1 routing evaluation."),
 ]
 
+# Kind of page by group, for the ranking of the search (KIND in site/assets/docs-search.js): 0 is a guide for
+# users, 1 is reference, 2 is a design note, 3 is a record. A group that is not listed here is a guide.
+KINDS = {"Start": 1, "Reference": 1, "Design": 2, "Decisions": 3, "Research": 3}
+
 # Markdown placed under the home page's title: what the sections are, and an honest status.
 INTRO_MD = """\
 These pages are the project's **guide, design notes, decision records and research**, published from the Markdown files in the repository. New here? Start with [Getting started](getting-started.md). The design notes and research are not a user manual: they record why ccshelf works as it does, and where they disagree with the code, the code and its tests win. For a short command overview, see the [website home page](../site/index.html).
@@ -136,7 +140,7 @@ ID_ROW = re.compile(r"^[A-Z]{1,3}-\d+$")
 NW_CELL = re.compile(r"^([A-Z]-\d+|\d{4}-\d{2}-\d{2})$")
 # ids the page template itself uses; headings and rows never take them.
 RESERVED_IDS = {
-    "main", "docnav", "docs-q", "docs-list", "docs-status", "docs-results", "dsearch", "theme-toggle", "toc", "top", "repo",
+    "main", "docnav", "docs-q", "docs-list", "docs-status", "docs-results", "docs-note", "docs-more", "site-nav", "menu-toggle", "dsearch", "theme-toggle", "toc", "top", "repo",
 }
 SECTION_TEXT_CAP = 420
 ROW_TEXT_CAP = 320
@@ -166,6 +170,7 @@ def strip_markers(text: str) -> str:
 def html_text(fragment: str) -> str:
     """Plain text of an HTML fragment (marker marks and tags dropped, entities decoded)."""
     fragment = re.sub(r'<span class="cm [^"]*"[^>]*><span class="sr">[^<]*</span></span>', "", fragment)
+    fragment = re.sub(r"<button\b.*?</button>", " ", fragment, flags=re.S)  # a control, not text of the page
     fragment = re.sub(r"</?(?:code|strong|em|a|s|span)\b[^>]*>", "", fragment)  # inline tags do not split words
     fragment = re.sub(r"<[^>]+>", " ", fragment)
     return re.sub(r"\s+", " ", html.unescape(fragment)).strip()
@@ -196,6 +201,7 @@ class Page:
         self.sections: list[list] = []  # [anchor, heading, text]
         self.rows: list[list] = []  # [anchor, heading, text]
         self.ids: set[str] = set()
+        self.copy_labels: dict[str, int] = {}
         self.first_text = ""
         self.h1_html = ""
         self.wide = False
@@ -327,8 +333,8 @@ class Builder:
                 lang = b[1] if re.match(r"^[\w+-]+$", b[1] or "") else ""
                 out.append(
                     '<div class="cmd"><pre><code id="%s"%s>%s</code></pre>'
-                    '<button type="button" class="copy" data-copy="%s" hidden>Copy</button></div>'
-                    % (cid, ' class="language-%s"' % attr(lang) if lang else "", esc(b[2]), cid))
+                    '<button type="button" class="copy" data-copy="%s" hidden>%s</button></div>'
+                    % (cid, ' class="language-%s"' % attr(lang) if lang else "", esc(b[2]), cid, esc(self.copy_label(b[2], cur))))
             elif k == "hr":
                 out.append("<hr>")
             elif k == "quote":
@@ -352,6 +358,12 @@ class Builder:
                                      % (" checked" if task else "", "done" if task else "not done", inner))
                 out.append("<%s>\n%s\n</%s>" % (tag, "\n".join(items), tag))
         return "\n".join(out)
+
+    def copy_label(self, code: str, cur: Page) -> str:
+        """The name of a copy button: the first line of its code, and a number when the page has the name already."""
+        label = "Copy: " + clip(next((x.strip() for x in code.split("\n") if x.strip()), "code"), 60)
+        cur.copy_labels[label] = n = cur.copy_labels.get(label, 0) + 1
+        return label if n == 1 else "%s (%d)" % (label, n)
 
     def heading(self, b: tuple, cur: Page) -> str:
         level, raw = b[1], b[2].strip()
@@ -557,7 +569,8 @@ class Builder:
       <svg class="mark-ico" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" focusable="false"><rect class="m-a" x="3" y="9" width="5" height="11" rx="1"/><rect class="m-b" x="10" y="4" width="5" height="16" rx="1"/><rect class="m-a" x="17" y="9" width="5" height="11" rx="1"/><rect class="m-board" x="1" y="21.5" width="26" height="3" rx="1"/></svg>
       <span>ccshelf</span>
     </a>
-    <nav class="nav" aria-label="Site">
+    <button class="menu" type="button" id="menu-toggle" aria-expanded="false" aria-controls="site-nav" hidden>Menu</button>
+    <nav class="nav" id="site-nav" aria-label="Site">
       <ul>
         <li><a href="{r("index.html")}">Home</a></li>
         <li><a href="{r("docs/index.html")}" aria-current="true">Docs</a></li>
@@ -566,14 +579,16 @@ class Builder:
     </nav>
     <div class="dsearch" id="dsearch" role="search" data-root="{data_root}" hidden>
       <label class="sr" for="docs-q">Search the documentation</label>
-      <input id="docs-q" type="search" role="combobox" aria-autocomplete="list" aria-haspopup="true" autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="Search the docs" aria-keyshortcuts="/" aria-controls="docs-list" aria-expanded="false">
+      <input id="docs-q" type="search" autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="Search the docs" aria-keyshortcuts="/" aria-controls="docs-list">
       <kbd class="dkey" aria-hidden="true">/</kbd>
       <div class="dresults" id="docs-results" hidden>
-        <ul id="docs-list"></ul>
+        <p class="r-note" id="docs-note" hidden></p>
+        <ul id="docs-list" aria-label="Search results"></ul>
+        <button type="button" class="r-more" id="docs-more" hidden>Show more results</button>
       </div>
     </div>
     <p class="sr" id="docs-status" role="status"></p>
-    <button class="theme" type="button" id="theme-toggle" hidden>Theme: light</button>
+    <button class="theme" type="button" id="theme-toggle" hidden>Use dark theme</button>
   </div>
 </header>
 
@@ -624,7 +639,7 @@ class Builder:
         for p in self.pages:
             secs = [[a, h, x] for a, h, x in p.sections if a or x]
             secs += p.rows
-            pages.append({"u": p.out, "t": p.title, "g": p.group, "s": secs})
+            pages.append({"u": p.out, "t": p.title, "k": KINDS.get(p.group, 0), "d": p.desc, "s": secs})
         data = {"v": 1, "pages": pages}
         return "window.CCSHELF_DOCS_INDEX = " + json.dumps(data, ensure_ascii=True, separators=(",", ":")) + ";\n"
 

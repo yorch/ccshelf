@@ -79,6 +79,25 @@ class Base(unittest.TestCase):
         self.assertEqual(self.errs(), [])
 
 
+class Faq(Base):
+    LD = ('<script type="application/ld+json">{"@type":"FAQPage","mainEntity":[{"name":"Is it?",'
+          '"acceptedAnswer":{"text":"Yes & no. See docs."}}]}</script></body>')
+    SHOWN = '<div id="faq"><details>\n<summary>Is it?</summary>\n<p>Yes &amp; <code>no</code>.\nSee <a href="#sec">docs</a>.</p></details></div>'
+
+    def test_the_data_block_must_match_the_visible_answers(self):
+        self.mutate("</body>", self.SHOWN + self.LD)
+        self.assertClean()
+        self.mutate("<code>no</code>", "maybe")
+        self.assertFails("differs from the visible answer: Is it?")
+
+    def test_a_question_on_one_side_only(self):
+        self.mutate("</body>", self.SHOWN + self.LD)
+        self.mutate("</details>", "</details><details><summary>New?</summary><p>Yes.</p></details>")
+        self.assertFails("differs from the visible answer: New?")
+        self.mutate("<summary>Is it?</summary>", "<summary>Was it?</summary>")
+        self.assertFails("the page does not show: Is it?")
+
+
 class Links(Base):
     def test_good_site_passes(self):
         self.assertClean()
@@ -548,6 +567,10 @@ class Docs(Base):
         self.assertFails("search input's aria-controls")
         self.mutate('aria-controls="nowhere"', "", "docs/a.html")
         self.assertFails("search input's aria-controls")
+
+    def test_search_input_is_not_a_combobox(self):
+        self.mutate('<input id="docs-q"', '<input id="docs-q" role="combobox"', "docs/a.html")
+        self.assertFails("must not be a combobox")
 
     def test_only_the_exact_search_index_is_exempt_from_the_js_word_checks(self):
         for rel in ("assets/search-index.js", "docs/my-index.js", "assets/index.js"):
