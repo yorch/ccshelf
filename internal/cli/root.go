@@ -116,6 +116,7 @@ type emptyAccount struct{}
 
 func (emptyAccount) Error() string { return "--account has an empty value" }
 
+// Hint says what to give instead.
 func (emptyAccount) Hint() string {
 	return "to use the default directory of Claude Code, give --account " + config.ClaudeDefaultAccount + ". To use the account that the profile or default_account selects, leave --account out"
 }

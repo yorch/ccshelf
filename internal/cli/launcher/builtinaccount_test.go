@@ -22,7 +22,7 @@ func dryRunOf(t *testing.T, h *harness, args ...string) dryRun {
 	t.Helper()
 	h.mustRun(append([]string{"--json"}, args...)...)
 	var doc struct{ Data dryRun }
-	if err := json.Unmarshal([]byte(h.out.String()), &doc); err != nil {
+	if err := json.Unmarshal(h.out.Bytes(), &doc); err != nil {
 		t.Fatal(err)
 	}
 	return doc.Data
