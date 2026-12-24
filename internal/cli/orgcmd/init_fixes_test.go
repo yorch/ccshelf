@@ -2,7 +2,6 @@ package orgcmd
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -75,13 +74,20 @@ func TestCatalogInitNotesASubdirectory(t *testing.T) {
 }
 
 func TestSearchNamesTheUntrustedSource(t *testing.T) {
+	org := copyExample(t)
 	h := newHarness(t, "")
 	h.catalog = func(context.Context, *clicore.Context) (*clicore.CatalogData, error) {
-		return nil, fmt.Errorf("%w: a git source has no accepted commit yet (run `ccshelf ls --refresh`, then `ccshelf trust`)", clicore.ErrNoCatalog)
+		return &clicore.CatalogData{Root: org, Source: "git https://example.com/acme/data.git at 1a2b3c4d5e6f", Untrusted: true}, nil
 	}
-	r := h.run("search", "kit")
-	if r.code != 1 || !strings.Contains(r.err, "no accepted commit yet") || !strings.Contains(r.err, "ccshelf trust <profile>") {
-		t.Errorf("%d %s", r.code, r.err)
+	for _, args := range [][]string{{"search", "kit"}, {"recommend", "--dir", project(t)}} {
+		r := h.run(args...)
+		if r.code != 0 || !strings.Contains(r.err, "you trust nothing from this source") || !strings.Contains(r.err, "ccshelf trust <profile>") {
+			t.Errorf("%v: %d %s", args, r.code, r.err)
+		}
+		j := h.run(append([]string{"--json"}, args...)...)
+		if _, data := decode(t, j.out); data["untrusted"] != true || strings.Contains(j.err, "note:") {
+			t.Errorf("%v --json: %v\n%s", args, data, j.err)
+		}
 	}
 }
 

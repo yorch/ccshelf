@@ -225,15 +225,13 @@ func TestGitSourceCatalogCommandsWithoutAnOrgRepo(t *testing.T) {
 	contains(t, "stderr", r.Stderr, "--root")
 
 	s.useGitSource(rem.URL, "v1")
-	// Configured but never fetched: still nothing, and still no network.
-	if r = s.run("search", "seo"); r.Code != 1 {
-		t.Fatalf("search before the source was fetched: exit %d\n%s%s", r.Code, r.Stdout, r.Stderr)
-	}
-	s.mustRun("ls") // fetches and verifies the checkout into the cache
-	// A fetched commit is not a trusted one: the catalog is read only from a
-	// commit the user accepted.
-	if r = s.run("search", "seo"); r.Code != 1 {
-		t.Fatalf("search before any trust: exit %d\n%s%s", r.Code, r.Stdout, r.Stderr)
+	// Configured but nothing trusted: the catalog is readable, with a note, and
+	// that trusts nothing.
+	r = s.mustRun("search", "seo")
+	contains(t, "search before any trust", r.Stdout, "seo-tools")
+	contains(t, "stderr", r.Stderr, "you trust nothing from this source")
+	if r = s.run("run", "seo"); r.Code != 4 {
+		t.Fatalf("run after an untrusted search: exit %d, want 4\n%s%s", r.Code, r.Stdout, r.Stderr)
 	}
 	s.mustRun("trust", "seo", "--accept", s.closureHash("seo"))
 	rem.stop() // from here on the server is gone
@@ -241,6 +239,9 @@ func TestGitSourceCatalogCommandsWithoutAnOrgRepo(t *testing.T) {
 	r = s.mustRun("search", "seo")
 	contains(t, "search", r.Stdout, "seo-tools")
 	contains(t, "stderr", r.Stderr, "reading the cached catalog of git "+rem.URL)
+	if strings.Contains(r.Stderr, "trust nothing") {
+		t.Errorf("a trusted commit is reported as untrusted:\n%s", r.Stderr)
+	}
 	j := s.mustRun("--json", "search", "seo")
 	contains(t, "search --json", j.Stdout, `"source"`)
 

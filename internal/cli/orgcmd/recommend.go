@@ -20,7 +20,10 @@ import (
 type recommendJSON struct {
 	// Source says where the catalog came from when it was not the working
 	// directory or --root: the configured org source.
-	Source          string                     `json:"source,omitempty"`
+	Source string `json:"source,omitempty"`
+	// Untrusted is true when no profile of Source is trusted at the commit
+	// that the catalog was read from.
+	Untrusted       bool                       `json:"untrusted,omitempty"`
 	Dir             string                     `json:"dir"`
 	Recommendations []recommend.Recommendation `json:"recommendations"`
 }
@@ -40,8 +43,9 @@ names and a few small manifest files of the project.
 Outside an org data repo (the marketplace file of ccshelf.toml cannot be read)
 and without --root, the command gets [catalog].remote_url of the user config
 over HTTPS when it is set. Otherwise it uses the catalog data of the
-organization's source from its local directory or verified git cache. Remote
-JSON can recommend profiles. Plugin recommendations need marketplace relevance
+organization's source from its local directory or verified git cache. When no
+commit of a git source is trusted yet, it fetches the source as "ccshelf ls"
+does, reads only the catalog and trusts nothing. Remote JSON can recommend profiles. Plugin recommendations need marketplace relevance
 rules from the org data repo.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -52,7 +56,7 @@ rules from the org data repo.`,
 			if limit < 0 {
 				return ui.Usage(errors.New("--limit must not be negative"))
 			}
-			r, src, err := openCatalogRepo(cmd.Context(), c, opt)
+			r, cd, err := openCatalogRepo(cmd.Context(), c, opt)
 			if err != nil {
 				return err
 			}
@@ -69,7 +73,7 @@ rules from the org data repo.`,
 				return fmt.Errorf("reading the project directory: %w", err)
 			}
 			if r.catalog != nil {
-				noteSource(c, src)
+				noteSource(c, cd)
 				profs := make([]recommend.ProfileInfo, 0, len(r.catalog.Profiles))
 				for _, m := range r.catalog.Profiles {
 					profs = append(profs, recommend.ProfileInfo{Name: m.Name, Status: m.Status, WhenToUse: m.WhenToUse})
@@ -81,7 +85,7 @@ rules from the org data repo.`,
 				if recs == nil {
 					recs = []recommend.Recommendation{}
 				}
-				data := recommendJSON{Source: src, Dir: sig.Cwd, Recommendations: recs}
+				data := recommendJSON{Source: cd.Source, Untrusted: cd.Untrusted, Dir: sig.Cwd, Recommendations: recs}
 				if c.Mode.JSON {
 					return ui.WriteJSON(out(c), "recommend", data)
 				}
@@ -97,7 +101,7 @@ rules from the org data repo.`,
 			if err := requireMarketplace(r, lrep); err != nil {
 				return notOrgRepo(err, opt.Catalog != nil)
 			}
-			noteSource(c, src)
+			noteSource(c, cd)
 			var mkts []*marketplace.Marketplace
 			for _, rel := range r.cfg.Catalog.Marketplaces {
 				if m, err := marketplace.LoadFile(r.root, rel); err == nil {
@@ -119,7 +123,7 @@ rules from the org data repo.`,
 			if recs == nil {
 				recs = []recommend.Recommendation{}
 			}
-			data := recommendJSON{Source: src, Dir: sig.Cwd, Recommendations: recs}
+			data := recommendJSON{Source: cd.Source, Untrusted: cd.Untrusted, Dir: sig.Cwd, Recommendations: recs}
 			if c.Mode.JSON {
 				return ui.WriteJSON(out(c), "recommend", data)
 			}

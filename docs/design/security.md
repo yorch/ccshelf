@@ -37,6 +37,7 @@ As defense in depth, the env policy first applies a denylist of known-dangerous 
   - `run --refresh`, `ccshelf trust` and `ccshelf ls --refresh` check the head now. Then `on_change = "fail"` exits 4, as for a moved tag.
   - Recommend branch protection with required reviews on the tracked branch. Whoever can push to it can change what the next review shows.
   - Adding a branch source, or switching a source to a branch, is a weakening change in `ccshelf config`.
+- `search` and `recommend` may read the catalog of a configured git source before anything from it is trusted. They prefer a trusted commit. Otherwise they prepare the source as `ls` does, print a note that nothing is trusted at that commit, and set `untrusted` in `--json`. A catalog read runs nothing, records no trust and does not change what `run` accepts. Its text is untrusted and is sanitized for the terminal.
 - Compile from the same in-memory bytes that were hashed (no re-read), to close the gap between accepting and running.
 - Non-interactive and CI runs fail closed (exit 4). `--yes` never accepts trust (R6).
 - The launcher never bypasses org policy.
