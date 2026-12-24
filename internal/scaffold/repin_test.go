@@ -1,11 +1,15 @@
 package scaffold
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 )
 
-const validatePath = ".github/workflows/validate.yml"
+const (
+	validatePath = ".github/workflows/validate.yml"
+	catalogPath  = ".github/workflows/catalog.yml"
+)
 
 // initUnpinned writes a repo whose workflows have the placeholder pin.
 func initUnpinned(t *testing.T) *memFS {
@@ -96,20 +100,163 @@ func TestRepinLeavesEditedWorkflow(t *testing.T) {
 	}
 }
 
-func TestRepinLeavesAnotherPin(t *testing.T) {
+// pinParams are baseParams with another pin.
+func pinParams(digit, version string) Params {
+	p := baseParams()
+	p.CcshelfRef, p.CcshelfVersion = strings.Repeat(digit, 40), version
+	return p
+}
+
+func TestRepinReplacesAnotherPin(t *testing.T) {
+	for _, tc := range []struct {
+		name, version, eol string
+		downgrade          bool
+	}{
+		{"upgrade", "v0.10.0", "\n", false},
+		{"upgrade crlf", "v0.10.0", "\r\n", false},
+		{"downgrade", "v0.0.9", "\n", true},
+		{"downgrade to a pre-release", "v0.1.0-rc.1", "\n", true},
+		{"same version, another commit", "v0.1.0", "\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newMem(nil)
+			first := baseParams()
+			first.RunnerLabel, first.DefaultBranch = "linux-runners", "trunk"
+			applyPlan(t, m, first)
+			for _, f := range []string{validatePath, catalogPath} {
+				m.put(f, strings.ReplaceAll(readMem(t, m, f), "\n", tc.eol))
+			}
+			next := pinParams("d", tc.version)
+			next.DefaultBranch, next.BranchSource = "feature", "HEAD" // detected, not given
+			plan := applyPlan(t, m, next)
+			for _, f := range []string{validatePath, catalogPath} {
+				e := entryOf(t, plan, f)
+				if e.Action != ActionOverwrite || !strings.Contains(e.Reason, "from v0.1.0 (commit aaaaaaaaaaaa) to "+tc.version+" (commit dddddddddddd)") {
+					t.Fatalf("%s: %s (%s)", f, e.Action, e.Reason)
+				}
+				if strings.Contains(e.Reason, "DOWNGRADE") != tc.downgrade {
+					t.Errorf("%s: downgrade not reported right: %s", f, e.Reason)
+				}
+				got := readMem(t, m, f)
+				if strings.Contains(got, first.CcshelfRef) || !strings.Contains(got, "action@"+next.CcshelfRef+" # "+tc.version) || !strings.Contains(got, "'linux-runners'") {
+					t.Errorf("%s:\n%s", f, got)
+				}
+				if tc.eol == "\r\n" && strings.Count(got, "\r\n") != strings.Count(got, "\n") {
+					t.Errorf("%s: line ends changed", f)
+				}
+			}
+			if !strings.Contains(readMem(t, m, catalogPath), `branches: ["trunk"]`) {
+				t.Error("a detected branch replaced the branch of the file")
+			}
+			if len(plan.PinKeptFiles) != 0 {
+				t.Errorf("kept %v", plan.PinKeptFiles)
+			}
+			// The same run again changes nothing.
+			if again, err := Build(m, next); err != nil || again.Changes() || len(again.PinKeptFiles) != 0 {
+				t.Errorf("second run: %v %+v", err, again)
+			}
+		})
+	}
+}
+
+func TestRepinAppliesGivenRunnerAndBranch(t *testing.T) {
 	m := newMem(nil)
 	applyPlan(t, m, baseParams())
-	old := readMem(t, m, validatePath)
-	p := baseParams()
-	p.CcshelfRef = strings.Repeat("d", 40)
-	plan := applyPlan(t, m, p)
-	if e := entryOf(t, plan, validatePath); e.Action != ActionSkip || readMem(t, m, validatePath) != old {
-		t.Errorf("a pinned workflow changed without --force: %s", e.Action)
+	p := pinParams("d", "v0.2.0")
+	p.RunnerLabel, p.DefaultBranch = "big", "trunk"
+	applyPlan(t, m, p)
+	if s := readMem(t, m, catalogPath); !strings.Contains(s, "'big'") || !strings.Contains(s, `["trunk"]`) {
+		t.Errorf("flags ignored:\n%s", s)
 	}
+}
+
+// Placeholder, first pin, second pin: the backup of the first re-pin is an
+// unedited workflow too, so it does not stop the second. Another backup does.
+func TestRepinTwiceReplacesItsOwnBackup(t *testing.T) {
+	m := initUnpinned(t)
+	applyPlan(t, m, baseParams())
+	one := readMem(t, m, validatePath)
+	applyPlan(t, m, pinParams("d", "v0.2.0"))
+	if readMem(t, m, validatePath+BackupSuffix) != one {
+		t.Error("the backup is not the previous file")
+	}
+	m.put(validatePath+BackupSuffix, "mine\n")
+	if _, err := Build(m, pinParams("e", "v0.3.0")); err == nil || !strings.Contains(err.Error(), BackupSuffix) {
+		t.Errorf("err = %v", err)
+	}
+	// A backup that changes after the plan is not replaced.
+	m.put(validatePath+BackupSuffix, one)
+	plan, err := Build(m, pinParams("e", "v0.3.0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.put(validatePath+BackupSuffix, "mine\n")
+	if _, err := Apply(m, plan, ApplyOptions{}); err == nil || readMem(t, m, validatePath+BackupSuffix) != "mine\n" {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestRepinSaysThatAnEditedFileKeepsItsPin(t *testing.T) {
+	sha := baseParams().CcshelfRef
+	for _, tc := range []struct{ name, old, new, want string }{
+		{"added comment", "name: validate\n", "name: validate\n# mine\n", "It has v0.1.0 (commit aaaaaaaaaaaa). "},
+		{"older template", "args: lint --format github", "args: lint", "It has v0.1.0 (commit aaaaaaaaaaaa). "},
+		{"mirror", "yorch/ccshelf/action@", "platform/ccshelf-action/action@", "It has v0.1.0 (commit aaaaaaaaaaaa). "},
+		{"tag as ref", "@" + sha, "@v0.1.0", "It has v0.1.0 (no full commit SHA). "},
+		{"hostile version", "version: v0.1.0", "version: v0.1.0\x1b[31m$(id)", "It has an unreadable version (commit aaaaaaaaaaaa). "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newMem(nil)
+			applyPlan(t, m, baseParams())
+			edited := strings.ReplaceAll(readMem(t, m, validatePath), tc.old, tc.new)
+			m.put(validatePath, edited)
+			plan := applyPlan(t, m, pinParams("d", "v0.2.0"))
+			if e := entryOf(t, plan, validatePath); e.Action != ActionSkip || readMem(t, m, validatePath) != edited {
+				t.Fatalf("an edited workflow changed: %s", e.Action)
+			}
+			if len(plan.PinKeptFiles) != 1 || plan.PinKeptFiles[0] != validatePath {
+				t.Errorf("kept = %v", plan.PinKeptFiles)
+			}
+			var lines []string
+			for i, l := range strings.Split(edited, "\n") {
+				if strings.Contains(l, "ccshelf/action@") || strings.Contains(l, "ccshelf-action/action@") || strings.HasPrefix(l, "          version:") {
+					lines = append(lines, strconv.Itoa(i+1))
+				}
+			}
+			n := strings.Join(plan.Notes, "\n")
+			for _, want := range []string{validatePath + " was NOT changed", tc.want, "to v0.2.0 (commit dddddddddddd) in these lines: " + strings.Join(lines, ", ")} {
+				if !strings.Contains(n, want) {
+					t.Errorf("no %q in notes:\n%s", want, n)
+				}
+			}
+			if strings.Contains(n, "$(id)") {
+				t.Errorf("untrusted text in notes: %q", n)
+			}
+		})
+	}
+}
+
+func TestIncompletePinOnAPinnedWorkflow(t *testing.T) {
+	m := newMem(nil)
+	applyPlan(t, m, baseParams())
+	p := Params{CcshelfRef: "v0.2.0"}
+	plan, err := Build(m, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Join(plan.Notes, "\n"); plan.Changes() || len(plan.PinKeptFiles) != 2 || !strings.Contains(n, "needs both --ccshelf-ref") {
+		t.Errorf("kept %v, notes %s", plan.PinKeptFiles, n)
+	}
+}
+
+func TestForceReportsADowngrade(t *testing.T) {
+	m := newMem(nil)
+	applyPlan(t, m, baseParams())
+	p := pinParams("d", "v0.0.9")
 	p.Force = true
-	plan = applyPlan(t, m, p)
-	if e := entryOf(t, plan, validatePath); e.Action != ActionOverwrite {
-		t.Errorf("--force: %s", e.Action)
+	plan := applyPlan(t, m, p)
+	if e := entryOf(t, plan, validatePath); e.Action != ActionOverwrite || !strings.Contains(e.Reason, "DOWNGRADE") {
+		t.Errorf("%s (%s)", e.Action, e.Reason)
 	}
 }
 

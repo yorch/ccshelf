@@ -28,10 +28,12 @@ type PluginInfo struct {
 	// ManifestMissing is true when .claude-plugin/plugin.json does not exist
 	// (allowed: the marketplace entry can describe the plugin).
 	ManifestMissing bool
-	// Name, Version, Description and Dependencies come from plugin.json.
+	// Name, Version, Description, Author and Dependencies come from
+	// plugin.json. An author that is not a string or an object counts as none.
 	Name         string
 	Version      string
 	Description  string
+	Author       Author
 	Dependencies []Dependency
 	// HasHooks is true for a hooks/ directory, a hooks key in plugin.json or
 	// in the marketplace entry.
@@ -327,6 +329,9 @@ func (m *manifest) fill(info *PluginInfo) error {
 		if err := get(f.key, f.dst); err != nil {
 			return err
 		}
+	}
+	if get("author", &info.Author) != nil {
+		info.Author = Author{}
 	}
 	return nil
 }
