@@ -683,8 +683,12 @@ func (s *session) settleTrust(ctx context.Context, r *profile.Resolved) error {
 	v := store.CheckWithProject(r, s.proj.Allowed)
 	if v.State == trust.Trusted {
 		// The closure is trusted by content. If a source now has another pin
-		// at the same commit (a tag that became a branch), record that.
-		_, _ = store.Rekey(r)
+		// at the same commit (a tag that became a branch), record that. After an
+		// offline fallback nobody knows the commit of the new pin. A record
+		// would then hide the new version from every later run.
+		if !s.usesUnconfirmed(r) {
+			_, _ = store.Rekey(r)
+		}
 		return nil
 	}
 	needs := &trust.NeedsTrustError{Profile: r.Name, Verdict: v}
@@ -697,6 +701,9 @@ func (s *session) settleTrust(ctx context.Context, r *profile.Resolved) error {
 		return ui.Failure(withHint(fmt.Errorf("profile %s: %w: %s", ui.SanitizeLine(r.Name), trust.ErrInconsistentClosure, ui.SanitizeLine(v.Problem)), "the closure cannot be trusted. This is a bug or a tampered file"))
 	case v.State == trust.ProjectUntrusted:
 		return ui.TrustRequired(withHint(needs, "review the .ccshelf folder, then run: ccshelf trust --project"))
+	}
+	if s.usesUnconfirmed(r) {
+		return ui.TrustRequired(withHint(needs, "the version that you pinned was never downloaded. When the git host is reachable, run: ccshelf trust %s", r.Name))
 	}
 	interactive := canPrompt(cc) && (v.State == trust.New || s.cfg.Trust.OnChange == config.OnChangePrompt)
 	if !interactive {
