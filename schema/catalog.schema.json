@@ -75,7 +75,9 @@
         "description": {"type": "string"},
         "owner": {"type": "string"},
         "status": {"type": "string"},
-        "when_to_use": {"$ref": "#/$defs/stringList"}
+        "when_to_use": {"$ref": "#/$defs/stringList"},
+        "extends": {"$ref": "#/$defs/stringList", "description": "Profiles that this profile extends."},
+        "plugins": {"$ref": "#/$defs/stringList", "description": "Plugin ids (name@marketplace) that the profile selects after extends, sorted. Absent when the catalog does not know them. Empty when the profile selects no plugins."}
       }
     }
   }

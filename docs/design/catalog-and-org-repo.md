@@ -329,6 +329,11 @@ The templates live in `internal/scaffold/templates/` and are embedded into the b
 - **Plugins:** users add the marketplace natively (`extraKnownMarketplaces` or `/plugin marketplace add <git URL>`), and bundles install profile plugin sets in one step.
 - **Profiles:** users configure a `git` source pointing at this org data repo at a pinned tag (or tracking a branch, see D-55), or a local clone as a `dir` source (see [profiles.md](profiles.md), "Profile sources and sharing"). The `plugin` source (profiles shipped inside a plugin) also exists. It is newer than `dir` and `git`.
 - **Catalog:** the published site, and `ccshelf search` or `ccshelf doctor` reading the same data locally. `ccshelf search` can also read the published `catalog.json` directly when the user's `config.toml` sets `[catalog] remote_url`. This is useful when developers should not need an org data repo checkout.
+- **Next step in the catalog:**
+  - Each plugin card shows `/plugin install name@marketplace` and the profiles that include the plugin. The catalog does not record the marketplace address, so it shows no `marketplace add` command for a specific source.
+  - Each profile card lists the plugins that the profile selects after `extends`. `catalog.json` holds them in `profiles[].plugins`.
+  - A profile card shows `ccshelf run <name>` unless the profile selects no plugins.
+  - The page puts a name into a command only when the name matches the patterns in `internal/names`.
 
 ## Variants
 - **Plugins in other repos:** `source` entries point at external git repos. Sidecars still live here. `lint` can't inspect external plugin contents beyond the marketplace entry.

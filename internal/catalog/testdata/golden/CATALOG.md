@@ -4,29 +4,31 @@ ccshelf generates this file from the marketplace, the sidecar files and the plug
 
 **5 plugins**: 3 active, 1 experimental, 1 deprecated. 2 need platform review (they ship code that runs on developers' machines).
 
+To install a plugin, first add its marketplace once with `/plugin marketplace add`. Then type `/plugin install PLUGIN@MARKETPLACE` inside Claude Code. This catalog does not record the marketplace address, so ask its maintainers.
+
 ## data
 
 | Plugin | Description | Owner | Status | When to use | Docs |
 |---|---|---|---|---|---|
-| `data-tools` (needs platform review) | SQL review skills and a read-only warehouse MCP server for analysts. | `@acme/data` | experimental | reviewing SQL; exploring the warehouse |  |
+| `data-tools@acme-tools` (needs platform review) | SQL review skills and a read-only warehouse MCP server for analysts. | `@acme/data` | experimental | reviewing SQL; exploring the warehouse |  |
 
 ## design
 
 | Plugin | Description | Owner | Status | When to use | Docs |
 |---|---|---|---|---|---|
-| `design-kit` | Design review helpers: color palettes, CSS review and UI critique agents. | `@acme/web` | active | reviewing a design handoff; choosing a color palette | [docs](https://wiki.example.com/design-kit) |
+| `design-kit@acme-tools` | Design review helpers: color palettes, CSS review and UI critique agents. | `@acme/web` | active | reviewing a design handoff; choosing a color palette | [docs](https://wiki.example.com/design-kit) |
 
 ## integrations
 
 | Plugin | Description | Owner | Status | When to use | Docs |
 |---|---|---|---|---|---|
-| `figma-bridge` | Reads Figma frames and turns them into component stubs \(hosted in its own repository\). | `@acme/web` | active | turning Figma frames into component stubs | [docs](https://wiki.example.com/figma-bridge) |
+| `figma-bridge@acme-tools` | Reads Figma frames and turns them into component stubs \(hosted in its own repository\). | `@acme/web` | active | turning Figma frames into component stubs | [docs](https://wiki.example.com/figma-bridge) |
 
 ## observability
 
 | Plugin | Description | Owner | Status | When to use | Docs |
 |---|---|---|---|---|---|
-| `sre-kit` (needs platform review) | Incident response workflows and postmortem templates for on-call engineers. | `@acme/sre` | active | incident response; postmortems | [docs](https://wiki.example.com/sre-kit) |
+| `sre-kit@acme-tools` (needs platform review) | Incident response workflows and postmortem templates for on-call engineers. | `@acme/sre` | active | incident response; postmortems | [docs](https://wiki.example.com/sre-kit) |
 
 ## Deprecated
 
@@ -52,7 +54,9 @@ These plugins ship code that runs on developers' machines.
 
 ## Profiles
 
-| Profile | Description | Owner | Status | When to use |
-|---|---|---|---|---|
-| `frontend` | Frontend engineering | `@acme/web` | active | building web UI |
-| `sre` | Site reliability engineering | `@acme/sre` | active | on call |
+Before the first `ccshelf run PROFILE`, run `ccshelf init` and `ccshelf trust PROFILE`.
+
+| Profile | Description | Owner | Status | When to use | Plugins |
+|---|---|---|---|---|---|
+| `frontend` | Frontend engineering | `@acme/web` | active | building web UI | `design-kit@acme-tools` |
+| `sre` | Site reliability engineering | `@acme/sre` | active | on call | `ops-helper@acme-tools`, `sre-kit@acme-tools` |

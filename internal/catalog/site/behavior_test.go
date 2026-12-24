@@ -24,7 +24,15 @@ type harnessOut struct {
 	Disabled []string            `json:"disabled"`
 	Shown    []string            `json:"shown"`
 	Q        string              `json:"q"`
-	Plugins  struct {
+	Status   string              `json:"status"`
+	Cards    []struct {
+		Title    string   `json:"title"`
+		Text     string   `json:"text"`
+		Commands []string `json:"commands"`
+		Links    []string `json:"links"`
+	} `json:"cards"`
+	Clipboard []string `json:"clipboard"`
+	Plugins   struct {
 		Headings []string `json:"headings"`
 		Anchors  []string `json:"anchors"`
 		Count    string   `json:"count"`
@@ -266,6 +274,85 @@ func TestSearchControlsNeedScript(t *testing.T) {
 	}
 	if out := runApp(t, overlapCatalog(), ""); !reflect.DeepEqual(out.Shown, []string{"controls", "hint"}) {
 		t.Errorf("the script did not unhide the controls: %q", out.Shown)
+	}
+}
+
+func linkedCatalog() map[string]any {
+	return map[string]any{"version": 1, "plugins": []any{
+		plugin("design-kit", map[string]any{"marketplace": "acme", "display_name": "Design Kit"}),
+		plugin("old", map[string]any{"marketplace": "acme", "status": "deprecated"}),
+		plugin("x; rm -rf", map[string]any{"marketplace": "acme"}),
+	}, "profiles": []any{
+		map[string]any{"name": "base", "plugins": []string{}},
+		map[string]any{"name": "frontend", "extends": []string{"base"}, "plugins": []string{"design-kit@acme", "tool@other"}},
+		map[string]any{"name": "old-one", "plugins": []string{"old@acme"}},
+		map[string]any{"name": "bad$(id)", "plugins": []string{"design-kit@acme"}},
+		map[string]any{"name": "unknown"},
+	}}
+}
+
+func TestAppPluginCardsLeadToInstallAndProfiles(t *testing.T) {
+	out := runApp(t, linkedCatalog(), "q=design-kit")
+	if len(out.Cards) != 1 {
+		t.Fatalf("cards = %+v", out.Cards)
+	}
+	c := out.Cards[0]
+	if !reflect.DeepEqual(c.Commands, []string{"/plugin install design-kit@acme"}) {
+		t.Errorf("commands = %q", c.Commands)
+	}
+	if !strings.Contains(c.Text, "after you add the marketplace acme.") {
+		t.Errorf("card does not say to add the marketplace: %q", c.Text)
+	}
+	want := []string{"frontend #view=profiles&q=frontend", "bad$(id) #view=profiles&q=bad%24%28id%29"}
+	if !reflect.DeepEqual(c.Links, want) {
+		t.Errorf("profile links = %q, want %q", c.Links, want)
+	}
+	// A name that is not safe to paste gets no command.
+	if o := runApp(t, linkedCatalog(), "q=rm"); len(o.Cards) != 1 || len(o.Cards[0].Commands) != 0 {
+		t.Errorf("unsafe name got a command: %+v", o.Cards)
+	}
+	// A link to a deprecated plugin still shows it first.
+	if o := runApp(t, linkedCatalog(), "q=old"); o.Cards[0].Title != "old" {
+		t.Errorf("first card = %q", o.Cards[0].Title)
+	}
+}
+
+func TestAppProfileCards(t *testing.T) {
+	out := runApp(t, linkedCatalog(), "view=profiles")
+	cards := map[string]int{}
+	for i, c := range out.Cards {
+		cards[c.Title] = i
+	}
+	base := out.Cards[cards["base"]]
+	if len(base.Commands) != 0 || !strings.Contains(base.Text, "It is a base for other profiles:") ||
+		!reflect.DeepEqual(base.Links, []string{"frontend #view=profiles&q=frontend"}) {
+		t.Errorf("base card = %+v", base)
+	}
+	front := out.Cards[cards["frontend"]]
+	if !reflect.DeepEqual(front.Commands, []string{"ccshelf run frontend"}) ||
+		!strings.Contains(front.Text, "run ccshelf init and then ccshelf trust frontend.") ||
+		!reflect.DeepEqual(front.Links, []string{"design-kit@acme #q=design-kit"}) ||
+		!strings.Contains(front.Text, "tool@other") {
+		t.Errorf("frontend card = %+v", front)
+	}
+	if c := out.Cards[cards["bad$(id)"]]; len(c.Commands) != 0 {
+		t.Errorf("unsafe profile name got a command: %q", c.Commands)
+	}
+	if c := out.Cards[cards["unknown"]]; !reflect.DeepEqual(c.Commands, []string{"ccshelf run unknown"}) || strings.Contains(c.Text, "no plugins") {
+		t.Errorf("profile with unknown plugins = %+v", c)
+	}
+	// A search for a plugin name finds the profiles that include it.
+	for _, q := range []string{"design-kit", "Design+Kit"} {
+		if o := runApp(t, linkedCatalog(), "view=profiles&q="+q); o.Count != "2 of 5 profiles" {
+			t.Errorf("q=%s: count = %q", q, o.Count)
+		}
+	}
+}
+
+func TestAppCopyCommand(t *testing.T) {
+	out := runApp(t, linkedCatalog(), "q=design-kit", "chip:Copy command: /plugin install design-kit@acme")
+	if !reflect.DeepEqual(out.Clipboard, []string{"/plugin install design-kit@acme"}) || out.Status != "Copied" {
+		t.Errorf("clipboard = %q, status = %q", out.Clipboard, out.Status)
 	}
 }
 

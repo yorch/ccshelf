@@ -45,8 +45,8 @@ func checkGolden(t *testing.T, name string, got []byte) {
 
 func fixtureProfiles() []ProfileInfo {
 	return []ProfileInfo{
-		{Name: "sre", Description: "Site reliability engineering", Owner: "@acme/sre", Status: "active", WhenToUse: []string{"on call"}},
-		{Name: "frontend", Description: "Frontend engineering", Owner: "@acme/web", Status: "active", WhenToUse: []string{"building web UI"}},
+		{Name: "sre", Description: "Site reliability engineering", Owner: "@acme/sre", Status: "active", WhenToUse: []string{"on call"}, Extends: []string{"base"}, Plugins: []string{"sre-kit@acme-tools", "ops-helper@acme-tools"}},
+		{Name: "frontend", Description: "Frontend engineering", Owner: "@acme/web", Status: "active", WhenToUse: []string{"building web UI"}, Plugins: []string{"design-kit@acme-tools"}},
 	}
 }
 
@@ -620,5 +620,41 @@ func TestPlatformReviewCountsAllExecutableContent(t *testing.T) {
 	}
 	if probs := catalogtest.Validate(catalogtest.LoadSchema(t, "catalog.schema.json"), doc); len(probs) > 0 {
 		t.Errorf("schema: %v", probs)
+	}
+}
+
+func TestProfilePluginLists(t *testing.T) {
+	c := buildFixture(t, catalogtest.FixtureDir(t), Options{Profiles: []ProfileInfo{
+		{Name: "a", Extends: []string{"b"}, Plugins: []string{"z@m", "a@m"}},
+		{Name: "b", Plugins: []string{}},
+		{Name: "c"},
+	}})
+	js, err := JSON(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back Catalog
+	if err := json.Unmarshal(js, &back); err != nil {
+		t.Fatal(err)
+	}
+	if got := back.Profiles[0].Plugins; !reflect.DeepEqual(got, []string{"a@m", "z@m"}) {
+		t.Errorf("plugins = %q", got)
+	}
+	// "No plugins" and "not known" stay different in catalog.json.
+	if back.Profiles[1].Plugins == nil || len(back.Profiles[1].Plugins) != 0 || back.Profiles[2].Plugins != nil {
+		t.Errorf("empty = %#v, unknown = %#v", back.Profiles[1].Plugins, back.Profiles[2].Plugins)
+	}
+	var doc any
+	if err := json.Unmarshal(js, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if probs := catalogtest.Validate(catalogtest.LoadSchema(t, "catalog.schema.json"), doc); len(probs) > 0 {
+		t.Errorf("schema problems: %q", probs)
+	}
+	md := string(Markdown(c))
+	for _, want := range []string{"| `a@m`, `z@m` |", "| none |", "| not known |", "`/plugin marketplace add`", "`sre-kit@acme-tools`"} {
+		if !strings.Contains(md, want) {
+			t.Errorf("CATALOG.md lacks %q", want)
+		}
 	}
 }

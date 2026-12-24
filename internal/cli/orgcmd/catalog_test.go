@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -235,5 +236,40 @@ func TestNoSiteKeepsFilesItDidNotGenerate(t *testing.T) {
 	}
 	if got := read(t, dest, "index.html"); got != own {
 		t.Errorf("index.html = %q", got)
+	}
+}
+
+func TestCatalogBuildListsProfilePlugins(t *testing.T) {
+	root := copyExample(t)
+	h := newHarness(t, root)
+	dest := filepath.Join(t.TempDir(), "site")
+	if r := h.run("catalog", "build", "--out", dest); r.code != 0 {
+		t.Fatalf("code %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	var cat struct {
+		Profiles []struct {
+			Name    string
+			Extends []string
+			Plugins []string
+		}
+	}
+	if err := json.Unmarshal([]byte(read(t, dest, "catalog.json")), &cat); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, p := range cat.Profiles {
+		if p.Plugins == nil {
+			t.Errorf("%s: no plugin list", p.Name)
+		}
+		got[p.Name] = strings.Join(p.Extends, ",") + " " + strings.Join(p.Plugins, ",")
+	}
+	want := map[string]string{
+		"base":     " ",
+		"frontend": "base design-kit@acme,docs-writer@acme",
+		"seo":      "base docs-writer@acme,seo-tools@acme",
+		"sre":      "base partner-linter@acme,sre-kit@acme",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("profiles = %q, want %q", got, want)
 	}
 }

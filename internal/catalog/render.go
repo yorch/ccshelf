@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/yorch/ccshelf/internal/marketplace"
+	"github.com/yorch/ccshelf/internal/names"
 )
 
 // normalized returns a copy whose slices are never nil, so JSON has [] and
@@ -110,6 +111,31 @@ func joinText(list []string, sep string) string {
 	return strings.Join(esc, sep)
 }
 
+// installID returns name@marketplace, the id that /plugin install takes. It
+// returns the name alone when the two do not form a safe id.
+func installID(e Entry) string {
+	if id := e.Name + "@" + e.Marketplace; names.PluginID.MatchString(id) {
+		return id
+	}
+	return e.Name
+}
+
+// pluginCell is the Plugins cell of the profile table. A nil list means that
+// the catalog does not know the plugins.
+func pluginCell(ids []string) string {
+	if ids == nil {
+		return "not known"
+	}
+	if len(ids) == 0 {
+		return "none"
+	}
+	codes := make([]string, len(ids))
+	for i, id := range ids {
+		codes[i] = markdownCode(id)
+	}
+	return strings.Join(codes, ", ")
+}
+
 // Markdown renders CATALOG.md. It escapes all text. The result contains no
 // raw HTML and the only links are http or https URLs.
 func Markdown(c *Catalog) []byte {
@@ -138,6 +164,10 @@ func Markdown(c *Catalog) []byte {
 	}
 	fmt.Fprintf(&b, ". %d need platform review (they ship code that runs on developers' machines).\n\n", review)
 
+	b.WriteString("To install a plugin, first add its marketplace once with `/plugin marketplace add`. " +
+		"Then type `/plugin install PLUGIN@MARKETPLACE` inside Claude Code. " +
+		"This catalog does not record the marketplace address, so ask its maintainers.\n\n")
+
 	// One table per category, current plugins only.
 	byCat := map[string][]Entry{}
 	for _, e := range c.Plugins {
@@ -159,7 +189,7 @@ func Markdown(c *Catalog) []byte {
 		fmt.Fprintf(&b, "## %s\n\n", MarkdownText(cat))
 		b.WriteString("| Plugin | Description | Owner | Status | When to use | Docs |\n|---|---|---|---|---|---|\n")
 		for _, e := range byCat[cat] {
-			name := markdownCode(e.Name)
+			name := markdownCode(installID(e))
 			if e.NeedsPlatformReview {
 				name += " (needs platform review)"
 			}
@@ -224,9 +254,10 @@ func Markdown(c *Catalog) []byte {
 	}
 
 	if len(c.Profiles) > 0 {
-		b.WriteString("## Profiles\n\n| Profile | Description | Owner | Status | When to use |\n|---|---|---|---|---|\n")
+		b.WriteString("## Profiles\n\nBefore the first `ccshelf run PROFILE`, run `ccshelf init` and `ccshelf trust PROFILE`.\n\n" +
+			"| Profile | Description | Owner | Status | When to use | Plugins |\n|---|---|---|---|---|---|\n")
 		for _, p := range c.Profiles {
-			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s |\n", markdownCode(p.Name), MarkdownText(p.Description), markdownCode(p.Owner), MarkdownText(p.Status), joinText(p.WhenToUse, "; "))
+			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s |\n", markdownCode(p.Name), MarkdownText(p.Description), markdownCode(p.Owner), MarkdownText(p.Status), joinText(p.WhenToUse, "; "), pluginCell(p.Plugins))
 		}
 		b.WriteString("\n")
 	}

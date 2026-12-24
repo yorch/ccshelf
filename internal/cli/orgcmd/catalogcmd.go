@@ -96,17 +96,17 @@ errors still produces its catalog (for previews), but the command exits 1.`,
 			if err != nil {
 				return err
 			}
-			profs, err := r.catalogProfiles()
+			good, bad, err := r.resolveAll()
+			if err != nil {
+				return err
+			}
+			profs, err := r.catalogProfiles(good)
 			if err != nil {
 				return err
 			}
 			cat, rep, err := catalog.BuildContext(cmd.Context(), r.root, r.cfg, catalog.Options{Now: c.Now, GitData: gitData, Profiles: profs})
 			if err != nil {
 				return fmt.Errorf("building the catalog: %w", err)
-			}
-			good, bad, err := r.resolveAll()
-			if err != nil {
-				return err
 			}
 			if err := requireMarketplace(r, rep); err != nil {
 				return err

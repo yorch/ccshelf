@@ -231,10 +231,16 @@ func (r *repo) openProfiles() ([]*profile.Manifest, error) {
 	return out, nil
 }
 
-func (r *repo) catalogProfiles() ([]catalog.ProfileInfo, error) {
+// catalogProfiles returns the profile rows of the catalog. resolved gives the
+// plugins of each profile. A profile that is not in it gets no plugin list.
+func (r *repo) catalogProfiles(resolved []*profile.Resolved) ([]catalog.ProfileInfo, error) {
 	ms, err := r.openProfiles()
 	if err != nil {
 		return nil, err
+	}
+	byName := map[string]*profile.Resolved{}
+	for _, res := range resolved {
+		byName[res.Name] = res
 	}
 	out := make([]catalog.ProfileInfo, 0, len(ms))
 	for _, m := range ms {
@@ -242,7 +248,16 @@ func (r *repo) catalogProfiles() ([]catalog.ProfileInfo, error) {
 		if st == "" {
 			st = profile.StatusActive
 		}
-		out = append(out, catalog.ProfileInfo{Name: m.Name, Description: m.Description, Owner: m.Owner, Status: st, WhenToUse: append([]string{}, m.WhenToUse...)})
+		info := catalog.ProfileInfo{Name: m.Name, Description: m.Description, Owner: m.Owner, Status: st, WhenToUse: append([]string{}, m.WhenToUse...), Extends: m.Extends}
+		if res := byName[m.Name]; res != nil {
+			ids := res.Merged.Plugins.Include
+			// An additive profile with no include keeps the user's plugins, so
+			// "no plugins" would be wrong.
+			if len(ids) > 0 || res.Merged.Plugins.Mode != profile.ModeAdditive {
+				info.Plugins = append([]string{}, ids...)
+			}
+		}
+		out = append(out, info)
 	}
 	return out, nil
 }
