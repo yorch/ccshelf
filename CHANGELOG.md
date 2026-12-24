@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.12.0](https://github.com/yorch/ccshelf/compare/v0.11.2...v0.12.0) (2026-12-24)
+
+
+### Features
+
+* check your setup with doctor, and add guides for each user ([#91](https://github.com/yorch/ccshelf/issues/91)) ([023b5c2](https://github.com/yorch/ccshelf/commit/023b5c27586137748cdcf6004ff53b2bca474790))
+* readable trust review and a smoother start for org members ([#89](https://github.com/yorch/ccshelf/issues/89)) ([20b35e5](https://github.com/yorch/ccshelf/commit/20b35e5893c497aa8d6da7645b9f03efdbf04c5f))
+
 ## [0.11.2](https://github.com/yorch/ccshelf/compare/v0.11.1...v0.11.2) (2026-12-22)
 
 
