@@ -274,7 +274,7 @@ func confirmConfigWrite(ctx context.Context, cc *clicore.Context) error {
 		return err
 	}
 	if !write {
-		return ui.Failure(errors.New("configuration not written"))
+		return ui.Declined("configuration not written. To write it, run the command again and answer y")
 	}
 	return nil
 }

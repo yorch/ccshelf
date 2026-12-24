@@ -69,6 +69,16 @@ func TrustRequired(err error) error { return withCode(ExitTrust, err) }
 // Failure marks err as a plain failure (exit code 1). A nil err stays nil.
 func Failure(err error) error { return withCode(ExitFailure, err) }
 
+// declinedError is the answer "no" to the last question of a command.
+type declinedError struct{ msg string }
+
+func (e *declinedError) Error() string { return e.msg }
+
+// Declined reports that the user answered no to a confirmation, so the command
+// did nothing. The exit code is 1, so that a script sees that nothing was done.
+// Report prints msg without "error:", because the user chose this.
+func Declined(msg string) error { return Failure(&declinedError{msg}) }
+
 // MissingFlagError reports a required value that was not given and could not
 // be asked for because the run is not interactive. It maps to exit code 2.
 type MissingFlagError struct {
@@ -175,7 +185,9 @@ func ErrorLine(err error) string {
 	return b.String()
 }
 
-// Report prints err to w as "error: ..." followed by hints. For a
+// Report prints err to w as "error: ..." followed by hints. A prompt that the
+// user left gives "canceled", and an answer "no" (see [Declined]) gives its
+// message, both without "error:". For a
 // MissingFlagError the exact missing flags are named. The message is
 // sanitized to one line so a hostile profile description can neither inject
 // terminal escape sequences nor forge a "hint:" line with a newline. A nil err prints nothing.
@@ -184,7 +196,16 @@ func Report(w io.Writer, err error, mode Mode) {
 		return
 	}
 	var b strings.Builder
-	b.WriteString(Status(mode, LevelError, ErrorLine(err)))
+	var no *declinedError
+	switch line := ErrorLine(err); {
+	case errors.As(err, &no):
+		b.WriteString(line)
+	case errors.Is(err, ErrAborted), line == "interrupted":
+		// The user left a prompt (Esc, Ctrl+C, Ctrl+D). That is not an error.
+		b.WriteString("canceled")
+	default:
+		b.WriteString(Status(mode, LevelError, line))
+	}
 	b.WriteString("\n")
 	var mf *MissingFlagError
 	if errors.As(err, &mf) {

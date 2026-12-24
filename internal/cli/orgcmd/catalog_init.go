@@ -408,7 +408,7 @@ func runCatalogInit(ctx context.Context, c *clicore.Context, cmd *cobra.Command,
 			return err
 		}
 		if !ok {
-			return ui.Failure(errors.New("canceled: nothing was written"))
+			return ui.Declined("canceled: nothing was written. To write the files, run the command again and answer y")
 		}
 	}
 

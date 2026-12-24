@@ -55,3 +55,47 @@ func TestUnknownMCPHint(t *testing.T) {
 		t.Errorf("shared: exit %d %s", code, h.errb)
 	}
 }
+
+// TestLeavingAPromptIsNoError: "no" and Esc are choices of the user, so the
+// message has no "error:". The exit codes stay 1 and 130.
+func TestLeavingAPromptIsNoError(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		args    []string
+		answers []any
+		code    int
+		want    string
+	}{
+		{"init declined", []string{"init"}, []any{"", "", "", false, false}, ui.ExitFailure, "\nconfiguration not written"},
+		{"init aborted", []string{"init"}, []any{ui.ErrAborted}, ui.ExitInterrupted, "\ncanceled\n"},
+		{"picker aborted", []string{"run"}, []any{ui.ErrAborted}, ui.ExitInterrupted, "canceled\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			if tc.args[0] == "run" {
+				h.writeProfile("w", "name = \"w\"\n")
+			}
+			h.prompt = ui.NewScripted(tc.answers...)
+			if code := h.run(tc.args...); code != tc.code {
+				t.Errorf("exit %d %s", code, h.errb)
+			}
+			if msg := h.errb.String(); strings.Contains(msg, "error:") || !strings.Contains(msg, tc.want) {
+				t.Errorf("stderr %q, want %q", msg, tc.want)
+			}
+		})
+	}
+}
+
+func TestInitWizardForASoloUser(t *testing.T) {
+	h := newHarness(t)
+	h.prompt = ui.NewScripted("", "", "", false, true)
+	h.mustRun("init")
+	msg := h.errb.String()
+	if !strings.HasPrefix(msg, "This setup is optional.") || !strings.Contains(msg, "Next, create a profile: ccshelf new <name>\n") {
+		t.Errorf("stderr %s", msg)
+	}
+	h.mustRun("--no-interactive", "new", "w")
+	if !strings.Contains(h.errb.String(), "Next, start it: ccshelf run w\n") {
+		t.Errorf("stderr %s", h.errb)
+	}
+}

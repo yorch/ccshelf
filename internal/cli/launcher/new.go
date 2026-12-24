@@ -226,7 +226,7 @@ func (l *launcher) newProfile(ctx context.Context, cc *clicore.Context, name str
 				return err
 			}
 			if !ok {
-				return ui.Failure(errors.New("canceled: nothing was written"))
+				return ui.Declined("canceled: nothing was written. To create the profile, run the command again and answer y")
 			}
 		}
 	}
@@ -244,6 +244,9 @@ func (l *launcher) newProfile(ctx context.Context, cc *clicore.Context, name str
 		} else {
 			warnf(cc, "Creation does not enable or trust project profiles. They are off by default until explicitly enabled and reviewed. Set trust.trust_project_profiles = true, then review with: ccshelf trust --project. Review the resolved profile with: ccshelf trust %s", name)
 		}
+	}
+	if kind == profile.KindPersonal {
+		printNext(cc, "start it", commandLine(cc, "run", name))
 	}
 	if asked {
 		rec := ui.NewRecorder("new", name)

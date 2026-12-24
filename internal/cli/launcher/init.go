@@ -324,6 +324,8 @@ func (l *launcher) initConfig(ctx context.Context, cc *clicore.Context, f *initF
 	}
 	if len(cfg.Sources) > 0 {
 		printNextSource(cc)
+	} else if asked {
+		printNext(cc, "create a profile", commandLine(cc, "new")+" <name>")
 	}
 	res := initResult{
 		Path: path, Created: !exists, Changed: changed, Backup: backup, ProfilesDir: dir,
@@ -466,6 +468,7 @@ func printInitSummary(cc *clicore.Context, path, personalDir, accountDir string,
 
 // askInit is the init wizard. It reports whether it asked anything.
 func askInit(ctx context.Context, cc *clicore.Context, f *initFlags, pathGiven, askUpdate bool) (bool, error) {
+	fmt.Fprintln(cc.Streams.Err, "This setup is optional. If you use ccshelf without an organization, press Enter to skip each question.")
 	url, err := cc.Prompt.Input(ctx, "Org data repo URL (optional, Enter to skip, nothing is fetched or trusted here)", "", func(s string) error {
 		if s == "" {
 			return nil
