@@ -131,7 +131,7 @@ ccshelf edit [profile] [flags]
 
 List the profiles of every source: your personal directory, the configured sources and, only when trusted, the repository's .ccshelf folder. Invalid profiles, and profiles that do not resolve (for example because a parent is missing), are listed with their error. Use --json for a stable machine-readable form.
 
-With --refresh, ccshelf also reports each tag or branch that now points to another commit than the one you trusted.
+With --refresh, ccshelf also reports each tag or branch that now points to another commit than the one you trusted. If it cannot refresh or read a source, it still lists the other profiles, and then the exit code is 1. Without --refresh, such a source is only a warning and the exit code is 0.
 
 **Usage**
 
@@ -288,11 +288,12 @@ The setup check looks at:
 - each profile source, from the cache
 - each profile: whether it resolves, and whether you trust it
 - the plugins and marketplaces that the profiles you can run need
+- the names of the skills that the profiles you can run change
 - managed policy, with the same rules as "ccshelf run"
 - a newer ccshelf, if an earlier check recorded one
 ```
 
-It writes nothing, records no trust, installs nothing and uses no network. It runs 'claude --version', 'claude plugin list' and 'claude plugin marketplace list', each with a time limit. To refresh the sources, run "ccshelf ls --refresh". Its findings have the codes DOC101 to DOC121 and POL001 to POL007. A policy block on a profile that you do not trust yet is a warning.
+It writes nothing, records no trust, installs nothing and uses no network. It runs 'claude --version', 'claude plugin list' and 'claude plugin marketplace list', each with a time limit. To refresh the sources, run "ccshelf ls --refresh". Its findings have the codes DOC101 to DOC122 and POL001 to POL007. A policy block on a profile that you do not trust yet is a warning.
 
 The check of an org data repo looks at overlapping plugins, plugins in no profile, deprecated plugins in use, stale or missing review dates and owners, protected plugins that a profile masks or that the marketplace does not list, and plugins that need platform review.
 
@@ -691,6 +692,7 @@ ccshelf account rm <name> [flags]
 | Flag | Value | Description |
 |---|---|---|
 | `-h`, `--help` |  | help for rm |
+| `--yes` |  | accepted for scripts. The command never asks a question |
 
 ## ccshelf completion
 
@@ -942,6 +944,15 @@ ccshelf config source add --plugin org-profiles@acme --marketplace acme/claude-m
 ## ccshelf config source ls
 
 List the [[sources]] with the numbers that config source pin and rm take. ccshelf always searches your personal profiles directory, and the list does not show it.
+
+With --json, each source has a state. The command uses no network to find it:
+
+```text
+- ok: a run can use the source without a download
+- not-cached: ccshelf did not download the commit of the git source yet
+- unavailable: the source cannot be used now
+- unknown: a plugin source, which ccshelf does not check here
+```
 
 **Usage**
 
