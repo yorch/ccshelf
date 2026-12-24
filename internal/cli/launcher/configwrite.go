@@ -206,7 +206,11 @@ func (l *launcher) commitConfig(ctx context.Context, cc *clicore.Context, w *wri
 	weak := len(res.Weakening) > 0
 	interactive := canPrompt(cc)
 
+	unreachable := w.pin != nil && w.pin.next.unreachable
 	if weak && !interactive && !w.yes {
+		if unreachable {
+			return ui.Usage(pinNotChecked(res.Weakening))
+		}
 		return ui.Usage(weakeningNeedsYes(res.Weakening))
 	}
 	if interactive || weak {
@@ -229,6 +233,9 @@ func (l *launcher) commitConfig(ctx context.Context, cc *clicore.Context, w *wri
 		warnCommentsDropped(cc, f.path)
 	}
 	if interactive && !w.yes {
+		if unreachable {
+			fmt.Fprintln(cc.Streams.Err, "ccshelf did not check that the new version exists. To check it, answer n. Then check the network and your access to the repository, and run the command again.")
+		}
 		if err := confirmConfigWrite(ctx, cc); err != nil {
 			return err
 		}
@@ -284,6 +291,13 @@ func invalidChange(err error) error {
 func weakeningNeedsYes(reasons []string) error {
 	return withHint(fmt.Errorf("this change weakens a security setting and needs --yes: %s", ui.SanitizeLine(strings.Join(reasons, ", and "))),
 		"re-run with --yes to confirm it, or leave it as it is")
+}
+
+// pinNotChecked is weakeningNeedsYes for a pin whose new version could not be
+// fetched. A second try is better than --yes.
+func pinNotChecked(reasons []string) error {
+	return withHint(fmt.Errorf("ccshelf could not check the new version, so nothing is written: %s", ui.SanitizeLine(strings.Join(reasons, ", and "))),
+		"check the network and your access to the repository, and run the command again. To write the new version without a check, add --yes. ccshelf then does not know whether the version exists or what it protects")
 }
 
 func warnWeakening(cc *clicore.Context, reasons []string) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/yorch/ccshelf/internal/cli/clicore"
 	"github.com/yorch/ccshelf/internal/config"
@@ -27,6 +28,29 @@ type pinState struct {
 	err error
 	// fetchFailed is true when the network was tried without success.
 	fetchFailed bool
+	// unreachable is true when fetchFailed has a cause that can go away, such
+	// as the network. A broken org config is not one.
+	unreachable bool
+}
+
+// fetchCause is a git error as one short cause. The lines that git and ssh
+// print after the cause are general advice.
+func fetchCause(err error) string {
+	msg := ui.SanitizeLine(err.Error())
+	head, detail, ok := strings.Cut(msg, " failed: ")
+	if !ok {
+		return msg
+	}
+	parts := strings.Split(detail, " | ")
+	cause := parts[0]
+	for _, p := range parts {
+		// ssh can print warnings, such as a new host key, before the cause.
+		if !strings.HasPrefix(strings.ToLower(p), "warning:") {
+			cause = p
+			break
+		}
+	}
+	return head + " failed: " + strings.TrimSuffix(cause, ".")
 }
 
 // pinCheck is what "config source pin" learned about the source that it
@@ -104,8 +128,8 @@ func (l *launcher) checkPin(ctx context.Context, cc *clicore.Context, before, af
 			return nil, ui.Failure(withHint(fmt.Errorf("%w. The configuration is not changed", err),
 				"check the tag, commit id or branch name in the repository, and run the command again"))
 		case err != nil:
-			c.next.fetchFailed = true
-			warnf(cc, "ccshelf could not fetch and read %s: %s. It uses only local files for the comparison", label, ui.SanitizeLine(err.Error()))
+			c.next.fetchFailed, c.next.unreachable = true, !errors.Is(err, orgconfig.ErrInvalid)
+			warnf(cc, "ccshelf could not fetch and read %s: %s. It uses only local files for the comparison", label, fetchCause(err))
 		default:
 			c.next, c.settle = st, settle
 		}
