@@ -338,7 +338,8 @@ func TestFirstReviewCountsTheVariablesOfServers(t *testing.T) {
 func TestHostileNamesCannotForgeLines(t *testing.T) {
 	org := orgTree(t)
 	gap := strings.Repeat(" ", 60)
-	path := "prompts/a.md (1 line)" + gap + "Plugins: none" + gap + "ok: trusted dev"
+	// No colon and not too long, because Windows must accept the file name.
+	path := "prompts/a.md (1 line)" + gap[:30] + "Plugins none" + gap[:30] + "ok trusted dev"
 	server := strings.Repeat("a", 56) + "-trusted"
 	put(t, org, "profiles/dev.toml", strings.NewReplacer("prompts/dev.md", path, `"pd"`, `"`+server+`"`, `description = "d"`,
 		`description = "fine`+gap+`Plugins: none"`).Replace(devTOML)+"output_style = \"x"+strings.Repeat(" ", 40)+"Plugins: none\"\n")
@@ -351,7 +352,7 @@ func TestHostileNamesCannotForgeLines(t *testing.T) {
 		mustNotContain(t, out, "file prompts/a.md (1 line)", "\n"+server)
 		for _, l := range strings.Split(out, "\n") {
 			text := strings.TrimLeft(l, " ")
-			if strings.Contains(text, "  ") || strings.HasPrefix(text, "Plugins: none") || strings.HasPrefix(text, "ok: trusted") {
+			if strings.Contains(text, "  ") || strings.HasPrefix(text, "Plugins: none") || strings.HasPrefix(text, "Plugins none") || strings.HasPrefix(text, "ok trusted") {
 				t.Errorf("width %d: a name looks like a line of ccshelf: %q", width, l)
 			}
 			if n := columnsIn(l); n > lineWidth(width) {

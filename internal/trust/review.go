@@ -1000,7 +1000,7 @@ func (r *review) cutNote(c Change, text string) {
 			r.p("%s", line) // on one line, so that the path can be copied
 			return
 		}
-		r.item("      Full text: ", quoteText(f))
+		r.item("      Full text: ", NameText(f))
 	}
 }
 

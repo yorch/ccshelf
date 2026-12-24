@@ -42,8 +42,12 @@ func TestReviewHintKeepsConfig(t *testing.T) {
 	testutil.WriteFile(t, filepath.Join(org, "prompts", "frontend.md"), strings.Repeat("a line\n", 60))
 	h.useOrg(org)
 	file := h.configFile()
+	word, err := ui.QuotePOSIX(file) // the harness has a POSIX shell on every system
+	if err != nil {
+		t.Fatal(err)
+	}
 	h.run("--config", file, "trust", "frontend")
-	if got := strings.Join(strings.Fields(h.out.String()), ""); !strings.Contains(got, "ccshelf--config"+file+"trustfrontend--full") {
+	if got := strings.Join(strings.Fields(h.out.String()), ""); !strings.Contains(got, "ccshelf--config"+word+"trustfrontend--full") {
 		t.Errorf("the hint lacks --config:\n%s", h.out)
 	}
 }
