@@ -13,7 +13,6 @@ inline code, bold, italic, strikethrough, links, blockquotes, and the {V} {R} {U
 """
 import hashlib
 import html
-import json
 import os
 import re
 import sys
@@ -297,7 +296,7 @@ def render_blocks(blocks, ctx, level_shift=0, chips=False):
                 raise SystemExit("unknown widget %r in %s" % (b[1], ctx.cur_file))
             out.append(frag)
         elif k == "table":
-            head = "".join("<th>%s</th>" % inline(c, ctx.cur_file) for c in b[1])
+            head = "".join("<th scope=\"col\">%s</th>" % inline(c, ctx.cur_file) for c in b[1])
             body = []
             for r in b[2]:
                 r = (r + [""] * len(b[1]))[: len(b[1])]
@@ -373,6 +372,21 @@ def render_tab(tab, widgets):
     return '<section id="%s">\n%s\n</section>\n' % (tid, "\n".join(p for p in parts if p))
 
 
+def render_nav():
+    """The section menu: plain links in one named list per group, so it works without a script."""
+    out, last = [], None
+    for tid, group, label, _fname, _opts in TABS:
+        if group != last:
+            if last is not None:
+                out.append("</ul>")
+            gid = "grp-" + slug(group)
+            out.append('<p class="grp" id="%s">%s</p>\n<ul aria-labelledby="%s">' % (gid, esc(group), gid))
+            last = group
+        out.append('<li><a href="#%s">%s</a></li>' % (tid, esc(label)))
+    out.append("</ul>")
+    return "\n".join(out)
+
+
 def load_widgets():
     d = os.path.join(DOCS, "report", "widgets")
     return {f[:-5]: open(os.path.join(d, f), encoding="utf-8").read() for f in sorted(os.listdir(d)) if f.endswith(".html")}
@@ -395,10 +409,9 @@ def source_hash():
 def build():
     widgets = load_widgets()
     sections = "\n".join(render_tab(t, widgets) for t in TABS)
-    tabs_json = json.dumps([{"id": t[0], "group": t[1], "label": t[2]} for t in TABS], ensure_ascii=False)
     tpl = open(os.path.join(DOCS, "report", "template.html"), encoding="utf-8").read()
     css = open(os.path.join(DOCS, "report", "style.css"), encoding="utf-8").read().rstrip()
-    out = tpl.replace("/*STYLE*/", css).replace("/*HASH*/", source_hash()).replace("/*TABS*/", tabs_json).replace("/*SECTIONS*/", sections)
+    out = tpl.replace("/*STYLE*/", css).replace("/*HASH*/", source_hash()).replace("/*NAV*/", render_nav()).replace("/*SECTIONS*/", sections)
     return out
 
 

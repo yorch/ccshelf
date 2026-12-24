@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -23,7 +25,7 @@ type initFlags struct {
 	gitURL, ref, branch, path, dir string
 	accountName, accountDir        string
 	updateMode                     string
-	force, yes                     bool
+	force, yes, ifMissing          bool
 }
 
 func (l *launcher) initCmd() *cobra.Command {
@@ -42,6 +44,9 @@ flag runs do not prompt. --yes confirms writing only, never trust. The wizard
 prints an equivalent flag command at the end. Nothing is fetched here. ccshelf
 fetches profiles from a shared source when you first use them, and they need
 your trust then.
+
+An existing configuration file is an error. With --if-missing it is a success
+when it has what the other flags name. ccshelf then writes nothing.
 
 Automatic updates are off unless you turn them on:
   - --update-mode notify checks for a newer release once a day and prints one
@@ -63,6 +68,7 @@ The full wizard asks once.`,
 	c.Flags().StringVar(&f.accountDir, "account-dir", "", "directory of that account (default ~/.claude-<name>)")
 	c.Flags().StringVar(&f.updateMode, "update-mode", "", "automatic update mode: off, notify or install (default: asked in the full wizard, otherwise off)")
 	c.Flags().BoolVar(&f.force, "force", false, "replace an existing configuration file (the previous file is kept as config.toml.bak)")
+	c.Flags().BoolVar(&f.ifMissing, "if-missing", false, "succeed without a write when the configuration file already exists and has what the other flags name")
 	c.Flags().BoolVar(&f.yes, "yes", false, "confirm the write in the full wizard, and with --force a change that can drop protected plugins (never accepts trust)")
 	c.RunE = l.do(func(ctx context.Context, cc *clicore.Context, cmd *cobra.Command, _ []string) error {
 		return l.initConfig(ctx, cc, &f, cmd.Flags().Changed("path"))
@@ -77,7 +83,10 @@ func (l *launcher) initConfig(ctx context.Context, cc *clicore.Context, f *initF
 	}
 	_, statErr := os.Lstat(path)
 	exists := statErr == nil
-	if exists && !f.force {
+	if f.force && f.ifMissing {
+		return ui.Usage(errors.New("give --force or --if-missing, not both"))
+	}
+	if exists && !f.force && !f.ifMissing {
 		return ui.Failure(withHint(fmt.Errorf("%s already exists", path), "%s", existsHint(cc, f)))
 	}
 	if f.updateMode != "" && !validUpdateMode(f.updateMode) {
@@ -100,8 +109,12 @@ func (l *launcher) initConfig(ctx context.Context, cc *clicore.Context, f *initF
 			keptUpdate = config.Update{}
 		}
 	}
+	if exists && f.ifMissing && old == nil {
+		_, err := config.ParseUnexpanded(oldRaw, path)
+		return ui.Failure(withHint(err, "correct the file with: ccshelf config edit"))
+	}
 	asked := false
-	if canPrompt(cc) && f.gitURL == "" && f.ref == "" && f.branch == "" && f.dir == "" && f.accountName == "" && f.updateMode == "" {
+	if canPrompt(cc) && !(exists && f.ifMissing) && f.gitURL == "" && f.ref == "" && f.branch == "" && f.dir == "" && f.accountName == "" && f.updateMode == "" {
 		var err error
 		if asked, err = askInit(ctx, cc, f, pathGiven, !keptUpdate.Present()); err != nil {
 			return err
@@ -183,6 +196,13 @@ func (l *launcher) initConfig(ctx context.Context, cc *clicore.Context, f *initF
 			return ui.Usage(fmt.Errorf("--account-dir: %w", err))
 		}
 	}
+	if exists && f.ifMissing {
+		if differs := absentFrom(old, cfg, f, accountDir); len(differs) > 0 {
+			return ui.Failure(withHint(fmt.Errorf("%s already exists, but these values are absent or different: %s", path, strings.Join(differs, ", ")), "%s", existsHint(cc, f)))
+		}
+		okf(cc, "%s already exists and has this, so nothing is written", path)
+		return writeResult(cc, "init", initResult{Path: path, ProfilesDir: dir, Sources: sourceRows(old), UpdateMode: old.Update.EffectiveMode()})
+	}
 	switch {
 	case exists && old == nil && updateErr != nil:
 		warnf(cc, "%s is invalid, so ccshelf cannot list the settings that this replaces. It cannot read the [update] section, so this drops that section too", path)
@@ -224,15 +244,16 @@ func (l *launcher) initConfig(ctx context.Context, cc *clicore.Context, f *initF
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	backup := ""
+	backup, changed := "", true
 	save := func(c *config.Config) error {
-		changed := func() error {
+		conflict := func() error {
 			return withHint(fmt.Errorf("%s changed since it was read, nothing written", path), "run the command again to start from the current file")
 		}
 		// An identical file is not written, so that a repeated command does not
 		// replace the backup of the original file.
 		if exists {
 			if data, err := config.Encode(c); err == nil && bytes.Equal(data, oldRaw) {
+				changed = false
 				return nil
 			}
 		}
@@ -251,7 +272,7 @@ func (l *launcher) initConfig(ctx context.Context, cc *clicore.Context, f *initF
 			}
 			if err := config.CreateNew(path, data); err != nil {
 				if errors.Is(err, fs.ErrExist) {
-					return changed()
+					return conflict()
 				}
 				return err
 			}
@@ -259,7 +280,7 @@ func (l *launcher) initConfig(ctx context.Context, cc *clicore.Context, f *initF
 		}
 		b, err := config.SaveChecked(path, c, oldRaw)
 		if errors.Is(err, config.ErrChangedWhileEditing) {
-			return changed()
+			return conflict()
 		}
 		backup = b
 		return err
@@ -287,7 +308,7 @@ func (l *launcher) initConfig(ctx context.Context, cc *clicore.Context, f *initF
 	}
 	okf(cc, "personal profiles go in %s", dir)
 
-	if plan != nil {
+	if plan != nil && !cc.Mode.JSON {
 		printAccountSteps(cc, plan, steps)
 	}
 	if asked {
@@ -323,8 +344,39 @@ func (l *launcher) initConfig(ctx context.Context, cc *clicore.Context, f *initF
 	}
 	if len(cfg.Sources) > 0 {
 		printNextSource(cc)
+	} else if asked {
+		printNext(cc, "create a profile", commandLine(cc, "new")+" <name>")
 	}
-	return nil
+	res := initResult{
+		Path: path, Created: !exists, Changed: changed, Backup: backup, ProfilesDir: dir,
+		Sources: sourceRows(cfg), UpdateMode: cfg.Update.EffectiveMode(),
+	}
+	if plan != nil {
+		res.Account = &initAccount{Name: plan.Name, Dir: plan.Dir, Created: plan.Created, Steps: steps}
+	}
+	return writeResult(cc, "init", res)
+}
+
+// absentFrom lists the flags of init whose values the configuration old does
+// not have. want holds the sources that the flags name.
+func absentFrom(old, want *config.Config, f *initFlags, accountDir string) []string {
+	var out []string
+	for _, src := range want.Sources {
+		if !slices.ContainsFunc(old.Sources, func(o config.SourceConfig) bool { return config.IdenticalSource(o, src) }) {
+			out = append(out, map[string]string{config.SourceGit: "--git-url", config.SourceDir: "--dir"}[src.Type])
+		}
+	}
+	if f.accountName != "" {
+		a, ok := old.Accounts[f.accountName]
+		have, err := config.ExpandPath(a.ConfigDir)
+		if !ok || err != nil || filepath.Clean(have) != filepath.Clean(accountDir) {
+			out = append(out, "--account-name")
+		}
+	}
+	if f.updateMode != "" && old.Update.EffectiveMode() != f.updateMode {
+		out = append(out, "--update-mode")
+	}
+	return out
 }
 
 // existsHint says how to add what the flags name to an existing file, and how
@@ -458,6 +510,7 @@ func printInitSummary(cc *clicore.Context, path, personalDir, accountDir string,
 
 // askInit is the init wizard. It reports whether it asked anything.
 func askInit(ctx context.Context, cc *clicore.Context, f *initFlags, pathGiven, askUpdate bool) (bool, error) {
+	fmt.Fprintln(cc.Streams.Err, "This setup is optional. If you use ccshelf without an organization, press Enter to skip each question.")
 	url, err := cc.Prompt.Input(ctx, "Org data repo URL (optional, Enter to skip, nothing is fetched or trusted here)", "", func(s string) error {
 		if s == "" {
 			return nil

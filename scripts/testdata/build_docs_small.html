@@ -40,7 +40,8 @@
       <svg class="mark-ico" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" focusable="false"><rect class="m-a" x="3" y="9" width="5" height="11" rx="1"/><rect class="m-b" x="10" y="4" width="5" height="16" rx="1"/><rect class="m-a" x="17" y="9" width="5" height="11" rx="1"/><rect class="m-board" x="1" y="21.5" width="26" height="3" rx="1"/></svg>
       <span>ccshelf</span>
     </a>
-    <nav class="nav" aria-label="Site">
+    <button class="menu" type="button" id="menu-toggle" aria-expanded="false" aria-controls="site-nav" hidden>Menu</button>
+    <nav class="nav" id="site-nav" aria-label="Site">
       <ul>
         <li><a href="../../index.html">Home</a></li>
         <li><a href="../index.html" aria-current="true">Docs</a></li>
@@ -49,14 +50,16 @@
     </nav>
     <div class="dsearch" id="dsearch" role="search" data-root="../" hidden>
       <label class="sr" for="docs-q">Search the documentation</label>
-      <input id="docs-q" type="search" role="combobox" aria-autocomplete="list" aria-haspopup="true" autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="Search the docs" aria-keyshortcuts="/" aria-controls="docs-list" aria-expanded="false">
+      <input id="docs-q" type="search" autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="Search the docs" aria-keyshortcuts="/" aria-controls="docs-list">
       <kbd class="dkey" aria-hidden="true">/</kbd>
       <div class="dresults" id="docs-results" hidden>
-        <ul id="docs-list"></ul>
+        <p class="r-note" id="docs-note" hidden></p>
+        <ul id="docs-list" aria-label="Search results"></ul>
+        <button type="button" class="r-more" id="docs-more" hidden>Show more results</button>
       </div>
     </div>
     <p class="sr" id="docs-status" role="status"></p>
-    <button class="theme" type="button" id="theme-toggle" hidden>Theme: light</button>
+    <button class="theme" type="button" id="theme-toggle" hidden>Use dark theme</button>
   </div>
 </header>
 

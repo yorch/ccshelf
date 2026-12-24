@@ -10,7 +10,7 @@ These flags are accepted by every command. Flags of ccshelf itself go before a p
 
 | Flag | Value | Description |
 |---|---|---|
-| `--account` | `string` | account to use for this invocation |
+| `--account` | `string` | account to use for this invocation. claude-default selects the default directory of Claude Code |
 | `--claude` | `string` | path to the claude binary |
 | `--config` | `string` | path to the user config file |
 | `--json` |  | machine-readable output where supported |
@@ -46,7 +46,7 @@ Scripts can rely on these; they never change meaning.
 | [`ccshelf run`](#ccshelf-run) | Start claude with a profile |
 | [`ccshelf show`](#ccshelf-show) | Show a resolved profile: parents merged, MCP servers, closure |
 | [`ccshelf trust`](#ccshelf-trust) | Review and trust a shared profile (or a project folder) |
-| [`ccshelf doctor`](#ccshelf-doctor) | Check the org's catalog and profiles for overlap, staleness and policy conflicts |
+| [`ccshelf doctor`](#ccshelf-doctor) | Check this machine's setup, or an org's catalog and profiles |
 | [`ccshelf recommend`](#ccshelf-recommend) | Suggest plugins and profiles for a project directory (rule based) |
 | [`ccshelf search`](#ccshelf-search) | Search the plugin catalog of the org data repo |
 | [`ccshelf catalog`](#ccshelf-catalog) | Set up the org data repo and build its plugin catalog |
@@ -131,7 +131,7 @@ ccshelf edit [profile] [flags]
 
 List the profiles of every source: your personal directory, the configured sources and, only when trusted, the repository's .ccshelf folder. Invalid profiles, and profiles that do not resolve (for example because a parent is missing), are listed with their error. Use --json for a stable machine-readable form.
 
-With --refresh, ccshelf also reports each tag or branch that now points to another commit than the one you trusted.
+With --refresh, ccshelf also reports each tag or branch that now points to another commit than the one you trusted. If it cannot refresh or read a source, it still lists the other profiles, and then the exit code is 1. Without --refresh, such a source is only a warning and the exit code is 0.
 
 **Usage**
 
@@ -151,6 +151,8 @@ ccshelf ls [flags]
 ## ccshelf new
 
 Create a separate TOML file in your user profiles directory (default), or with --scope project in the Git root/.ccshelf/profiles (cwd outside Git). --from names a parent profile to extend (repeatable). With no content flags, a terminal offers a wizard and prints its equivalent flag command. Creation never enables or trusts project profiles. --yes confirms creation only.
+
+An existing profile is an error. With --if-missing it is a success when the profile has exactly the values of the content flags, or when you give no content flags. ccshelf then writes nothing.
 
 **Usage**
 
@@ -175,6 +177,7 @@ ccshelf new sre-deep --from sre-night --plugin design-kit@acme
 | `--exclude-plugin` | `stringArray` | plugin to always mask, name@marketplace (repeatable) |
 | `--from` | `stringArray` | parent profile to extend (repeatable) |
 | `-h`, `--help` |  | help for new |
+| `--if-missing` |  | succeed without a write when the profile already exists with the same values |
 | `--mcp` | `stringArray` | MCP server from the registry to add (repeatable) |
 | `--model` | `string` | default model |
 | `--owner` | `string` | owner (team or person) |
@@ -268,7 +271,31 @@ ccshelf trust [profile] [flags]
 
 ## ccshelf doctor
 
-Analyze the org data repo (--root, default the current directory): overlapping plugins, plugins in no profile, deprecated plugins in use, stale or missing review dates and owners, protected plugins that a profile masks or that the marketplace does not list, and plugins that need platform review.
+Check one of two things. The first line of the output says which one:
+
+```text
+- The setup of this machine. This is the default outside an org data repo.
+  --setup selects it everywhere.
+- An org data repo. This is the default in the root of an org data repo.
+  --root selects one from another directory.
+```
+
+The setup check looks at:
+
+```text
+- claude and its version
+- the configuration and the directories of the accounts
+- each profile source, from the cache
+- each profile: whether it resolves, and whether you trust it
+- the plugins and marketplaces that the profiles you can run need
+- the names of the skills that the profiles you can run change
+- managed policy, with the same rules as "ccshelf run"
+- a newer ccshelf, if an earlier check recorded one
+```
+
+It writes nothing, records no trust, installs nothing and uses no network. It runs 'claude --version', 'claude plugin list' and 'claude plugin marketplace list', each with a time limit. To refresh the sources, run "ccshelf ls --refresh". Its findings have the codes DOC101 to DOC122 and POL001 to POL007. A policy block on a profile that you do not trust yet is a warning.
+
+The check of an org data repo looks at overlapping plugins, plugins in no profile, deprecated plugins in use, stale or missing review dates and owners, protected plugins that a profile masks or that the marketplace does not list, and plugins that need platform review.
 
 The command skips the checks that need more input and lists them as skipped. It never passes them silently. These flags give the input:
 
@@ -283,14 +310,23 @@ The command skips the checks that need more input and lists them as skipped. It 
   subdirectory with a SKILL.md is a skill. ccshelf never reads ~/.claude on
   its own.
 - --policy reads the machine's managed Claude Code policy (read only, never
-  bypassed) and prints the capability matrix.
+  bypassed) and prints the capability matrix. The setup check always reads
+  the policy, and --policy adds the matrix.
 ```
 
-With --policy, the command checks the needs of every profile against the policy that it could read. The needs are its MCP servers, strict MCP, dropping user settings, a system prompt file, hiding claude.ai connectors, and the marketplaces of its plugins. The exit code is 3 when the policy blocks something a profile needs (POL002, POL005, POL006). A need whose state is unknown is a warning (POL007), never a failure. The marketplace lists match the source of a marketplace. Add --installed, so that ccshelf asks claude for that source. A policy that exists but could not be read is a warning. It gives exit code 3 only with --strict.
+The usage and skills flags apply only to an org data repo.
 
-The exit code is 1 for error findings, and when the directory is not an org data repo (its marketplace file cannot be read).
+With --policy, the command checks the needs of every profile against the policy that it could read. The needs are its MCP servers, strict MCP, dropping user settings, a system prompt file, hiding claude.ai connectors, and the marketplaces of its plugins. A need whose state is unknown is a warning (POL007), never a failure. The marketplace lists match the source of a marketplace. Add --installed, so that ccshelf asks claude for that source.
 
-With --policy and no --root, a directory that is not an org data repo is not an error, because the managed policy belongs to the machine, not to a repository. Only the policy part runs: the capability matrix and the policy findings that do not need profiles. The command lists the checks that need the catalog as skipped. A developer who reaches the org through a git source can use it that way.
+Exit codes, for both checks:
+
+```text
+- 3 when the policy blocks something a profile needs (POL002, POL005,
+  POL006). With --strict, also for a policy that exists but could not be read.
+- 1 for other error findings, and when the directory that --root names is not
+  an org data repo (its marketplace file cannot be read).
+- 0 otherwise, also with warnings.
+```
 
 **Usage**
 
@@ -298,13 +334,22 @@ With --policy and no --root, a directory that is not an org data repo is not an 
 ccshelf doctor [flags]
 ```
 
+**Examples**
+
+```text
+ccshelf doctor
+ccshelf doctor --setup --policy
+ccshelf doctor --root ../org-data-repo --installed
+```
+
 **Flags**
 
 | Flag | Value | Description |
 |---|---|---|
 | `-h`, `--help` |  | help for doctor |
-| `--installed` |  | read the installed plugins with 'claude plugin list' |
+| `--installed` |  | read the installed plugins with 'claude plugin list' (the setup check always does) |
 | `--policy` |  | also read managed Claude Code policy and print the capability matrix |
+| `--setup` |  | check the setup of this machine, also inside an org data repo |
 | `--skills-dir` | `string` | directory of standalone skills to check against the profiles (read only) |
 | `--strict` |  | with --policy: exit 3 also when a managed policy exists but could not be read |
 | `--usage-api` |  | read plugin usage from the Enterprise Analytics API |
@@ -544,7 +589,7 @@ ccshelf compile [flags]
 
 Check the org data repo (--root, default the current directory) against its ccshelf.toml: marketplace entries, catalog sidecars, taxonomy, review dates, CODEOWNERS coverage of hooks and MCP servers, protected plugin ids, profile manifests and their profile-* bundle entries.
 
-Formats: text (default), json (same as the global --json: the common {"version","kind":"lint","data":{"summary","findings"}} envelope) and github (workflow annotations, one ::error/::warning/::notice line per finding). The exit code is 1 when there is any error finding (with --strict, also any warning).
+Formats: text (default), json (same as the global --json: the common {"version","kind":"lint","data":{"summary","findings"}} envelope) and github (workflow annotations, one ::error/::warning/::notice line per finding). Annotation paths are relative to GITHUB_WORKSPACE or else to the current directory, whichever contains the org data repo. The exit code is 1 when there is any error finding (with --strict, also any warning).
 
 **Usage**
 
@@ -614,7 +659,7 @@ ccshelf account add personal --dir ~/.claude-personal --default
 
 ## ccshelf account ls
 
-List the configured accounts
+List the configured accounts. The row claude-default is the default directory of Claude Code, which holds your original login. "--account claude-default" selects it for one command, also when default_account names another account. If your configuration already has an account with that name, the name selects that account.
 
 **Usage**
 
@@ -647,10 +692,21 @@ ccshelf account rm <name> [flags]
 | Flag | Value | Description |
 |---|---|---|
 | `-h`, `--help` |  | help for rm |
+| `--yes` |  | accepted for scripts. The command never asks a question |
 
 ## ccshelf completion
 
-Print a completion script generated from the command definitions, for bash, zsh, fish or PowerShell.
+Print a completion script generated from the command definitions, for bash, zsh, fish or PowerShell. Load it from the startup file of your shell:
+
+```text
+source <(ccshelf completion bash)                              bash 4 or later
+eval "$(ccshelf completion bash)"                              bash 3.2 (macOS)
+source <(ccshelf completion zsh)                               zsh, after compinit
+ccshelf completion fish | source                               fish
+ccshelf completion powershell | Out-String | Invoke-Expression
+```
+
+The bash script uses the bash-completion package when it is loaded, and works without it.
 
 **Usage**
 
@@ -681,7 +737,7 @@ The command writes a change by encoding the file again. Comments and layout are 
 - changing claude.path or the update source
 ```
 
-Nothing here fetches a source or records trust. Nothing here creates the file: "ccshelf init" and "ccshelf account add" do.
+Nothing here records trust. Only "config source pin" uses the network: it fetches the new ref to compare what it protects. Nothing here creates the file: "ccshelf init" and "ccshelf account add" do.
 
 Settings you can change with "config set": trust.on_change, trust.require_pin, trust.trust_project_profiles, trust.branch_check_interval, update.mode, update.interval, catalog.remote_url, default_account, ui.color, ui.interactive. Anything else (accounts, claude.path, the update source) has its own command or needs "ccshelf config edit".
 
@@ -814,7 +870,7 @@ ccshelf config show [flags]
 
 ## ccshelf config source
 
-Change the [[sources]] of the configuration. Sources are numbered from 1 in the order of "config source ls". The order carries no meaning. The command fetches nothing and records no trust. ccshelf fetches shared profiles when you first use them, and they need your trust then.
+Change the [[sources]] of the configuration. Sources are numbered from 1 in the order of "config source ls". The order carries no meaning. These commands record no trust, and only "pin" uses the network. ccshelf fetches shared profiles when you first use them, and they need your trust then.
 
 **Usage**
 
@@ -849,7 +905,7 @@ Add one profile source with exactly one of these flags:
 - --plugin (name@marketplace), with --marketplace and --path
 ```
 
-The command checks the source with the rules of the configuration file and refuses an exact duplicate. For a duplicate, use "config source pin" or "config source rm". The command fetches and trusts nothing.
+The command checks the source with the rules of the configuration file and refuses an exact duplicate. For a duplicate, use "config source pin" or "config source rm". With --if-missing, a source that the configuration already has with the same values is a success, and nothing is written. The command fetches and trusts nothing.
 
 In a terminal, without any of those flags, the command asks the questions.
 
@@ -878,6 +934,7 @@ ccshelf config source add --plugin org-profiles@acme --marketplace acme/claude-m
 | `--dir` | `string` | dir source: absolute directory of profiles |
 | `--git-url` | `string` | git source: repository URL |
 | `-h`, `--help` |  | help for add |
+| `--if-missing` |  | succeed without a write when the configuration already has this source with the same values |
 | `--marketplace` | `string` | plugin source: the marketplace source the plugin must come from (owner/repo or git URL) |
 | `--path` | `string` | git or plugin source: folder inside the repository or plugin (git default: profiles) |
 | `--plugin` | `string` | plugin source: name@marketplace |
@@ -887,6 +944,15 @@ ccshelf config source add --plugin org-profiles@acme --marketplace acme/claude-m
 ## ccshelf config source ls
 
 List the [[sources]] with the numbers that config source pin and rm take. ccshelf always searches your personal profiles directory, and the list does not show it.
+
+With --json, each source has a state. The command uses no network to find it:
+
+```text
+- ok: a run can use the source without a download
+- not-cached: ccshelf did not download the commit of the git source yet
+- unavailable: the source cannot be used now
+- unknown: a plugin source, which ccshelf does not check here
+```
 
 **Usage**
 
@@ -904,9 +970,11 @@ ccshelf config source ls [flags]
 
 ## ccshelf config source pin
 
-Change the tag or full commit id that git source number n (see config source ls) is pinned to, or make it track a branch with --branch. Give --ref or --branch, not both. A source can switch between a tag or commit and a branch. A branch can move, so a switch to a branch weakens a setting and needs --yes without a terminal. The next run that needs a profile from that source fetches the new ref. When its commit differs from the one you trusted, the profile needs your trust again. This command never records trust. Pinning to something that is not a tag or full commit is possible only while trust.require_pin is off, and it needs --yes without a terminal.
+Change the tag or full commit id that git source number n (see config source ls) is pinned to, or make it track a branch with --branch. Give --ref or --branch, not both. A source can switch between a tag or commit and a branch. A branch can move, so a switch to a branch weakens a setting and needs --yes without a terminal. When the commit of the new ref differs from the one you trusted, the profile needs your trust again. This command never records trust. Pinning to something that is not a tag or full commit is possible only while trust.require_pin is off, and it needs --yes without a terminal.
 
-The new ref can protect fewer plugins and MCP servers. The command compares the lists when both commits are cached, because it fetches nothing. When protection is lost, or when the command cannot compare the lists, the change needs --yes without a terminal. A source that is known to protect nothing needs no --yes for this.
+The new ref can protect fewer plugins and MCP servers. The command fetches the new ref from the repository of the source and compares the lists. It uses no network for a commit that is already cached. When protection is lost, the change needs --yes without a terminal. A ref that does not exist in the repository is an error, also with --yes.
+
+When ccshelf cannot fetch the ref, it prints a warning and uses only local files. When it then cannot compare the lists, the change also needs --yes without a terminal. A source that is known to protect nothing needs no --yes for this. With --offline, the command does not use the network and does not check that the ref exists.
 
 **Usage**
 
@@ -919,6 +987,7 @@ ccshelf config source pin [n] [flags]
 ```text
 ccshelf config source pin 1 --ref v2026.11.0
 ccshelf config source pin 1 --branch main --yes
+ccshelf config source pin 1 --ref v2026.11.0 --offline --yes
 ```
 
 **Flags**
@@ -927,6 +996,7 @@ ccshelf config source pin 1 --branch main --yes
 |---|---|---|
 | `--branch` | `string` | the branch to track, instead of --ref |
 | `-h`, `--help` |  | help for pin |
+| `--offline` |  | do not use the network, and compare only what is cached |
 | `--ref` | `string` | the new tag or full commit id |
 | `--yes` |  | confirm the write (and a weakening change), but never accept trust |
 
@@ -984,6 +1054,8 @@ ccshelf config unset update.interval
 
 Create config.toml and your personal profiles directory. With --git-url the org data repo becomes a profile source. Pin it with --ref (a tag or a full commit id), or track a branch with --branch. A branch can move: ccshelf runs the commit you trusted, and every new commit on the branch needs your trust again. With --dir another local profiles directory becomes a source. In a terminal, running without source, account or update values starts the full setup wizard. It shows a summary and asks before writing (default no). Partial flag runs do not prompt. --yes confirms writing only, never trust. The wizard prints an equivalent flag command at the end. Nothing is fetched here. ccshelf fetches profiles from a shared source when you first use them, and they need your trust then.
 
+An existing configuration file is an error. With --if-missing it is a success when it has what the other flags name. ccshelf then writes nothing.
+
 Automatic updates are off unless you turn them on:
 
 ```text
@@ -1020,6 +1092,7 @@ ccshelf init --account-name work
 | `--force` |  | replace an existing configuration file (the previous file is kept as config.toml.bak) |
 | `--git-url` | `string` | org data repo URL to add as a git source |
 | `-h`, `--help` |  | help for init |
+| `--if-missing` |  | succeed without a write when the configuration file already exists and has what the other flags name |
 | `--path` | `string` | folder inside the repo that holds the profiles (default "profiles") |
 | `--ref` | `string` | tag or full commit id the git source is pinned to |
 | `--update-mode` | `string` | automatic update mode: off, notify or install (default: asked in the full wizard, otherwise off) |

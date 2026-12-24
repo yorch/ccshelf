@@ -40,7 +40,7 @@ func Hook(root *cobra.Command, get clicore.Provider, opt Options) {
 		return nil
 	}
 	root.PersistentPostRunE = func(cmd *cobra.Command, _ []string) error {
-		if name := topName(cmd); name != "" && !skipAll[name] && !startsClaude[name] {
+		if name := topName(cmd); name != "" && !skipAll[name] && !startsClaude[name] && cmd.Annotations[clicore.NoAutoUpdate] == "" {
 			c.auto(cmd, false)
 		}
 		return nil

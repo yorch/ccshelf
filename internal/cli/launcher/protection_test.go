@@ -1,6 +1,7 @@
 package launcher
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -171,11 +172,13 @@ func TestRepinNamesLostProtection(t *testing.T) {
 		return append([]string{"config", "source", "pin", "1", "--ref", ref}, more...)
 	}
 	t.Run("cached and less", func(t *testing.T) {
-		h, _ := setup(t)
+		h, rem := setup(t)
 		h.wantCode(2, pin(shaLess)...)
 		h.wantErr("at "+shaLess+", these plugins lose their protection: audit-logger@acme", "--yes")
 		h.mustRun(pin(shaLess, "--yes")...)
-		// The source now protects nothing, so an uncached ref needs no question.
+		// The source now protects nothing, so an unreachable ref needs no
+		// question.
+		rem.asideErr = errors.New("no route to host")
 		h.mustRun(pin("v9.0.0")...)
 	})
 	t.Run("cached and the same", func(t *testing.T) {
@@ -184,6 +187,7 @@ func TestRepinNamesLostProtection(t *testing.T) {
 	})
 	t.Run("not cached", func(t *testing.T) {
 		h, rem := setup(t)
+		rem.asideErr = errors.New("no route to host")
 		for _, args := range [][]string{
 			pin("v2.0.0"),
 			{"init", "--force", "--git-url", fakeURL, "--path", "", "--ref", "v2.0.0"},
@@ -191,6 +195,8 @@ func TestRepinNamesLostProtection(t *testing.T) {
 			h.wantCode(2, args...)
 			h.wantErr("cannot check what source 1", "at v2.0.0", "can lose their protection: audit-logger@acme")
 		}
+		// The last one was init, which never fetches.
+		h.wantErr("To fetch the new ref and compare, use: ccshelf config source pin")
 		if slices.Contains(rem.calls, "prepare") {
 			t.Error("the check used the network")
 		}

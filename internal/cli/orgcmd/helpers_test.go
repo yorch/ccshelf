@@ -83,6 +83,8 @@ type harness struct {
 	se  *bytes.Buffer
 	// catalog is the injected configured-source provider (nil: none).
 	catalog clicore.CatalogProvider
+	// setup is the injected setup check of doctor (nil: none).
+	setup clicore.SetupProvider
 }
 
 func newHarness(t *testing.T, root string) *harness {
@@ -116,7 +118,7 @@ func (h *harness) run(args ...string) result {
 	root.PersistentFlags().BoolVar(&h.g.JSON, "json", false, "")
 	root.SetOut(h.so)
 	root.SetErr(h.se)
-	root.AddCommand(CommandsWith(func() (*clicore.Context, error) { return h.env.Context(h.g, "", ""), nil }, Options{Catalog: h.catalog})...)
+	root.AddCommand(CommandsWith(func() (*clicore.Context, error) { return h.env.Context(h.g, "", ""), nil }, Options{Catalog: h.catalog, Setup: h.setup})...)
 	root.SetArgs(args)
 	err := root.ExecuteContext(context.Background())
 	ui.Report(h.se, err, ui.Mode{})

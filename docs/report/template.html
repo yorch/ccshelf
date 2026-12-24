@@ -7,45 +7,54 @@
 <style>
 /*STYLE*/
 </style>
-<script>const $=(s,r=document)=>r.querySelector(s);const cp={};const reduce=matchMedia("(prefers-reduced-motion:reduce)").matches;</script>
+<script>document.documentElement.classList.add("js");const $=(s,r=document)=>r.querySelector(s);const cp={};const reduce=matchMedia("(prefers-reduced-motion:reduce)").matches;</script>
 </head>
 <body>
+<a class="skip" href="#main">Skip to content</a>
 <div class="shell">
 <aside class="rail">
-<div class="brand"><h1>ccshelf</h1><p>Research and design notes. Claude Code 2.1.290. Generated from the Markdown in docs/ (source hash /*HASH*/).</p></div>
-<nav aria-label="Sections"><div id="tabs" role="tablist" aria-orientation="vertical"></div></nav>
+<div class="brand"><p class="name">ccshelf</p><p>Research and design notes. Claude Code 2.1.290. Generated from the Markdown in docs/ (source hash /*HASH*/).</p></div>
+<nav aria-label="Sections" id="tabs">
+/*NAV*/
+</nav>
 <div class="legend" aria-label="Confidence markers"><b>How sure we are</b><br><span class="lg gv" aria-hidden="true">&#9679;</span>verified in docs, gh or the CLI<br><span class="lg gr" aria-hidden="true">&#9680;</span>reported by a research agent<br><span class="lg gu" aria-hidden="true">&#9675;</span>unverified or inferred</div>
-<button class="themebtn" id="themebtn" type="button">Switch theme</button>
+<button class="themebtn" id="themebtn" type="button" hidden>Use dark theme</button>
 </aside>
-<main>
+<main id="main" tabindex="-1">
+<h1>ccshelf research and design notes</h1>
+<noscript><p class="callout">JavaScript is off, so this page shows all sections one after the other. The charts, the row filters and the theme button need it.</p></noscript>
 
 /*SECTIONS*/
 
 </main>
 </div>
 <script>
-const TABS=/*TABS*/;
-const tb=$("#tabs"),root=document.documentElement;
-let lastGroup="";
-TABS.forEach(t=>{if(t.group!==lastGroup){lastGroup=t.group;const g=document.createElement("div");g.className="grp";g.textContent=t.group;g.setAttribute("role","presentation");tb.appendChild(g)}
-const b=document.createElement("button");b.type="button";b.textContent=t.label;b.setAttribute("role","tab");b.id="tab-"+t.id;b.setAttribute("aria-controls",t.id);b.dataset.id=t.id;b.onclick=()=>{show(t.id);scrollTo(0,0)};tb.appendChild(b)});
-document.querySelectorAll("section").forEach(s=>{s.setAttribute("role","tabpanel");s.setAttribute("aria-labelledby","tab-"+s.id)});
-tb.addEventListener("keydown",e=>{const bs=[...tb.querySelectorAll("[role=tab]")];let i=bs.indexOf(document.activeElement);if(i<0)return;const k=e.key;if(k==="ArrowDown"||k==="ArrowRight")i=(i+1)%bs.length;else if(k==="ArrowUp"||k==="ArrowLeft")i=(i-1+bs.length)%bs.length;else if(k==="Home")i=0;else if(k==="End")i=bs.length-1;else return;e.preventDefault();bs[i].focus();show(bs[i].dataset.id)});
+const tb=$("#tabs"),root=document.documentElement,links=[...tb.querySelectorAll("a")],SITE=document.title;
 try{const t=localStorage.getItem("cp-theme");if(t)root.dataset.theme=t}catch(e){}
-$("#themebtn").onclick=()=>{const d=root.dataset.theme==="dark"||(!root.dataset.theme&&matchMedia("(prefers-color-scheme:dark)").matches);root.dataset.theme=d?"light":"dark";try{localStorage.setItem("cp-theme",root.dataset.theme)}catch(e){}};
+const tbtn=$("#themebtn"),mqd=matchMedia("(prefers-color-scheme:dark)"),dark=()=>root.dataset.theme?root.dataset.theme==="dark":mqd.matches,paint=()=>{tbtn.textContent=dark()?"Use light theme":"Use dark theme"};
+tbtn.hidden=false;paint();mqd.addEventListener("change",paint);
+tbtn.onclick=()=>{root.dataset.theme=dark()?"light":"dark";paint();try{localStorage.setItem("cp-theme",root.dataset.theme)}catch(e){}};
 document.querySelectorAll("main .V,main .R,main .U").forEach(el=>{const k=el.classList.contains("V")?"verified":el.classList.contains("R")?"reported":"unverified";el.setAttribute("role","img");el.setAttribute("aria-label",k);el.title=k});
-function toc(sec){const old=sec.querySelector(".toc");if(old)old.remove();if(sec.id==="overview")return;const hs=[...sec.querySelectorAll("h3")];if(hs.length<3)return;const n=document.createElement("nav");n.className="toc";n.setAttribute("aria-label","On this page");hs.forEach((h,i)=>{if(!h.id)h.id=sec.id+"-"+i;const a=document.createElement("a");a.href="#"+h.id;a.textContent=h.textContent;a.onclick=e=>{e.preventDefault();const p=h.closest(".pane");if(p&&!p.classList.contains("on")){const bt=sec.querySelector('[data-pane="'+p.id+'"]');if(bt)bt.click()}h.scrollIntoView({behavior:reduce?"auto":"smooth"})};n.appendChild(a)});const first=sec.querySelector("h2");first.after(n)}
-function show(id){if(!document.getElementById(id))id="overview";document.querySelectorAll("section").forEach(s=>{const on=s.id===id;s.classList.toggle("on",on);if(on)toc(s)});tb.querySelectorAll("[role=tab]").forEach(b=>{const on=b.dataset.id===id;b.setAttribute("aria-selected",on);b.tabIndex=on?0:-1;if(on&&innerWidth<=860)b.scrollIntoView({inline:"center",block:"nearest"})});try{history.replaceState(null,"","#"+id)}catch(e){}if(id==="overview"&&cp.heroPlay)cp.heroPlay()}
-window.addEventListener("hashchange",()=>show((location.hash||"#overview").slice(1)));
-// internal links between notes become tab links
-document.querySelectorAll("main a[href^='#']").forEach(a=>{const id=a.getAttribute("href").slice(1);if(TABS.some(t=>t.id===id))a.addEventListener("click",e=>{e.preventDefault();show(id);scrollTo(0,0)})});
+function toc(sec){const old=sec.querySelector(".toc");if(old)old.remove();if(sec.id==="overview")return;const hs=[...sec.querySelectorAll("h3")];if(hs.length<3)return;const n=document.createElement("nav");n.className="toc";n.setAttribute("aria-label","On this page");hs.forEach((h,i)=>{if(!h.id)h.id=sec.id+"-"+i;const a=document.createElement("a");a.href="#"+h.id;a.textContent=h.textContent;n.appendChild(a)});sec.querySelector("h2").after(n)}
+// Wide code and tables scroll sideways: give them a name and a place in the Tab order while they do.
+function scrollers(){document.querySelectorAll("section.on pre,section.on table").forEach(el=>{if(el.scrollWidth>el.clientWidth+1){const pre=el.tagName==="PRE",t=(pre?el.textContent.trim().split("\n")[0]:[...el.querySelectorAll("th")].slice(0,3).map(h=>h.textContent).join(", ")).slice(0,60);el.tabIndex=0;if(pre)el.setAttribute("role","group");el.setAttribute("aria-label",(pre?"Code":"Table")+", scrolls sideways: "+t)}else{el.removeAttribute("tabindex");el.removeAttribute("aria-label");if(el.tagName==="PRE")el.removeAttribute("role")}})}
+addEventListener("resize",scrollers);
+// Show the section that an address names: the section itself, or the one that holds the heading.
+function show(id){const el=document.getElementById(id),sec=(el&&el.closest("section"))||$("#overview");document.querySelectorAll("section").forEach(s=>s.classList.toggle("on",s===sec));toc(sec);const pane=el&&el.closest(".pane");if(pane&&!pane.classList.contains("on"))sec.querySelector('[data-pane="'+pane.id+'"]').click();
+links.forEach(a=>{const on=a.hash==="#"+sec.id;if(on){a.setAttribute("aria-current","page");document.title=a.textContent+": "+SITE;if(innerWidth<=860)a.scrollIntoView({inline:"center",block:"nearest"})}else a.removeAttribute("aria-current")});scrollers();if(sec.id==="overview"&&cp.heroPlay)cp.heroPlay()}
+const here=()=>decodeURIComponent(location.hash.slice(1));
+// Links stay links: the section is shown first, then the browser follows the address to it.
+document.addEventListener("click",e=>{const a=e.target.closest("a[href^='#']");if(a&&a.hash!=="#main"&&!(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey))show(decodeURIComponent(a.hash.slice(1)))});
+addEventListener("hashchange",()=>{if(location.hash!=="#main"){show(here());const el=document.getElementById(here());if(el)el.scrollIntoView()}});
 // row filter for long tables
 document.querySelectorAll("main table").forEach((t,ti)=>{if(t.closest("#overview"))return;const rows=[...t.tBodies[0].rows];if(rows.length<8)return;const inp=document.createElement("input");inp.type="search";inp.name="filter-"+ti;inp.placeholder="Filter rows";inp.setAttribute("aria-label","Filter table rows");inp.oninput=()=>{const q=inp.value.toLowerCase();rows.forEach(r=>{r.hidden=q&&!r.textContent.toLowerCase().includes(q)})};t.before(inp)});
 // task lists keep their state in this browser
 document.querySelectorAll("main li.task input").forEach((c,i)=>{const key="cp-task-"+(c.closest("section").id)+"-"+i;c.name=key;try{const v=localStorage.getItem(key);if(v!==null)c.checked=v==="1"}catch(e){}c.addEventListener("change",()=>{try{localStorage.setItem(key,c.checked?"1":"0")}catch(e){}})});
 // panes: one section at a time (used for the workflows)
-document.querySelectorAll("[data-chips]").forEach(box=>{const sec=box.closest("section");const btns=[...box.querySelectorAll("button")];function pick(id){btns.forEach(b=>b.classList.toggle("on",b.dataset.pane===id));sec.querySelectorAll(".pane").forEach(p=>p.classList.toggle("on",p.id===id))}btns.forEach(b=>b.onclick=()=>pick(b.dataset.pane));pick(btns[0].dataset.pane)});
-show((location.hash||"#overview").slice(1)||"overview");
+document.querySelectorAll("[data-chips]").forEach(box=>{const sec=box.closest("section");const btns=[...box.querySelectorAll("button")];function pick(id){btns.forEach(b=>b.setAttribute("aria-pressed",b.dataset.pane===id));sec.querySelectorAll(".pane").forEach(p=>p.classList.toggle("on",p.id===id));scrollers()}btns.forEach(b=>b.onclick=()=>pick(b.dataset.pane));pick(btns[0].dataset.pane)});
+show(here());
+// The section was hidden when the browser followed the address, so go there now.
+if(location.hash&&document.getElementById(here()))document.getElementById(here()).scrollIntoView();
 </script>
 </body>
 </html>

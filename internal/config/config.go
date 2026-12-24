@@ -565,7 +565,9 @@ func (c *Config) Validate() error {
 		}
 	}
 	if c.DefaultAccount != "" {
-		if _, ok := c.Accounts[c.DefaultAccount]; !ok {
+		if _, ok := c.Accounts[c.DefaultAccount]; !ok && c.DefaultAccount == ClaudeDefaultAccount {
+			add("default_account: %q is the default directory of Claude Code, which ccshelf uses when default_account is absent. Remove the key, or run: ccshelf config unset default_account", c.DefaultAccount)
+		} else if !ok {
 			add("default_account: %q is not a configured account (known: %s)", c.DefaultAccount, knownList(c.Accounts))
 		}
 	}

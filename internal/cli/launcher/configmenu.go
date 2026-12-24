@@ -40,7 +40,7 @@ func (l *launcher) configMenu(ctx context.Context, cc *clicore.Context) error {
 		case "add":
 			err = l.sourceAdd(ctx, cc, nil, &sourceAddFlags{})
 		case "pin":
-			err = l.sourcePin(ctx, cc, nil, "", "", false)
+			err = l.sourcePin(ctx, cc, nil, "", "", false, false)
 		case "rm":
 			err = l.sourceRm(ctx, cc, nil, false)
 		case "set":

@@ -19,26 +19,34 @@
   --mask:#4A5766;--chip:#1A2531;--v:#4FC3A5;--r:#E0AE55;--u:#EE8A98;--focus:#86A1FF}
 *{box-sizing:border-box}
 html{scroll-padding-top:16px}
+.skip{position:absolute;left:8px;top:-60px;z-index:10;background:var(--ink);color:var(--bg);padding:8px 12px}
+.skip:focus{top:8px}
+#main:focus{outline:none}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 var(--sans);-webkit-text-size-adjust:100%}
 :focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:3px}
 .shell{display:grid;grid-template-columns:15rem minmax(0,1fr);min-height:100vh}
 .rail{position:sticky;top:0;align-self:start;height:100vh;overflow-y:auto;padding:28px 20px 20px 24px;border-right:1px solid var(--rule);display:flex;flex-direction:column;gap:22px}
-.brand h1{margin:0;font:700 1.25rem/1.2 var(--mono);letter-spacing:-.02em}
+.brand .name{margin:0;color:var(--ink);font:700 1.25rem/1.2 var(--mono);letter-spacing:-.02em}
 .brand p{margin:6px 0 0;color:var(--muted);font-size:.85rem;line-height:1.45}
-#tabs{display:flex;flex-direction:column;gap:2px}
-#tabs button{all:unset;box-sizing:border-box;cursor:pointer;padding:7px 10px 7px 12px;border-left:2px solid transparent;color:var(--muted);font-size:.95rem;border-radius:0 4px 4px 0}
-#tabs button:hover{color:var(--ink);background:var(--chip)}
-#tabs button[aria-selected="true"]{color:var(--ink);font-weight:650;border-left-color:var(--accent);background:var(--chip)}
-#tabs button:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+#tabs ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+#tabs a{display:block;padding:7px 10px 7px 12px;border-left:2px solid transparent;color:var(--muted);font-size:.95rem;text-decoration:none;border-radius:0 4px 4px 0}
+#tabs a:hover{color:var(--ink);background:var(--chip)}
+#tabs a[aria-current]{color:var(--ink);font-weight:650;border-left-color:var(--accent);background:var(--chip)}
+#tabs a:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
 .legend{margin-top:auto;font-size:.82rem;color:var(--muted);line-height:1.7}
 .legend b{color:var(--ink);font-weight:600}
 .lg{display:inline-block;width:1.4em;font-size:.95rem;line-height:1}
 .lg.gv{color:var(--v)}.lg.gr{color:var(--r)}.lg.gu{color:var(--u)}
 .themebtn{all:unset;cursor:pointer;color:var(--muted);font-size:.85rem;padding:4px 0;border-bottom:1px solid var(--rule)}
+.themebtn[hidden]{display:none}
 .themebtn:hover{color:var(--ink)}
 .themebtn:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 main{padding:36px clamp(16px,4vw,48px) 80px;max-width:60rem;width:100%}
-section{display:none}section.on{display:block}
+h1{margin:0 0 22px;font:600 .95rem/1.3 var(--sans);color:var(--muted)}
+section{scroll-margin-top:80px}
+.js section{display:none}.js section.on{display:block}
+html:not(.js) section{margin-bottom:64px}
+html:not(.js) :is(.seg,.policy,.loadout,.count,#lcmd,.widget,.chips){display:none}
 h2{margin:0 0 6px;font:720 clamp(1.6rem,3.2vw,2.2rem)/1.15 var(--sans);letter-spacing:-.025em}
 h3{margin:34px 0 8px;font:680 1.1rem/1.3 var(--sans);letter-spacing:-.01em}
 p,li{max-width:68ch}
@@ -60,13 +68,13 @@ table{width:100%;border-collapse:collapse;border-spacing:0;font-size:.92rem;disp
 th,td{text-align:left;padding:9px 14px 9px 0;border-bottom:1px solid var(--rule);vertical-align:top}
 th{color:var(--muted);font-weight:600;white-space:nowrap;border-bottom-color:var(--ink)}
 tbody tr:hover td{background:var(--panel)}
-input[type=search],select{padding:9px 12px;border:1px solid var(--rule);border-radius:4px;background:var(--panel);color:var(--ink);font:inherit}
+input[type=search],select{padding:9px 12px;border:1px solid var(--muted);border-radius:4px;background:var(--panel);color:var(--ink);font:inherit}
 input[type=search]{width:100%;max-width:34rem;margin:6px 0 10px}
 input[type=range],input[type=checkbox]{accent-color:var(--accent)}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 12px}
 .chips button{border:1px solid var(--rule);background:transparent;color:var(--ink);padding:4px 12px;border-radius:4px;cursor:pointer;font:inherit;font-size:.86rem}
 .chips button:hover{border-color:var(--ink)}
-.chips button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chips button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 details{border-top:1px solid var(--rule);padding:10px 0}
 details:last-of-type{border-bottom:1px solid var(--rule)}
 summary{cursor:pointer;font-weight:600}
@@ -105,7 +113,7 @@ ul,ol{padding-left:22px}
   .sw::after{top:1px;left:1px;background:CanvasText}
   .plug.on .sw{border-color:Highlight;background:Highlight}
   .plug.on .sw::after{background:HighlightText}
-  .seg button[aria-checked="true"],#tabs button[aria-selected="true"]{forced-color-adjust:none;background:Highlight;color:HighlightText}
+  .seg button[aria-checked="true"],.chips button[aria-pressed="true"],#tabs a[aria-current]{forced-color-adjust:none;background:Highlight;color:HighlightText}
 }
 .count{font-size:1rem;color:var(--ink);margin:10px 0}
 .count b{font-variant-numeric:tabular-nums}
@@ -114,22 +122,26 @@ ul,ol{padding-left:22px}
   .rail{position:sticky;top:0;z-index:5;height:auto;flex-direction:row;flex-wrap:wrap;align-items:center;gap:2px 12px;padding:8px 12px 0;border-right:0;border-bottom:1px solid var(--rule);background:var(--bg);overflow:visible}
   .brand p,.legend{display:none}
   .brand{flex:1}
-  .brand h1{font-size:1rem}
+  .brand .name{font-size:1rem;display:block}
   .themebtn{order:2}
-  nav{order:3;flex-basis:100%;min-width:0;overflow-x:auto}
-  #tabs{flex-direction:row;gap:2px}
-  #tabs button{white-space:nowrap;border-left:0;border-bottom:2px solid transparent;border-radius:3px 3px 0 0;padding:6px 10px}
-  #tabs button[aria-selected="true"]{border-bottom-color:var(--accent)}
+  #tabs{order:3;flex-basis:100%;min-width:0;overflow-x:auto;display:flex;gap:2px}
+  #tabs ul{flex-direction:row}
+  #tabs a{white-space:nowrap;border-left:0;border-bottom:2px solid transparent;border-radius:3px 3px 0 0;padding:6px 10px}
+  #tabs a[aria-current]{border-bottom-color:var(--accent)}
   main{padding-top:20px}
+  html{scroll-padding-top:96px}
+  section{scroll-margin-top:0}
   th,td{min-width:8rem}
 }
+/* On a phone in landscape or a zoomed page a sticky bar would cover the focus. */
+@media (max-width:860px) and (max-height:500px){.rail{position:static}html{scroll-padding-top:16px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 
 /* generated-report additions */
 h4{margin:22px 0 6px;font:660 1rem/1.3 var(--sans)}
 h5{margin:16px 0 4px;font:650 .95rem/1.3 var(--sans)}
 .grp{margin:16px 0 4px 12px;font-size:.78rem;color:var(--muted);letter-spacing:.02em}
-.pane{display:none}.pane.on{display:block}
+.js .pane{display:none}.js .pane.on{display:block}
 .widget{border-top:2px solid var(--ink);padding:10px 0 4px;margin:14px 0}
 li.task{list-style:none;margin-left:-22px}
 li.task input{margin-right:8px}
@@ -141,18 +153,68 @@ td code,th code{white-space:normal;overflow-wrap:normal}
 section>input[type=search]{display:block}
 @media (max-width:860px){.grp{display:none}}
 .nw{white-space:nowrap}
+
+/* paper: black on white in every theme, the open section only, nothing scrolls */
+@media print{
+  :root:root:root{color-scheme:light;--bg:#fff;--panel:#fff;--ink:#000;--muted:#333;--rule:#888;--accent:#000;--accent-ink:#fff;--mask:#fff;--chip:#fff;--v:#000;--r:#000;--u:#000}
+  .shell{display:block}
+  .rail,.skip,.toc,.chips,.seg,.policy,input[type=search]{display:none}
+  main{padding:0;max-width:none}
+  pre{white-space:pre-wrap;overflow-wrap:anywhere;overflow:visible}
+  table{display:table;overflow:visible;font-size:.8rem}
+  th{white-space:normal}
+  th,td{min-width:0;overflow-wrap:anywhere}
+  tr,pre,.plug{break-inside:avoid}
+  h2,h3,h4{break-after:avoid}
+}
 </style>
-<script>const $=(s,r=document)=>r.querySelector(s);const cp={};const reduce=matchMedia("(prefers-reduced-motion:reduce)").matches;</script>
+<script>document.documentElement.classList.add("js");const $=(s,r=document)=>r.querySelector(s);const cp={};const reduce=matchMedia("(prefers-reduced-motion:reduce)").matches;</script>
 </head>
 <body>
+<a class="skip" href="#main">Skip to content</a>
 <div class="shell">
 <aside class="rail">
-<div class="brand"><h1>ccshelf</h1><p>Research and design notes. Claude Code 2.1.290. Generated from the Markdown in docs/ (source hash 9d87a199).</p></div>
-<nav aria-label="Sections"><div id="tabs" role="tablist" aria-orientation="vertical"></div></nav>
+<div class="brand"><p class="name">ccshelf</p><p>Research and design notes. Claude Code 2.1.290. Generated from the Markdown in docs/ (source hash 6b6408a5).</p></div>
+<nav aria-label="Sections" id="tabs">
+<p class="grp" id="grp-start">Start</p>
+<ul aria-labelledby="grp-start">
+<li><a href="#overview">Overview</a></li>
+<li><a href="#decisions">Decisions</a></li>
+<li><a href="#roadmap">Roadmap</a></li>
+<li><a href="#glossary">Glossary</a></li>
+</ul>
+<p class="grp" id="grp-design">Design</p>
+<ul aria-labelledby="grp-design">
+<li><a href="#architecture">Architecture</a></li>
+<li><a href="#launcher">Launcher</a></li>
+<li><a href="#profiles">Profiles</a></li>
+<li><a href="#cli">CLI</a></li>
+<li><a href="#catalog">Catalog and org repo</a></li>
+<li><a href="#security">Security</a></li>
+<li><a href="#platform">Platform</a></li>
+<li><a href="#release">Release</a></li>
+<li><a href="#update">Updating</a></li>
+<li><a href="#project">Project</a></li>
+<li><a href="#workflows">Workflows</a></li>
+</ul>
+<p class="grp" id="grp-research">Research</p>
+<ul aria-labelledby="grp-research">
+<li><a href="#context">Context</a></li>
+<li><a href="#landscape">Landscape</a></li>
+<li><a href="#options">Options and reviews</a></li>
+<li><a href="#stage0">Stage 0</a></li>
+<li><a href="#instr0">Stage 0: instructions</a></li>
+<li><a href="#style0">Stage 0: output style</a></li>
+<li><a href="#adopt">Adopt or build</a></li>
+<li><a href="#routing">Routing eval protocol</a></li>
+</ul>
+</nav>
 <div class="legend" aria-label="Confidence markers"><b>How sure we are</b><br><span class="lg gv" aria-hidden="true">&#9679;</span>verified in docs, gh or the CLI<br><span class="lg gr" aria-hidden="true">&#9680;</span>reported by a research agent<br><span class="lg gu" aria-hidden="true">&#9675;</span>unverified or inferred</div>
-<button class="themebtn" id="themebtn" type="button">Switch theme</button>
+<button class="themebtn" id="themebtn" type="button" hidden>Use dark theme</button>
 </aside>
-<main>
+<main id="main" tabindex="-1">
+<h1>ccshelf research and design notes</h1>
+<noscript><p class="callout">JavaScript is off, so this page shows all sections one after the other. The charts, the row filters and the theme button need it.</p></noscript>
 
 <section id="overview">
 <div class="hero">
@@ -199,9 +261,10 @@ draw(false);
 <li>a <strong>launcher</strong> that starts <code>claude</code> with a named profile of plugins, skills and MCP servers per terminal.</li>
 <li>a <strong>catalog</strong> that lints and publishes an org's plugin marketplace.</li>
 </ul>
-<p>The interactive report, report.html, is <strong>generated from these files</strong> by <code>build_report.py</code>. Never edit it by hand.</p>
+<p>New to ccshelf? Start with Getting started and the user guides in the table below.</p>
+<p>The repository also has <code>docs/report.html</code>, one self-contained page with these notes. It is <strong>generated from these files</strong> by build_report.py. To read it, clone the repository and open the file in a browser. Never edit it by hand.</p>
 <h3 id="overview-where-things-are">Where things are</h3>
-<table><thead><tr><th>File</th><th>What it holds</th></tr></thead><tbody>
+<table><thead><tr><th scope="col">File</th><th scope="col">What it holds</th></tr></thead><tbody>
 <tr><td><a href="#decisions">DECISIONS.md</a></td><td>The decision log: what was decided, why, with what confidence, when to revisit. Also superseded decisions and open questions</td></tr>
 <tr><td><a href="#architecture">design/architecture.md</a></td><td>Code layout of the tool repo, design principles, the Go stack</td></tr>
 <tr><td><a href="#launcher">design/launcher.md</a></td><td>How the launcher invokes <code>claude</code>, what profiles share, accounts, hazards</td></tr>
@@ -216,6 +279,12 @@ draw(false);
 <tr><td><a href="#workflows">design/workflows.md</a></td><td>Example workflows (mockups)</td></tr>
 <tr><td>../site/</td><td>The project website: a static page with a loadout demo from captured output, plus these notes published as a <code>/docs</code> section (D-35, built by <code>scripts/build_docs.py</code>). <code>scripts/check-site.sh</code> validates it. A workflow deploys it to GitHub Pages automatically on every change to <code>main</code> (D-45), see <code>site/README.md</code></td></tr>
 <tr><td>getting-started.md</td><td>Install, first profile, <code>run --install-missing</code>, org profiles and updates: a short guide for new users</td></tr>
+<tr><td>guides/join-organization.md</td><td>User guide: from a git URL to a running profile, with the trust review and updates</td></tr>
+<tr><td>guides/ccshelf-and-plugin.md</td><td>User guide: what Claude Code does itself, what ccshelf adds, and when you do not need ccshelf</td></tr>
+<tr><td>guides/scripting.md</td><td>User guide: exit codes, <code>--json</code>, trust by hash, environment variables, CI</td></tr>
+<tr><td>guides/uninstall.md</td><td>User guide: how to remove ccshelf, with the paths on each system</td></tr>
+<tr><td>guides/run-for-organization.md</td><td>Guide for maintainers: create, pin, protect, publish and release an org data repo</td></tr>
+<tr><td>guides/security-review.md</td><td>Guide for security reviewers: files, hosts, programs, controls and known limits</td></tr>
 <tr><td>reference/cli.md</td><td>The command reference, <strong>generated from the real binary</strong> (<code>scripts/gen-cli-reference.sh</code>). CI fails when it is stale <span class="V">V</span></td></tr>
 <tr><td><a href="#roadmap">design/roadmap.md</a></td><td>Phase 0 evidence, the MVP, deferred work and non-goals</td></tr>
 <tr><td><a href="#context">research/context.md</a></td><td>The two use cases and how the research was run</td></tr>
@@ -253,7 +322,7 @@ draw(false);
 <h2>Decision log</h2>
 <p>One row per decision, newest direction last. Never delete a row: when a decision changes, mark it <strong>Superseded</strong> and point to the row that replaces it. Add every new decision here, with the evidence and a trigger for revisiting it. Confidence markers: <span class="V">V</span> verified in docs, <code>gh</code> or the CLI; <span class="R">R</span> reported by a research agent and not independently re-checked; <span class="U">U</span> unverified or inferred. "User" means the decision was made by the project owner.</p>
 <h3 id="decisions-decided">Decided</h3>
-<table><thead><tr><th>ID</th><th>Date</th><th>Decision</th><th>Why and evidence</th><th>Confidence</th><th>Revisit when</th></tr></thead><tbody>
+<table><thead><tr><th scope="col">ID</th><th scope="col">Date</th><th scope="col">Decision</th><th scope="col">Why and evidence</th><th scope="col">Confidence</th><th scope="col">Revisit when</th></tr></thead><tbody>
 <tr><td class="nw">D-01</td><td class="nw">2026-10-06</td><td>One project with two parts: a <strong>launcher</strong> (per-terminal profiles of plugins, skills and MCP servers) and a <strong>catalog</strong> (discoverability over an org's git marketplace), same priority.</td><td>User decision. The review round called the shared <code>core/</code> thin (about 200 lines of parsing) and the "profile = bundle" bridge unproven; the parts were therefore sequenced behind evidence (D-19), and the bridge was reopened (D-17).</td><td>User; bridge <span class="U">U</span></td><td>After Phase 0, or if a track is cut</td></tr>
 <tr><td class="nw">D-02</td><td class="nw">2026-10-06</td><td>Core launcher mechanism: a generated <code>--settings</code> file that masks plugins (<code>enabledPlugins: false</code>), hides standalone skills (<code>skillOverrides</code>), connectors and MCP servers (<code>disableClaudeAiConnectors</code>, <code>deniedMcpServers</code>), then starts <code>claude</code>. Nothing shared is written.</td><td>Masking per key confirmed in Stage 0 <span class="R">R</span>; settings keys documented as valid in any file <span class="V">V</span>; reviewers confirmed in their experiments <span class="R">R</span>. Aliases cover most of this (adversary estimate 80-90% <span class="R">R</span>); the unserved parts are default-deny, composition and the catalog.</td><td><span class="R">R</span></td><td>A native allowlist or default-deny <code>enabledPlugins</code>, or a task-scoped profiles feature in Claude Code</td></tr>
 <tr><td class="nw">D-03</td><td class="nw">2026-10-06</td><td>Implementation language <strong>Go</strong>, one module and one binary with packages <code>core</code>, <code>profiles</code>, <code>catalog</code>.</td><td>User confirmed. Single static binary, trivial cross-compile, fast launcher startup, good process handling.</td><td>User</td><td>If the maintainers' skills differ</td></tr>
@@ -335,9 +404,17 @@ draw(false);
 <tr><td class="nw">D-79</td><td class="nw">2026-12-24</td><td><strong>Amends D-66: <code>catalog init</code> pins again a workflow that differs from the generator only in the pin, the runner label or the branch.</strong> It also recognizes the unedited workflows of earlier releases. It reports each pin that it keeps.</td><td>The second pin printed "nothing to do" and kept the old pin (reproduced). Tests: <code>internal/scaffold/repin_test.go</code>.</td><td>High</td><td>The templates change often</td></tr>
 <tr><td class="nw">D-80</td><td class="nw">2026-12-24</td><td><strong>Amends D-70: <code>on_blocked</code> also covers MCP servers and marketplaces that managed policy blocks.</strong> <code>run</code> and <code>doctor</code> use one evaluation. When ccshelf cannot decide, it only warns.</td><td>The official docs <span class="V">V</span> say that Claude Code checks installed marketplace plugins again at session start. Tested with the fake <code>claude</code> only.</td><td>Medium</td><td>Claude Code changes the matching rules or the listing format</td></tr>
 <tr><td class="nw">D-81</td><td class="nw">2026-12-24</td><td><strong>The catalog shows the install command of each plugin, but no address for <code>marketplace add</code>.</strong></td><td>The catalog data does not hold the address of the marketplace.</td><td>High</td><td>The org config gains the address</td></tr>
+<tr><td class="nw">D-82</td><td class="nw">2026-12-24</td><td><strong>Amends D-74 (user decision): <code>config source pin</code> fetches the new ref and compares the protect lists.</strong> It also fetches the old ref when that is not cached. It asks only when protection is lost, or when it cannot compare the lists. A ref that does not exist on the remote is an error, also with <code>--yes</code>. When the fetch fails, it warns and uses only the cache. <code>--offline</code> skips the network.</td><td>An uncached ref always asked, so users learned to ignore the question. A mistyped tag was accepted (reproduced).</td><td>High</td><td>The fetch time or its failures disrupt scripts</td></tr>
+<tr><td class="nw">D-83</td><td class="nw">2026-12-24</td><td><strong>Outside an org data repo, <code>doctor</code> checks the setup of the machine.</strong> The check is read only and offline, and it uses the policy code of <code>run</code>. <code>--setup</code> selects it anywhere. The exit code is 3 for a policy block, 1 for errors and 0 otherwise.</td><td><code>doctor</code> exited 1 for every org member, and <code>doctor --policy</code> found nothing while <code>run</code> exited 3 (reproduced). Test: <code>TestDoctorSetupAgreesWithRunAboutPolicy</code>.</td><td>High</td><td>Users expect <code>doctor</code> to refresh sources</td></tr>
+<tr><td class="nw">D-84</td><td class="nw">2026-12-24</td><td><strong>The account name <code>claude-default</code> selects the default directory of Claude Code.</strong> An existing account with that name wins. An empty <code>--account</code> is an error (exit 2).</td><td>With <code>default_account</code> set, no flag could select the original login, and <code>--account ""</code> was ignored (reproduced).</td><td>High</td><td>Claude Code gets a name for its default directory</td></tr>
+<tr><td class="nw">D-85</td><td class="nw">2026-12-24</td><td><strong>With <code>--json</code>, each command that writes gives a result document, and an error document carries <code>warnings</code> and <code>notices</code>.</strong> The change only adds fields.</td><td>Several commands printed nothing or plain text on stdout, and mixed warnings made the error document impossible to parse (reproduced).</td><td>High</td><td>A second version of the envelope</td></tr>
+<tr><td class="nw">D-86</td><td class="nw">2026-12-24</td><td><strong><code>--if-missing</code> succeeds only when the request already holds.</strong> <code>init</code>, <code>new</code> and <code>config source add</code> have it. It never changes something that differs.</td><td>A setup script could not run twice without hiding real errors (persona finding).</td><td>High</td><td>Users ask for an update option</td></tr>
+<tr><td class="nw">D-87</td><td class="nw">2026-12-24</td><td><strong>A declined prompt exits 1 without an <code>error:</code> line. Esc and Ctrl-C keep exit 130.</strong></td><td>Users read <code>error: ... not written</code> as a failure (persona finding).</td><td>High</td><td>Scripts need a separate code</td></tr>
+<tr><td class="nw">D-88</td><td class="nw">2026-12-24</td><td><strong>An offline fallback never records trust.</strong> When the remote of a source is not reachable and <code>run</code> uses an older cached commit, ccshelf does not write the configured ref into the lockfile and does not ask for trust. <code>doctor</code> says that the commit can be another version.</td><td>One offline run after a new pin recorded the new tag with the old commit. Every later run then used the old version without a message (reproduced, also in v0.11.2). Test: <code>TestOfflineFallbackNeverRecordsTheNewRef</code>.</td><td>High</td><td>Users need to accept trust offline</td></tr>
+<tr><td class="nw">D-89</td><td class="nw">2026-12-24</td><td><strong><code>ls --refresh</code> exits 1 when it cannot refresh or read a source.</strong> It still prints the list. Plain <code>ls</code>, <code>show</code> and <code>dry-run</code> keep exit 0. <code>config source ls --json</code> adds a <code>state</code> for each source, without a network.</td><td>A setup script succeeded with an unreachable source, so the machine had no protection from it (persona finding, reproduced).</td><td>High</td><td>Scripts need a stale cache to count as success</td></tr>
 </tbody></table>
 <h3 id="decisions-superseded-or-corrected">Superseded or corrected</h3>
-<table><thead><tr><th>ID</th><th>Was</th><th>Replaced by</th></tr></thead><tbody>
+<table><thead><tr><th scope="col">ID</th><th scope="col">Was</th><th scope="col">Replaced by</th></tr></thead><tbody>
 <tr><td class="nw">S-01</td><td>Build both tracks in parallel, shared <code>core/</code> first</td><td class="nw">D-19</td></tr>
 <tr><td class="nw">S-02</td><td><code>plugin</code> source as the default for org profiles</td><td class="nw">D-13</td></tr>
 <tr><td class="nw">S-03</td><td>Connectors can only be hidden with <code>--strict-mcp-config</code>, which sideload policy can block</td><td>D-02 and D-14 (settings keys)</td></tr>
@@ -351,7 +428,7 @@ draw(false);
 <tr><td class="nw">S-11</td><td>A later <code>off</code> or <code>exclude</code> beats an earlier include</td><td>Sticky exclusion: <code>plugins.exclude</code> beats a plugin include and <code>skills.off</code> beats <code>skills.name_only</code> at any level of the chain (<a href="#profiles">profiles.md</a>, <code>internal/profile/doc.go</code>)</td></tr>
 </tbody></table>
 <h3 id="decisions-open">Open</h3>
-<table><thead><tr><th>ID</th><th>Question</th><th>Where it is tracked</th></tr></thead><tbody>
+<table><thead><tr><th scope="col">ID</th><th scope="col">Question</th><th scope="col">Where it is tracked</th></tr></thead><tbody>
 <tr><td class="nw">O-01</td><td>Which managed-settings keys does the org actually set? Answerable by <code>doctor --policy</code> on a managed machine once built.</td><td><a href="#security">security.md</a></td></tr>
 <tr><td class="nw">O-02</td><td>Minimum supported GHE Server version for the workflows; Pages visibility on GHE Server.</td><td><a href="#platform">platform.md</a></td></tr>
 <tr><td class="nw">O-03</td><td>Is <code>core/</code> a public Go library or internal packages? Leaning internal, no API promise.</td><td><a href="#architecture">architecture.md</a></td></tr>
@@ -413,7 +490,7 @@ draw(false);
 <h3 id="roadmap-kill-and-obsolescence-criteria-phase-0-6-written-2026-10-06">Kill and obsolescence criteria (Phase 0.6, written 2026-10-06)</h3>
 <p>Written down before the evidence is in, so that stopping or shrinking is a decision made against a rule and not against sunk cost. "Stop" means archive the launcher and keep nothing but a documented recipe. "Shrink" means keep the smaller part that still earns its place (usually the catalog). Each trigger names how to check it. Claims about what Claude Code does today are <span class="V">V</span> only where <a href="#stage0">stage0.md</a> verified them. Everything about future releases is <span class="U">U</span>.</p>
 <h4 id="roadmap-a-the-launcher-stops-being-worth-building-stop-or-shrink-to-an-alias-recipe">A. The launcher stops being worth building (stop or shrink to an alias recipe)</h4>
-<table><thead><tr><th>#</th><th>Condition</th><th>How to check</th><th>Action</th></tr></thead><tbody>
+<table><thead><tr><th scope="col">#</th><th scope="col">Condition</th><th scope="col">How to check</th><th scope="col">Action</th></tr></thead><tbody>
 <tr><td>K1</td><td>The routing eval fails its fixed criterion (<a href="#routing">routing-eval-protocol.md</a> section 5)</td><td><code>run_eval.py analyze</code> verdict on the org's frozen prompt set</td><td>Stop the launcher as a product. Keep <code>dry-run</code> as a documented alias recipe</td></tr>
 <tr><td>K2</td><td>Claude Code ships a native allowlist or default-deny plugin mode (for example an "only these plugins" setting, or <code>enabledPlugins</code> with a deny-by-default switch)</td><td>Release notes and the settings reference for the words <code>allowlist</code>, <code>only</code>, <code>default deny</code>, <code>strict</code> near <code>enabledPlugins</code> or <code>plugins</code>. <code>claude --help</code> for a new <code>--plugins</code> or <code>--enable-plugin</code> style flag</td><td>Shrink: the launcher becomes a profile-to-settings generator, or stops if the native setting covers shared profiles</td></tr>
 <tr><td>K3</td><td>Claude Code ships native named, task-scoped profiles (a per-session choice of plugin, skill and MCP sets with inheritance). Not the account-profile request in anthropics/claude-code #91770</td><td><code>claude --help</code> and <code>claude config</code>/<code>/config</code> for <code>profile</code>, release notes for <code>profile</code>, and the open issues listed in <a href="#landscape">landscape.md</a></td><td>Stop the launcher. Migrate org profiles to the native format and keep the catalog</td></tr>
@@ -422,12 +499,12 @@ draw(false);
 <tr><td>K6</td><td>An existing tool covers the gaps found in <a href="#adopt">adopt-or-build.md</a>: default-deny masking on one shared store, managed-policy awareness, trusted shared profiles</td><td>Re-run the evaluation when a tool above 100 stars or an org-backed tool appears. Run <code>gh search repos</code> for the topic quarterly</td><td>Contribute or adopt (D-33 revisit)</td></tr>
 </tbody></table>
 <h4 id="roadmap-b-the-catalog-stops-being-worth-building">B. The catalog stops being worth building</h4>
-<table><thead><tr><th>#</th><th>Condition</th><th>How to check</th><th>Action</th></tr></thead><tbody>
+<table><thead><tr><th scope="col">#</th><th scope="col">Condition</th><th scope="col">How to check</th><th scope="col">Action</th></tr></thead><tbody>
 <tr><td>K7</td><td>Claude Code ships a native org-level catalog: faceted <code>/plugin</code> Discover over a private marketplace, with owner, status and when-to-use fields shown to users</td><td>Release notes for <code>/plugin</code> Discover, <code>marketplace.json</code> schema additions (<code>owner</code>, <code>status</code>, <code>relevance</code>, <code>tags</code>), plugin docs diff</td><td>Shrink to <code>lint</code> only, or stop if the native view needs no sidecar</td></tr>
 <tr><td>K8</td><td>Nobody reads <code>CATALOG.md</code>: no more than 5 views or searches per week after 3 months, measured where the org can see it (page views or <code>search</code> calls in an opted-in pilot, never telemetry in the tool, see AGENTS.md)</td><td>The org's own repository traffic or an agreed survey</td><td>Drop the static site and <code>recommend</code>. Keep <code>lint</code></td></tr>
 </tbody></table>
 <h4 id="roadmap-c-adoption-and-maintenance-applies-to-the-whole-project">C. Adoption and maintenance (applies to the whole project)</h4>
-<table><thead><tr><th>#</th><th>Condition</th><th>How to check</th><th>Action</th></tr></thead><tbody>
+<table><thead><tr><th scope="col">#</th><th scope="col">Condition</th><th scope="col">How to check</th><th scope="col">Action</th></tr></thead><tbody>
 <tr><td>K9</td><td>Adoption: fewer than 5 people or teams use it weekly after 3 months of the first internal release, or fewer than 3 outside users or issues after 6 months of a public release</td><td>The org's own survey. GitHub stars, issues and releases downloads for the public repo</td><td>Move to maintenance only (security fixes), then archive at the next review</td></tr>
 <tr><td>K10</td><td>Maintenance burden: more than 25% of merged changes in two consecutive quarters are fixes for Claude Code changes (not our features), or the nightly smoke test is red for more than 14 days</td><td><code>git log</code> classification and the Actions history</td><td>Shrink scope (drop the least used command group) or stop</td></tr>
 <tr><td>K11</td><td>Security: an SR1 to SR5 weakness that cannot be fixed without removing a feature, or a security report unanswered for 30 days</td><td>The security policy and issue tracker</td><td>Remove the feature. If the core is affected, stop</td></tr>
@@ -490,7 +567,7 @@ draw(false);
 <section id="glossary">
 <h2>Glossary</h2>
 <p>Every document and the report use these terms the same way.</p>
-<table><thead><tr><th>Term</th><th>Meaning</th></tr></thead><tbody>
+<table><thead><tr><th scope="col">Term</th><th scope="col">Meaning</th></tr></thead><tbody>
 <tr><td><strong>Profile</strong></td><td>A named recipe (<code>profiles/&lt;name&gt;.toml</code>) saying which plugins, standalone skills and MCP servers are active for one Claude Code session, plus session defaults. Started with <code>ccshelf run &lt;name&gt;</code>. It filters what is already installed. It is not an identity or security boundary. Part of the <strong>launcher</strong> (use case 1).</td></tr>
 <tr><td><strong>Output style</strong></td><td>The Claude Code setting <code>outputStyle</code>. A profile sets it with <code>session.output_style</code>. It changes the role, tone and format of the main conversation. See <a href="#profiles">profiles.md</a> and <a href="#style0">output-style-stage0.md</a>.</td></tr>
 <tr><td><strong>Instructions</strong></td><td>CLAUDE.md-style text of a profile, from the files in its <code>[instructions]</code> table. The launcher joins the files into one generated <code>CLAUDE.md</code> in an added directory. Claude Code loads it for the main conversation and for subagents that load CLAUDE.md files. It is not the system prompt. See <a href="#profiles">profiles.md</a> and <a href="#instr0">instructions-stage0.md</a>.</td></tr>
@@ -503,6 +580,15 @@ draw(false);
 <tr><td><strong>Account</strong></td><td>A Claude Code identity and data directory (a separate <code>CLAUDE_CONFIG_DIR</code>). An independent axis from profiles: a profile chooses what is active, an account chooses who you are.</td></tr>
 <tr><td><strong>Profile source</strong></td><td>Where profile files come from: <code>dir</code>, <code>git</code> or <code>plugin</code>. Config key <code>[[sources]]</code> in the user's <code>config.toml</code>.</td></tr>
 <tr><td><strong>Masking</strong></td><td>Setting <code>enabledPlugins: false</code> (per plugin) in a generated <code>--settings</code> file for every installed plugin the profile doesn't list.</td></tr>
+<tr><td><strong>Closure</strong></td><td>Everything that a profile resolves to: the profile, its parents, its plugins, the definitions of its MCP servers, the full text of its prompts, the protected plugins and the source commit. The <strong>closure hash</strong> is one number for all of it. If anything changes, the hash changes.</td></tr>
+<tr><td><strong>Trust</strong></td><td>Your recorded decision that one closure hash may run. <code>ccshelf trust &lt;profile&gt;</code> shows the review and asks. Personal profiles that extend no shared profile need none.</td></tr>
+<tr><td><strong>Risky</strong></td><td>The mark on an item of a closure that can run code or change what the model does, for example a plugin, an MCP server or a prompt. It tells you what to read first. It does not mean that the item is bad.</td></tr>
+<tr><td><strong>Masked</strong></td><td>Turned off for one session by a profile. A masked plugin stays installed. See Masking.</td></tr>
+<tr><td><strong>Protected plugin</strong></td><td>A plugin that the org data repo lists in <code>[protect]</code>. No profile can mask it. It is a guard against mistakes, not enforcement.</td></tr>
+<tr><td><strong>Managed policy</strong></td><td>The settings of Claude Code that an administrator controls. ccshelf reads them and never bypasses them.</td></tr>
+<tr><td><strong>Sideload</strong></td><td>To load a plugin or MCP server for one session with a command-line flag of Claude Code, such as <code>--plugin-dir</code> or <code>--mcp-config</code>, and not from a marketplace. Managed policy can block these flags.</td></tr>
+<tr><td><strong>Pin</strong></td><td>The tag or commit (<code>ref</code>) that a git profile source stays at until you move it.</td></tr>
+<tr><td><strong>Registry</strong></td><td>The file <code>mcp/registry.toml</code> with the definitions of the MCP servers that profiles name.</td></tr>
 <tr><td><strong>Capability</strong></td><td>One thing the launcher needs from Claude Code (settings masking, strict MCP config, <code>--plugin-dir</code>, ...). It probes each one and degrades per feature when managed policy blocks it.</td></tr>
 <tr><td><strong>Launcher, <code>core</code>, catalog (modules)</strong></td><td>The parts of the tool: the launcher, the catalog and the code they share. They are not three directories. All are packages under <code>internal/</code> (see <a href="#architecture">design/architecture.md</a>). <code>core</code> is the design name for the shared code.</td></tr>
 </tbody></table>
@@ -561,7 +647,7 @@ draw(false);
 <ul>
 <li><code>claude plugin list --json</code> for installed plugin ids, install paths and scopes.</li>
 <li>Managed-settings files and other policy signals.</li>
-<li>Report profile plugins that aren't installed, with the <code>ccshelf run --install-missing</code> command. When <code>claude plugin marketplace list --json</code> does not list the marketplace, first print the <code>/plugin marketplace add</code> command. It has the URL of a configured git source only when the <code>.claude-plugin/marketplace.json</code> of that source has the name of the marketplace. Otherwise the message says to ask for the source. ccshelf never adds a marketplace. Never install silently. With <code>run --install-missing[=id,id]</code> (D-65), print the install commands, ask (or take <code>--yes</code>), then run <code>claude plugin install --scope user &lt;id&gt;</code> for each plugin whose marketplace is already added. The policy check comes first: ccshelf does not install a plugin that managed policy blocks, and installs nothing when policy stops the launch.</li>
+<li>Report profile plugins that aren't installed, with the <code>ccshelf run --install-missing</code> command. When <code>claude plugin marketplace list --json</code> does not list the marketplace, first print the <code>/plugin marketplace add</code> command. It has the URL of a configured git source only when the <code>.claude-plugin/marketplace.json</code> of that source has the name of the marketplace. Otherwise the message says to ask for the source. ccshelf never adds a marketplace. Never install silently. With <code>run --install-missing[=id,id]</code> (D-65), print the install commands, ask (or take <code>--yes</code>), then run <code>claude plugin install --scope user &lt;id&gt;</code> for each plugin whose marketplace is already added. The policy check comes first: ccshelf does not install a plugin that managed policy blocks, and installs nothing when policy stops the launch. When the local copy of the marketplace does not list the plugin, do not offer an install. Suggest the nearest name instead (<a href="#profiles">profiles.md</a>, "Names that look wrong").</li>
 </ul></li>
 <li><strong>Compile into generated files</strong>:
 <ul>
@@ -597,7 +683,7 @@ draw(false);
 <p>What breaks if Claude Code changes: the design depends on <code>--settings</code> honoring <code>enabledPlugins</code>, <code>skillOverrides</code>, <code>disableClaudeAiConnectors</code> and <code>deniedMcpServers</code>, and on <code>claude plugin list --json</code>. ccshelf does not read the Claude Code version and does not gate a feature on it. Run the real-<code>claude</code> init-event test against new releases.</p>
 <h3 id="launcher-2-what-is-shared-between-profiles">2. What is shared between profiles</h3>
 <p>Without an account (section 3), the launcher never sets <code>CLAUDE_CONFIG_DIR</code>, so all profiles use the same <code>~/.claude</code> and <code>~/.claude.json</code>. Profiles in one account share the rows below. Auth and parallel runs were tested. The rest is inferred from how <code>CLAUDE_CONFIG_DIR</code> is documented.</p>
-<table><thead><tr><th>Thing</th><th>Shared?</th><th>Notes</th></tr></thead><tbody>
+<table><thead><tr><th scope="col">Thing</th><th scope="col">Shared?</th><th scope="col">Notes</th></tr></thead><tbody>
 <tr><td>Auth (login)</td><td>Yes</td><td>Tested: OAuth works with the flags used. Log in once.</td></tr>
 <tr><td>Projects and folder trust</td><td>Yes</td><td>Common per-project state in <code>~/.claude.json</code>.</td></tr>
 <tr><td>Session history</td><td>Yes, mixed</td><td>Transcripts are per project, not tagged by profile. <code>/resume</code> lists sessions from all profiles. Resuming under a different profile loads that session with different plugins (untested).</td></tr>
@@ -643,6 +729,13 @@ config_dir = "~/.claude-personal"</code></pre>
 <li><code>default_account</code> in <code>config.toml</code>.</li>
 <li>None: Claude Code's default directory. ccshelf does not set the variable.</li>
 </ol>
+<p><strong>The name <code>claude-default</code> is reserved</strong> for Claude Code's default directory, which holds the original login. It works for <code>--account</code> and for the <code>account</code> field of a profile, so that login stays reachable when <code>default_account</code> names another account. Its rules:</p>
+<ul>
+<li>ccshelf never sets the variable for it, because Claude Code keeps the login and <code>.claude.json</code> in another place when the variable is set, also when it names <code>~/.claude</code>. When <code>--account claude-default</code> replaces an existing <code>CLAUDE_CONFIG_DIR</code>, ccshelf removes the variable from the environment of the child. <code>dry-run</code> prints <code>env -u CLAUDE_CONFIG_DIR</code> (<code>unset_env</code> in JSON).</li>
+<li>It cannot be the value of <code>default_account</code>. Unset <code>default_account</code> instead.</li>
+<li>An account that a configuration already has under this name wins, so an older configuration keeps its meaning. <code>account add</code> refuses the name for a new account.</li>
+</ul>
+<p>An empty <code>--account ""</code> is a usage error (exit 2). It never means "no account", because an unset shell variable would then choose a login without a word.</p>
 <p><code>--account</code> is a global flag, so every command accepts it. The launcher commands that open the profile sources (<code>ls</code>, <code>show</code>, <code>diff</code>, <code>edit</code>, <code>new</code>, <code>trust</code>, <code>shell-init</code>, <code>dry-run</code> and <code>run</code>) resolve the account in this order. Their <code>claude plugin list</code> calls run under that account. <code>doctor --installed</code> also resolves the account in this order, without step 3, because no profile applies. It prints the same warnings and runs <code>claude plugin list</code> under that account. Before it reads the profile, <code>run</code> uses the flag, the environment or <code>default_account</code>. Then it applies the profile's <code>account</code> field. A <code>plugin</code> profile source is read before that step. If the profile then selects another account, <code>run</code> refuses with exit 2 and tells you to pass <code>--account</code> explicitly. An unknown account name is a usage error (exit 2) that lists the known names. <code>dry-run</code> puts the variable in the command that it prints. The equivalent command that ccshelf prints after a prompt keeps <code>--account</code>.</p>
 <h4 id="launcher-managing-accounts">Managing accounts</h4>
 <ul>
@@ -653,7 +746,7 @@ config_dir = "~/.claude-personal"</code></pre>
 <li>It creates the directory with mode 0700 and saves the account in <code>config.toml</code>. <code>--default</code> also sets <code>default_account</code>.</li>
 <li>It prints the one-time steps that you run yourself: start <code>claude</code> with the variable set, <code>/login</code>, then the marketplace adds (<code>--marketplace</code>, repeatable) and plugin installs (<code>--plugin name@marketplace</code>, repeatable) inside the account.</li>
 </ol></li>
-<li><strong><code>ccshelf account ls</code></strong> lists the accounts and marks the default.</li>
+<li><strong><code>ccshelf account ls</code></strong> lists the accounts and marks the default. When there is at least one account, it also lists <code>claude-default</code> (<code>builtin</code> in JSON).</li>
 <li><strong><code>ccshelf account rm &lt;name&gt;</code></strong> removes the account from <code>config.toml</code>. When it was the default, <code>default_account</code> becomes unset. The directory, with its login, plugins and history, is never deleted.</li>
 <li><strong><code>ccshelf init --account-name &lt;name&gt;</code></strong> (with <code>--account-dir</code>) adds an account during setup. The <code>init</code> wizard also offers one.</li>
 <li><strong><code>ccshelf config set default_account &lt;name&gt;</code></strong> changes the default. You can change the accounts themselves only with <code>account add</code>, <code>account rm</code> or <code>config edit</code> (see <a href="#cli">cli.md</a>).</li>
@@ -690,8 +783,8 @@ config_dir = "~/.claude-personal"</code></pre>
 <h2>Profiles: sources, sharing and the manifest</h2>
 <p>Where profile files come from, how shared profiles are trusted, and the manifest format.</p>
 <h3 id="profiles-profile-sources-and-sharing">Profile sources and sharing</h3>
-<p>Claude Code has no native concept of a profile repo. Marketplaces distribute plugins. A bundle plugin distributes "which plugins go together" but not the activation side (masking, MCP server definitions, skill overrides, session defaults). Profile files need their own distribution path. Design proposal:</p>
-<table><thead><tr><th>Source type</th><th>How it works</th><th>Notes</th></tr></thead><tbody>
+<p>Claude Code has no native concept of a profile repo. Marketplaces distribute plugins. A bundle plugin distributes "which plugins go together" but not the activation side (masking, MCP server definitions, skill overrides, session defaults). Profile files need their own distribution path. All three source types are implemented:</p>
+<table><thead><tr><th scope="col">Source type</th><th scope="col">How it works</th><th scope="col">Notes</th></tr></thead><tbody>
 <tr><td><code>plugin</code> (implemented, but newer than <code>dir</code> and <code>git</code>)</td><td>The marketplace publishes a data-only plugin (e.g. <code>org-profiles@acme</code>) containing <code>profiles/*.toml</code>. The launcher locates it via <code>claude plugin list --json</code> (install path) and binds it to the real marketplace source reported by <code>claude plugin marketplace list --json</code> <span class="V">V</span>. The source is part of the trust key, so a different marketplace needs trust again. A <code>marketplace</code> value in the config makes a mismatch an error. Other source kinds than github, git and directory in that list are <span class="U">U</span>.</td><td>Reuses native auth, version pinning, <code>autoUpdate</code> and <code>strictKnownMarketplaces</code>. There is no second fetch path for IT to approve. The plugin must be installed, and the launcher must never mask it. Profile versions follow the plugin version.</td></tr>
 <tr><td><code>git</code></td><td>The launcher clones/pulls a repo into <code>~/.cache/ccshelf/&lt;name&gt;</code> at a pinned <code>ref</code>.</td><td>Works for a profiles-only repo. Adds an auth and fetch path of its own.</td></tr>
 <tr><td><code>dir</code></td><td>A local directory, e.g. <code>~/.config/ccshelf/profiles/</code> (personal) or <code>.ccshelf/profiles/</code> in a project repo (per-project defaults).</td><td>Always available.</td></tr>
@@ -764,12 +857,17 @@ on_change = "prompt"          # prompt | fail. What to do when the resolved clos
 <ul>
 <li><strong>Creation does not grant trust.</strong> Writing a project profile never enables project profiles, writes a trust record or changes configuration. The file stays inert until <code>trust.trust_project_profiles = true</code> is set and the folder is reviewed with <code>ccshelf trust --project</code>. The command prints that sequence. It also warns when the file would land in the home directory, which the runtime does not discover as a project.</li>
 <li><strong>Validation before the write.</strong> <code>ccshelf new</code> resolves the candidate in memory through the ordinary origin, parent, MCP and project-restriction rules. It reports a missing parent, an unknown MCP server, a restricted inherited value or a schema violation, and then writes nothing.</li>
+<li><strong>Names that look wrong.</strong> <code>new</code> and <code>edit</code> warn about a plugin that is not installed when no marketplace of the user lists it, and about a skill in <code>[skills]</code> that ccshelf does not find. They suggest the nearest name (at most a quarter of the characters differ, 1 to 3 edits). It is never an error, because the user can install the plugin or the skill later.
+<ul>
+<li>ccshelf reads only the installed plugins, the local copies of the added marketplaces, and the <code>skills</code> and <code>commands</code> folders of the account and the project. When it cannot read one of them, it says nothing about it.</li>
+<li><code>run</code> and <code>doctor</code> check the plugins in the same way. They never advise an install of a plugin that its marketplace does not list. <code>run</code> also checks the skills, but it warns only when a similar name exists. A name that ccshelf does not find can be a skill that Claude Code includes, or one that only some users of a shared profile have.</li>
+</ul></li>
 <li><strong>Exclusive, confined writes.</strong> The file is created 0600 inside newly created 0700 directories below an opened-directory anchor that refuses symlinks and replacement ancestors. An existing file is never replaced. A project destination must be a plain directory chain. The personal config root may be reached through symlinks (a dotfiles-managed config directory), as the reader allows. The <code>profiles</code> directory below it must be a plain directory, as the reader also requires. The writer resolves the root and refuses a symlink at or below it. An uninspectable namespace (a symlinked <code>.ccshelf</code>, an unsafe <code>.git</code> marker) only narrows the collision evidence: user creation proceeds with a warning, while project creation still fails closed.</li>
 <li><strong>Collision and outage policy.</strong> Creation refuses a name that already exists in an accessible personal, local or shared namespace, or in the intended project namespace, because it would shadow it. It never fetches to check a name, inspecting only verified cached git checkouts. If it cannot prove the name is free (an unavailable git source, or a plugin source with no offline namespace cache), project creation fails closed and names the preparation paths. User creation still succeeds and reports the unavailable source. This is stricter creation behavior only. The runtime resolver's existing shadow rules are unchanged.</li>
 </ul>
 <p>A full wizard (no content flags) asks for the location unless <code>--scope</code> was given, and ends in the default-no <code>Create this profile? (does not grant trust)</code> confirmation. <code>--yes</code> answers that question alone. See <a href="#cli">cli.md</a>, "Wizards and write confirmations".</p>
-<h3 id="profiles-manifest-sketch-profiles-frontend-toml">Manifest sketch (<code>profiles/frontend.toml</code>)</h3>
-<p>A design proposal. Field names are not final. See <a href="#workflows">workflows.md</a> for how it is used.</p>
+<h3 id="profiles-manifest-format-profiles-frontend-toml">Manifest format (<code>profiles/frontend.toml</code>)</h3>
+<p>This format is implemented. The closed schema profile.schema.json lists every field, and ccshelf refuses an unknown field. The example is fictional. See <a href="#workflows">workflows.md</a> for how it is used.</p>
 <pre><code># One file per profile. The file name must match `name`.
 
 # ---- Identity (shown in `ls`, `search`, and the catalog page) ----
@@ -785,7 +883,8 @@ superseded_by = ""            # Only when deprecated: the name of the replacemen
 # ---- Account (optional; see launcher.md) ----
 account = ""                  # Default account (separate CLAUDE_CONFIG_DIR) for this profile. Precedence:
                               # --account flag, then this field, then config default_account, then
-                              # Claude Code's default dir. Empty = the default dir.
+                              # Claude Code's default dir. Empty = no choice here. "claude-default" =
+                              # Claude Code's default dir, also when default_account is set.
 
 # ---- Composition ----
 extends = ["base"]            # Parent profiles, applied in order. Lists are unioned; an `exclude` or
@@ -816,6 +915,8 @@ name_only = ["docs-writer"]   # Name stays visible, description dropped (smaller
 [mcp]
 servers = ["figma"]           # Names resolved from an MCP registry file (shared or personal);
                               # these become the per-session --mcp-config.
+                              # A personal profile uses mcp/registry.toml next to your config.toml. ccshelf
+                              # does not read the servers that you added to Claude Code itself.
 claudeai_connectors = "none"  # none | keep. "none" writes disableClaudeAiConnectors: true into the generated
                               # settings (valid under sideload policy; connectors ignore enabledPlugins).
 strict = true                 # Only the servers above load: every other known MCP server is added to
@@ -874,7 +975,7 @@ on_blocked = "warn"           # warn | fail. What to do when org policy blocks s
 <li><code>show</code> prints the value, <code>show --json</code> has it as <code>session.output_style</code>, and <code>diff</code> compares it.</li>
 </ul>
 <p>Compare the three channels that change what the model is told:</p>
-<table><thead><tr><th>Key</th><th>What it changes</th><th>Reaches</th><th>Merge along <code>extends</code></th></tr></thead><tbody>
+<table><thead><tr><th scope="col">Key</th><th scope="col">What it changes</th><th scope="col">Reaches</th><th scope="col">Merge along <code>extends</code></th></tr></thead><tbody>
 <tr><td><code>session.output_style</code></td><td>Role, tone and format. A custom style can drop the coding instructions of the system prompt.</td><td>Main conversation and forks</td><td>Child replaces parent</td></tr>
 <tr><td><code>session.append_system_prompt_file</code></td><td>Appends one file to the system prompt.</td><td>Main conversation only</td><td>Child replaces parent</td></tr>
 <tr><td><code>[instructions]</code></td><td>CLAUDE.md-style text in a user message.</td><td>Main conversation and subagents that load CLAUDE.md files</td><td>Files add up</td></tr>
@@ -924,9 +1025,31 @@ on_blocked = "warn"           # warn | fail. What to do when org policy blocks s
 <li><code>catalog build</code></li>
 <li><code>search &lt;q&gt;</code></li>
 <li><code>recommend</code> (rule-based, no LLM)</li>
-<li><code>doctor [--policy]</code> (overlap, unused, deprecated-in-use, stale owners, policy shadowing, capability matrix)</li>
+<li><code>doctor [--setup] [--policy]</code> (outside an org data repo: the setup of this machine. In one: overlap, unused, deprecated-in-use, stale owners. Both: policy shadowing and the capability matrix. See "The two checks of <code>doctor</code>")</li>
 <li><code>update [--check] [--version vX.Y.Z] [--prerelease] [--dry-run] [--require-signature] [--rollback] [--yes] [--force] [--allow-downgrade]</code> (verified self-update, see <a href="#update">update.md</a>).</li>
 </ul>
+<h4 id="cli-the-two-checks-of-doctor">The two checks of <code>doctor</code></h4>
+<p><code>ccshelf doctor</code> has two modes, and its first line says which one runs.</p>
+<table><thead><tr><th scope="col">Mode</th><th scope="col">When</th><th scope="col">What it checks</th></tr></thead><tbody>
+<tr><td>org</td><td>In the root of an org data repo, or with <code>--root &lt;dir&gt;</code></td><td>The catalog and the profiles of the org</td></tr>
+<tr><td>setup</td><td>Elsewhere, or with <code>--setup</code></td><td>The setup of this machine</td></tr>
+</tbody></table>
+<ul>
+<li>In org mode the first line is a note on stderr, so stdout stays as it was. In setup mode it is the first line of stdout.</li>
+<li><code>--setup</code> with <code>--root</code>, <code>--usage-file</code>, <code>--usage-api</code>, <code>--usage-days</code> or <code>--skills-dir</code> is a usage error.</li>
+<li>A directory with a broken <code>ccshelf.toml</code> or marketplace file keeps the error of the org mode. An explicit <code>--root</code> that is not an org data repo is an error too.</li>
+</ul>
+<p>The setup mode has these rules:</p>
+<ol>
+<li><strong>Read only.</strong> It writes nothing (no cache entry, no trust record, no update state), uses no network and starts no install. The automatic update does not run after it.</li>
+<li><strong>Git sources come from the cache.</strong> It uses the commit that a run would use. Without a trusted commit, it uses the newest cached one. <code>ccshelf ls --refresh</code> refreshes the sources.</li>
+<li><strong>It agrees with <code>run</code>.</strong> It builds the same session, and it evaluates managed policy with the same function (<code>launchNeeds</code> in <code>internal/cli/launcher/run.go</code>). It names the profiles that <code>run</code> refuses.</li>
+<li><strong>One problem does not stop the rest.</strong> Each source has a time limit, and so has each call of <code>claude</code>. It asks <code>claude</code> each question once for each account. After a timeout it does not ask again.</li>
+<li><strong>Each area gets <code>ok</code>, <code>warn</code>, <code>error</code> or <code>skipped</code>.</strong> The areas are claude, config, accounts, sources, profiles, plugins, policy and update. Each finding has a stable code (DOC101 to DOC122, or POL001 to POL007).</li>
+</ol>
+<p>The severity follows the effect on a run. A profile that needs trust is information. A policy block on a profile that the user does not trust yet is a warning, because <code>run</code> stops at the trust check first.</p>
+<p>The exit codes are the same in both modes: 3 when managed policy blocks something that a profile needs, else 1 for another error finding, else 0. Warnings keep 0.</p>
+<p>With <code>--json</code>, the kind stays <code>doctor</code>. The field <code>mode</code> is <code>org</code> or <code>setup</code>. In setup mode the object <code>setup</code> holds <code>areas</code>, <code>sources</code> and <code>profiles</code>. The other fields are the same in both modes.</p>
 <h3 id="cli-interaction-model-r6">Interaction model (R6)</h3>
 <p><strong>Requirement R6 (decided 2026-10-06):</strong> the CLI supports both an <strong>interactive mode</strong> (prompts, pickers and wizards) and a <strong>flag and option based mode</strong>. Neither replaces the other.</p>
 <h4 id="cli-rules">Rules</h4>
@@ -946,7 +1069,7 @@ on_blocked = "warn"           # warn | fail. What to do when org policy blocks s
 <li><strong>No prompts after <code>claude</code> starts.</strong> The launcher prompts only before it starts <code>claude</code>. It restores the terminal to its original state before it starts or replaces itself with <code>claude</code>, so Claude Code's own terminal handling is untouched.</li>
 <li><strong>Machine-readable output.</strong>
 <ul>
-<li>Read commands (<code>ls</code>, <code>show</code>, <code>search</code>, <code>doctor</code>, <code>diff</code>) support <code>--json</code> (stable schema, versioned) and a plain text format.</li>
+<li>Every command supports <code>--json</code> (stable schema, versioned) and a plain text format, with the exceptions in "JSON output" below.</li>
 <li><code>show --json</code> and <code>diff</code> use the effective value of a field that a profile does not set. In <code>mcp</code>, <code>claudeai_connectors</code> is <code>keep</code> and <code>strict</code> is <code>false</code>, and the <code>defaults</code> array lists the fields that fell back to these values. A profile that leaves a field unset and a profile that sets the default value give the same <code>diff</code> result. <code>diff</code> also compares the definition of each MCP server and the value of each environment variable that both profiles have. It prints only the name of an entry that differs (<code>changed</code> in <code>--json</code>), never the value.</li>
 <li>The CLI honors <code>NO_COLOR</code> and <code>--no-color</code>.</li>
 <li>When stderr is not a terminal, the CLI writes no color codes to it, unless <code>ui.color</code> is <code>always</code>.</li>
@@ -959,9 +1082,53 @@ on_blocked = "warn"           # warn | fail. What to do when org policy blocks s
 <li>It reads the configuration, local directory sources and a trusted project folder only. It does not fetch, prompt or write.</li>
 <li>It does not offer the profiles of <code>git</code> or <code>plugin</code> sources.</li>
 <li>An error gives no candidates.</li>
+<li>The bash script uses the bash-completion package when it is loaded. Without the package, the script reads the words itself, so it also works on a minimal system and in the bash 3.2 of macOS.</li>
 </ul></li>
 <li><strong>Command groups.</strong> A group such as <code>account</code> or <code>config source</code> prints its help when it has no argument. An unknown subcommand exits 2.</li>
 </ol>
+<h4 id="cli-json-output">JSON output</h4>
+<p>With <code>--json</code>, a command that succeeds writes one JSON document on stdout: <code>{"version": 1, "kind": "&lt;kind&gt;", "data": ...}</code>. Within a version, <code>data</code> can get new fields, but no field goes away or changes its type. Fields marked with <code>?</code> are absent when they are empty. A character that a terminal obeys or hides is written as a <code>\u</code> escape. <code>--json</code> never asks a question.</p>
+<p>A command that fails writes one document of kind <code>error</code> on stderr. The exit code is the same as without <code>--json</code>. <code>lint</code>, <code>compile --check</code>, <code>doctor</code>, <code>catalog build</code> and <code>ls --refresh</code> can write their result on stdout and still fail because of what they found.</p>
+<table><thead><tr><th scope="col">Kind</th><th scope="col">Command</th><th scope="col">Fields of <code>data</code></th></tr></thead><tbody>
+<tr><td><code>error</code></td><td>a command that fails (on stderr)</td><td><code>message</code>, <code>hint?</code>, <code>code</code>, <code>data?</code>, <code>warnings?</code>, <code>notices?</code></td></tr>
+<tr><td><code>profiles</code></td><td><code>ls</code></td><td>a list of <code>name</code>, <code>description?</code>, <code>owner?</code>, <code>status?</code>, <code>kind</code>, <code>source</code>, <code>tracks?</code>, <code>shadows</code>, <code>conflict</code>, <code>error?</code>, <code>update?</code></td></tr>
+<tr><td><code>profile</code></td><td><code>show</code></td><td>the resolved profile, with <code>closure_hash</code>, <code>closure</code>, <code>trust</code> and <code>warnings</code></td></tr>
+<tr><td><code>diff</code></td><td><code>diff</code></td><td><code>a</code>, <code>b</code>, <code>identical</code>, <code>lists</code>, <code>scalars</code></td></tr>
+<tr><td><code>dry-run</code></td><td><code>dry-run</code></td><td><code>profile</code>, <code>account?</code>, <code>command</code>, <code>env?</code>, <code>unset_env?</code>, <code>settings</code>, <code>mcp_config?</code>, <code>prompt_file?</code>, <code>instructions_dir?</code>, <code>warnings</code></td></tr>
+<tr><td><code>new</code></td><td><code>new</code></td><td><code>name</code>, <code>scope</code> (<code>user</code> or <code>project</code>), <code>path</code>, <code>created</code></td></tr>
+<tr><td><code>edit-path</code></td><td><code>edit --path</code></td><td><code>profile</code>, <code>path</code></td></tr>
+<tr><td><code>trust</code></td><td><code>trust</code>, <code>trust --accept</code></td><td><code>profile</code>, <code>closure_hash</code>, <code>already_trusted</code>, <code>review?</code></td></tr>
+<tr><td><code>trust-project</code></td><td><code>trust --project --accept</code></td><td><code>path</code>, <code>folder_hash</code>, <code>already_trusted</code>, <code>enabled</code>, <code>review?</code></td></tr>
+<tr><td><code>trust-revoke</code></td><td><code>trust --revoke</code></td><td><code>profile?</code>, or <code>project_path?</code> with <code>--project</code></td></tr>
+<tr><td><code>init</code></td><td><code>init</code></td><td><code>path</code>, <code>created</code>, <code>changed</code>, <code>backup?</code>, <code>profiles_dir</code>, <code>sources</code>, <code>update_mode</code>, <code>account?</code> (<code>name</code>, <code>dir</code>, <code>created</code>, <code>steps</code>)</td></tr>
+<tr><td><code>config-path</code></td><td><code>config path</code>, <code>config edit --path</code></td><td><code>path</code>, <code>exists</code></td></tr>
+<tr><td><code>config</code></td><td><code>config show</code></td><td><code>path</code>, <code>exists</code>, <code>sources</code>, <code>trust</code>, <code>update</code>, <code>catalog</code>, <code>accounts</code>, <code>default_account?</code>, <code>claude</code>, <code>ui</code></td></tr>
+<tr><td><code>config-sources</code></td><td><code>config source ls</code></td><td>a list of <code>number</code>, <code>type</code>, <code>name?</code>, <code>url?</code>, <code>ref?</code>, <code>branch?</code>, <code>trusted_commit?</code>, <code>path?</code>, <code>plugin?</code>, <code>marketplace?</code>, <code>state</code> (<code>ok</code>, <code>not-cached</code>, <code>unavailable</code> or <code>unknown</code>)</td></tr>
+<tr><td><code>config-change</code></td><td><code>config source add</code>, <code>pin</code> and <code>rm</code>, <code>config set</code> and <code>unset</code></td><td><code>path</code>, <code>changed</code>, <code>backup?</code>, <code>weakening</code>, <code>comments_dropped</code>, <code>nothing_fetched_or_trusted</code>, and for <code>pin</code> <code>checked_commit?</code>, <code>protection?</code></td></tr>
+<tr><td><code>accounts</code></td><td><code>account ls</code></td><td>a list of <code>name</code>, <code>config_dir</code>, <code>default</code>, <code>exists</code>, <code>builtin</code> (true for <code>claude-default</code>)</td></tr>
+<tr><td><code>account-add</code></td><td><code>account add</code></td><td><code>name</code>, <code>dir</code>, <code>created</code>, <code>persisted</code>, <code>default</code>, <code>steps</code>, <code>comments_dropped</code></td></tr>
+<tr><td><code>account-rm</code></td><td><code>account rm</code></td><td><code>name</code>, <code>config_dir</code>, <code>was_default</code>, <code>directory_deleted</code>, <code>comments_dropped</code></td></tr>
+<tr><td><code>lint</code></td><td><code>lint</code></td><td><code>summary</code>, <code>findings</code></td></tr>
+<tr><td><code>doctor</code></td><td><code>doctor</code></td><td><code>mode</code>, <code>summary</code>, <code>findings</code>, <code>skipped</code>, <code>capabilities?</code>, <code>policy_sources?</code>, <code>setup?</code></td></tr>
+<tr><td><code>compile</code></td><td><code>compile</code></td><td><code>check</code>, <code>changed</code>, <code>bundles</code>, <code>skipped</code>, <code>drift</code>, <code>notes</code>, <code>written</code></td></tr>
+<tr><td><code>catalog-build</code></td><td><code>catalog build</code></td><td><code>out</code>, <code>files</code>, <code>pruned?</code>, <code>kept?</code>, <code>plugins</code>, <code>profiles</code>, <code>lint</code></td></tr>
+<tr><td><code>catalog-init</code></td><td><code>catalog init</code></td><td><code>dir</code>, <code>mode</code>, <code>dry_run</code>, <code>entries</code>, <code>written</code>, <code>overwritten</code>, <code>backups</code>, <code>suggestions</code>, <code>refused</code>, <code>git_init</code>, <code>notes</code>, <code>todo</code></td></tr>
+<tr><td><code>search</code></td><td><code>search</code></td><td><code>source?</code>, <code>untrusted?</code>, <code>query</code>, <code>matches</code></td></tr>
+<tr><td><code>recommend</code></td><td><code>recommend</code></td><td><code>source?</code>, <code>untrusted?</code>, <code>dir</code>, <code>recommendations</code></td></tr>
+<tr><td><code>update</code></td><td><code>update</code></td><td><code>action</code>, <code>current</code>, <code>latest?</code>, <code>updateAvailable</code>, and more in <a href="#update">update.md</a></td></tr>
+<tr><td><code>version</code></td><td><code>version</code></td><td><code>version</code>, <code>commit</code>, <code>date</code>, <code>goVersion</code>, <code>os</code>, <code>arch</code></td></tr>
+</tbody></table>
+<ul>
+<li><strong>Warnings.</strong> After a success, warnings and other notices are text on stderr, as without <code>--json</code>. After a failure, stderr holds only the <code>error</code> document. Its <code>warnings</code> list holds the text of each <code>warn:</code> line, and <code>notices</code> holds the other lines.</li>
+<li><strong>Unavailable sources.</strong> A source that ccshelf cannot download or read, and that is not in the cache, is a warning in <code>ls</code>, <code>show</code> and <code>dry-run</code>. They exit 0, and the protection of that source is not known. A script has two ways to find this:
+<ul>
+<li><code>ls --refresh</code> contacts the remotes. It writes the list and then exits 1 when it could not refresh or read a source, also when an older copy is in the cache.</li>
+<li><code>config source ls --json</code> uses no network and does not start <code>claude</code>. Its <code>state</code> says whether a run can use the source now without a download: <code>ok</code>, <code>not-cached</code> (a git source that is not downloaded), <code>unavailable</code>, or <code>unknown</code> for a <code>plugin</code> source. Only this command gives the field.</li>
+</ul></li>
+<li><strong>Interruption.</strong> Ctrl+C while a command reads the sources exits 130. The command prints no list and no warning about the protection of a source.</li>
+<li><strong>Trust without <code>--accept</code>.</strong> <code>trust &lt;profile&gt;</code> exits 2 and writes nothing on stdout. In the <code>error</code> document, <code>data</code> holds <code>profile</code>, <code>closure_hash</code> and <code>review</code> (the text of the review). With <code>--project</code>, <code>data</code> holds <code>path</code>, <code>folder_hash</code> and <code>review</code>. A hash that does not match gives the same <code>data</code> and exits 4. To accept, give the hash to <code>--accept</code>.</li>
+<li><strong>Exceptions.</strong> <code>run</code> starts <code>claude</code> and writes no result of its own. <code>completion</code> and <code>shell-init</code> print a script. <code>--help</code> prints text, and so does a command group without a subcommand, except <code>config</code>, which gives an <code>error</code>.</li>
+</ul>
 <h4 id="cli-keyboard-prompts-d-46">Keyboard prompts (D-46)</h4>
 <p><code>Select</code> and <code>MultiSelect</code> questions use an inline keyboard picker when stdin is a capable, file-backed terminal. The keys:</p>
 <ul>
@@ -981,11 +1148,12 @@ on_blocked = "warn"           # warn | fail. What to do when org policy blocks s
 <li>an unsupported raw/VT console</li>
 <li>a terminal too small for the full key legend.</li>
 </ul>
-<p>Both paths honor <code>NO_COLOR</code>/<code>--no-color</code> (the keyboard output contains no color escapes). Both cancel with the existing interrupted mapping (Escape, Ctrl+C, Ctrl+D, Ctrl+Z, EOF, context/signal cancellation).</p>
+<p>Both paths honor <code>NO_COLOR</code>/<code>--no-color</code> (the keyboard output contains no color escapes). Both cancel with the existing interrupted mapping (Ctrl+C, Ctrl+D, EOF, context/signal cancellation). The keyboard picker also cancels with Escape and Ctrl+Z.</p>
+<p>Text and yes/no questions, and the numbered line prompt, read a whole line that the terminal edits. Thus Escape does not cancel them. When the answer to a text or yes/no question contains the code of Escape or an arrow key, the prompt says to press Ctrl+C and asks again.</p>
 <p>Before returning, spawning or replacing itself with <code>claude</code>, a keyboard prompt restores the terminal to its original state (raw input and scoped output). It reports a restoration failure rather than ignoring it. A Linux PTY test asserts the exact before/after state and that the next reader still receives its whole line. The prompt reads input by synchronous polling on Linux/macOS and by Win32 console events on Windows, so no background reader is left behind. A resize during a picker exits safely with a <code>retry with --plain</code> hint instead of redrawing with stale dimensions.</p>
 <p>A picker answers with the highlighted row on Enter, including a question that has no opt-in default (<code>HasDefault</code>). The numbered line prompt remains the strict form, which re-asks a question without a default.</p>
 <h4 id="cli-wizards-and-write-confirmations-d-47">Wizards and write confirmations (D-47)</h4>
-<p>The full <code>init</code> and <code>new</code> wizards gather only what flags did not provide. Then they print a sanitized summary of exactly what they will write and ask a <strong>default-no</strong> confirmation (<code>Write this configuration?</code>, <code>Create this profile? (does not grant trust)</code>). The command-local <code>--yes</code> answers only that write question. It never accepts trust, and on its own it neither starts nor suppresses the wizard. Declining, aborting or cancelling before the gate writes nothing (the wizard re-checks a canceled read immediately before the first write). A declined confirmation is a failure with the command's own message (<code>canceled: nothing was written</code> for <code>new</code>, <code>configuration not written</code> for <code>init</code>). An abort or cancel keeps the interrupted code.</p>
+<p>The full <code>init</code> and <code>new</code> wizards gather only what flags did not provide. Then they print a sanitized summary of exactly what they will write and ask a <strong>default-no</strong> confirmation (<code>Write this configuration?</code>, <code>Create this profile? (does not grant trust)</code>). The command-local <code>--yes</code> answers only that write question. It never accepts trust, and on its own it neither starts nor suppresses the wizard. Declining, aborting or cancelling before the gate writes nothing (the wizard re-checks a canceled read immediately before the first write). A declined confirmation exits 1, so that a script sees that nothing was done. It prints the command's own message (<code>canceled: nothing was written</code> for <code>new</code>, <code>configuration not written</code> for <code>init</code>) without <code>error:</code>, because the user chose it. An abort or cancel (Escape, Ctrl+C, Ctrl+D) prints <code>canceled</code> and keeps the interrupted code 130. The <code>init</code> wizard starts with one line that says that the setup is optional and that Enter skips a question. It ends with the next command to run, and <code>new</code> does the same for a personal profile.</p>
 <p>The equivalent command replays the run prompt-free:</p>
 <ul>
 <li><code>init</code> records <code>--update-mode &lt;effective&gt; --yes</code> (plus <code>--force</code> when used).</li>
@@ -1011,7 +1179,13 @@ on_blocked = "warn"           # warn | fail. What to do when org policy blocks s
 <li><code>claude.path</code></li>
 <li>the update source (<code>update.base_url</code>, <code>update.cosign_identity_repo</code>, <code>update.asset_hosts</code>).</li>
 </ul></li>
-<li><strong>Write confirmation.</strong> Like the wizards above, a write shows the changed lines (before and after) and asks a default-no <code>Write this configuration?</code>. <code>--yes</code> answers only that question, and declining exits 1 with <code>configuration not written</code>. Without a terminal, the command writes a non-weakening change without asking. Nothing here fetches a source or records trust. No command in this group touches <code>lock.json</code> or <code>project-trust.json</code>. In a terminal the wizard path prints the equivalent flag command, ending in <code>--yes</code>.</li>
+<li><strong>Repeated setup (<code>--if-missing</code>).</strong> <code>init</code>, <code>new</code> and <code>config source add</code> refuse something that already exists. With <code>--if-missing</code>, a request that already holds is a success (exit 0). The command says so and writes nothing, so a setup script can run again. When something exists but differs, the command still fails, changes nothing and names the difference.
+<ul>
+<li><code>init</code> compares only what its flags name: the sources, the account with its directory, and the update mode. <code>--if-missing</code> does not combine with <code>--force</code>.</li>
+<li><code>new</code> compares the values of the whole profile with its content flags, not comments or layout. Without content flags, an existing file is enough.</li>
+<li><code>config source add</code> needs the same ref, branch, folder and marketplace.</li>
+</ul></li>
+<li><strong>Write confirmation.</strong> Like the wizards above, a write shows the changed lines (before and after) and asks a default-no <code>Write this configuration?</code>. <code>--yes</code> answers only that question, and declining exits 1 with <code>configuration not written</code>. Without a terminal, the command writes a non-weakening change without asking. Nothing here records trust. Only <code>config source pin</code> uses the network (see "Lost protection" below). No command in this group touches <code>lock.json</code> or <code>project-trust.json</code>. In a terminal the wizard path prints the equivalent flag command, ending in <code>--yes</code>.</li>
 <li><strong>Weakening changes.</strong> These need <code>--yes</code> when there is no terminal (exit 2 naming <code>--yes</code>) and always print a warning:
 <ul>
 <li><code>trust.require_pin</code> turned off</li>
@@ -1034,9 +1208,19 @@ on_blocked = "warn"           # warn | fail. What to do when org policy blocks s
 <p>Lost protection also weakens (SR3): a source goes, moves to another repository, folder or plugin, or gets another ref or branch, and a plugin or MCP server that its org config protects is then not protected by another source.</p>
 <ul>
 <li>This applies to <code>source rm</code>, <code>source pin</code>, <code>config edit</code> and <code>init --force</code>. The message names the plugins and MCP servers. In <code>init --force</code>, <code>--yes</code> confirms it too.</li>
-<li>The check reads local files only. A <code>git</code> source is read from its verified cache, at the trusted commit or at the full commit id in <code>ref</code>. Otherwise the names come from the newest cached commit, and the message says so.</li>
+<li>The check reads local files only, except in <code>config source pin</code>. A <code>git</code> source is read from its verified cache, at the trusted commit or at the full commit id in <code>ref</code>. Otherwise the names come from the newest cached commit, and the message says so.</li>
 <li>When ccshelf cannot read the org config (nothing is cached, the folder does not exist, the file is invalid), the message says that it cannot check, and the change needs the same confirmation. This is always so for a <code>plugin</code> source, because only <code>claude</code> can locate the installed plugin. The plugin itself is protected and is named.</li>
-<li>For a new ref or branch, ccshelf compares the lists of the old and the new commit when both are cached, and asks only for a real loss. When the new commit is not cached, the message says that ccshelf cannot check it, and the change needs the same confirmation. A source that is known to protect nothing needs none.</li>
+<li>For a new ref or branch, ccshelf compares the lists of the old and the new commit, and asks only for a real loss. <code>config edit</code> and <code>init --force</code> compare only when both are cached. Otherwise the message says that ccshelf cannot check the new commit and names <code>config source pin</code>, and the change needs the same confirmation. A source that is known to protect nothing needs none.</li>
+<li><code>config source pin</code> fetches what it needs for the comparison, from the git address of the source, with the checks and limits of a run. The time limit for all fetches together is 2 minutes. When the remote is not reachable, the message first says to check the network and run the command again. <code>--yes</code> is the second choice, because ccshelf then does not know whether the version exists or what it protects.
+<ul>
+<li>A commit that a run would use without network access (a full commit id or the trusted commit) comes from the cache when it is there. Then the command does not use the network. For any other ref it asks the remote, so it sees where a tag points now. It also fetches the old ref when the cache does not hold it.</li>
+<li>The fetched checkout goes to a temporary folder. It moves into the cache only when the new pin is written. A refused pin therefore does not change the commit that a later run falls back to. The command records no trust.</li>
+<li>When the remote answers and does not have the ref, the command exits 1 and writes nothing, also with <code>--yes</code>.</li>
+<li>When the fetch fails for another reason (no network, no access, a broken org config), the command prints a warning with the reason and uses only the cache, as <code>config edit</code> does.</li>
+<li><code>--offline</code> skips the network. The command then does not check that the ref exists.</li>
+<li>When no protection is lost, the command asks no question about it. It prints the short commit that it checked and the next commands (<code>ccshelf ls</code>, <code>ccshelf trust &lt;profile&gt;</code>).</li>
+<li>With <code>--json</code>, the result has <code>checked_commit</code> (absent when the new lists could not be read) and <code>protection</code>: <code>kept</code>, <code>lost</code> or <code>unknown</code>. <code>nothing_fetched_or_trusted</code> is <code>false</code> when the command used the network.</li>
+</ul></li>
 <li>When the existing file is invalid, nobody can tell what its sources protect. <code>init --force</code> and <code>config edit</code> say so and need the same confirmation.</li>
 </ul>
 <p>These changes are not weakening:</p>
@@ -1048,12 +1232,14 @@ on_blocked = "warn"           # warn | fail. What to do when org policy blocks s
 </ul></li>
 <li><strong>Unavailable <code>dir</code> sources.</strong> <code>config source add</code> and <code>init</code> accept a <code>dir</code> source whose variable is not set or whose folder does not exist, and print a warning. In a later command such a source is unavailable, like a git source that cannot be fetched: the command prints a warning and the other sources still work.</li>
 <li><strong>Missing <code>--config</code> file.</strong> A command that uses the configuration stops when <code>--config</code> names a file that does not exist (exit 1, with a hint). The defaults have none of the sources, accounts and protected plugins of the intended file, so a typo would drop them. <code>init</code> and <code>account add</code> still create the file, <code>config path</code> prints its name, and commands that do not use the configuration (<code>version</code>, <code>completion</code>, <code>--help</code>) still work. A missing default file gives the defaults.</li>
+<li><strong>Profiles that stop working.</strong> <code>config source rm</code> names the personal profiles that extend a profile of the removed source. It reads local files only, so it does not name a profile when the source is not in the cache or is a <code>plugin</code> source.</li>
+<li><strong>Next step.</strong> <code>new</code> names <code>ccshelf trust &lt;name&gt;</code> as the next step when a run of the new profile needs trust, for example because it extends a shared profile. Otherwise it names <code>ccshelf run &lt;name&gt;</code>.</li>
 <li><strong>Branches (D-55).</strong> <code>init --git-url</code>, <code>config source add --git-url</code> and <code>config source pin</code> take <code>--branch &lt;name&gt;</code> instead of <code>--ref</code>. Giving both is a usage error (exit 2). <code>pin</code> can switch a source between a tag or commit and a branch, and it clears the other key. In a wizard, the question for a tag or commit also accepts <code>branch:NAME</code>, and the printed equivalent command uses <code>--branch</code>. <code>init</code> also prints the weakening warning for a branch. It never asks for <code>--yes</code> because of it, because <code>init</code> keeps its meaning for <code>--yes</code> (the write in the full wizard). <code>run</code> and <code>dry-run</code> take <code>--refresh</code> (see <a href="#profiles">profiles.md</a>, "Tracking a branch"). <code>trust.branch_check_interval</code> takes a duration from 1h to 8760h and is not a weakening change.</li>
 <li><strong>Files.</strong>
 <ul>
 <li>The file must already exist (exit 1 with a hint to run <code>init</code>).</li>
 <li>A write re-encodes the struct, so <strong>comments and layout are lost</strong>. The summary says so when the file has a <code>#</code> comment. The command keeps the previous file as <code>config.toml.bak</code> (0600, replaced atomically, a symlink at either name is refused).</li>
-<li>Every ccshelf command that writes the file holds an exclusive operating-system lock on <code>config.toml.lock</code> next to it (mode 0600, never deleted). A command that asks nothing takes the lock before it reads the file, so parallel commands build on each other and all changes land. A command that prompts takes the lock only for the write, never during a prompt. A command waits 15 seconds at most for the lock, and then exits 1 without a write.</li>
+<li>Every ccshelf command that writes the file holds an exclusive operating-system lock on <code>config.toml.lock</code> next to it (mode 0600, never deleted). A command that asks nothing takes the lock before it reads the file, so parallel commands build on each other and all changes land. A command that prompts takes the lock only for the write, never during a prompt. <code>config source pin</code> never holds the lock during a fetch. When it asks nothing, it takes the lock after the fetch and reads the file again. If the source changed meanwhile, it writes nothing (exit 1). A command waits 15 seconds at most for the lock, and then exits 1 without a write.</li>
 <li>The command compares the bytes read at the start again just before the write. If the file changed meanwhile (an editor, or another command while a prompt was open), nothing is written (exit 1, <code>changed while editing</code>). When ccshelf cannot take the lock, only a command that has something to write fails. It never writes without the lock.</li>
 <li>The confirmation diff compares the file as it is with the exact bytes about to be written, so dropped comments, added empty tables and any layout change are visible.</li>
 <li>The command validates paths (<code>~</code>, <code>$VAR</code> in account directories and <code>claude.path</code>) as they would expand, but writes them as the user wrote them, so a <code>set</code> changes only its own lines. <code>account add</code> and <code>rm</code> use the same unexpanded, checked save: they keep <code>config.toml.bak</code> and refuse to write when the file changed since they read it. An existing entry and an explicit <code>--dir</code> keep the text that the user wrote, and the default directory is written as an absolute path. An <code>account add</code> that changes nothing writes nothing. When an <code>account add</code> or <code>account rm</code> writes over a file that has comments, it prints <code>warning: wrote &lt;path&gt; without its comments (the previous file, with the comments, is kept as &lt;path&gt;.bak)</code> on stderr after the write. The backup holds the comments. It prints no warning for a skipped write, a new file or a file without comments. With <code>--json</code>, <code>account add</code> and <code>account rm</code> set <code>comments_dropped</code>. <code>account rm --json</code> writes kind <code>account-rm</code> with <code>name</code>, <code>config_dir</code>, <code>was_default</code>, <code>directory_deleted</code> (always <code>false</code>) and <code>comments_dropped</code> (D-64). A missing file is created by <code>account add</code>, which names the new file on stderr, and the create is refused if the file appeared since it was read.</li>
@@ -1097,7 +1283,7 @@ on_blocked = "warn"           # warn | fail. What to do when org policy blocks s
 <li>Labels, hints and errors are single-line sanitized, so a hostile profile cannot forge a prompt line.</li>
 <li>The terminal's echo state is restored when a secret prompt is cancelled.</li>
 </ul>
-<p>The <code>CI</code> variable set to any non-empty value (including <code>false</code>) disables prompts. <code>ccshelf</code> flags placed after the profile name (they would go to <code>claude</code>) exit 2 with a hint, <code>edit</code> needs a terminal, and <code>ls --refresh</code> re-resolves moved tags and tracked branches. It prints one line on stderr for each ref that now points to another commit than the trusted one, with the profiles that it changes. With <code>--json</code>, such a profile has an <code>update</code> object (<code>source</code>, <code>ref</code>, <code>trusted_commit</code>, <code>commit</code>). In the printed equivalent command, the CLI redacts secret-looking flags and the argument after one.</p></li>
+<p>The <code>CI</code> variable set to any non-empty value (including <code>false</code>) disables prompts. <code>ccshelf</code> flags placed after the profile name (they would go to <code>claude</code>) exit 2 with a hint, <code>edit</code> needs a terminal, and <code>ls --refresh</code> re-resolves moved tags and tracked branches. It prints one line on stderr for each ref that now points to another commit than the trusted one, with the profiles that it changes. With <code>--json</code>, such a profile has an <code>update</code> object (<code>source</code>, <code>ref</code>, <code>trusted_commit</code>, <code>commit</code>). When <code>ls --refresh</code> cannot refresh or read a source, it exits 1 after the list. In the printed equivalent command, the CLI redacts secret-looking flags and the argument after one.</p></li>
 </ul>
 <h3 id="cli-catalog-init-set-up-an-org-data-repo"><code>catalog init</code>: set up an org data repo</h3>
 <p><code>ccshelf catalog init [dir]</code> creates a new org data repo, or adds the missing pieces to an existing marketplace repo. It never changes an existing file silently (see <a href="#catalog">catalog-and-org-repo.md</a>, "Setting up the data repo"). It follows the interaction rules above:</p>
@@ -1133,7 +1319,7 @@ on_blocked = "warn"           # warn | fail. What to do when org policy blocks s
 <li><strong>Scope.</strong> Nothing is committed, pushed or fetched. <code>--git-init</code> runs only <code>git init</code> (initial branch <code>main</code>) and only when there is no <code>.git</code>.</li>
 </ul>
 <h4 id="cli-reading-a-published-catalog">Reading a published catalog</h4>
-<p>Outside an org data repo, <code>ccshelf search</code> can retrieve the published <code>catalog.json</code> when <code>[catalog].remote_url</code> is set in the user's <code>~/.config/ccshelf/config.toml</code> (or the platform's config directory). For each search it fetches over HTTPS, caps the response at 8 MiB, and requires the current catalog format version. This setting takes precedence over the configured profile sources for search and profile recommendations. Plugin recommendations still need the org data repo's marketplace relevance rules. <code>catalog build</code> and <code>doctor</code> still use org data repo files.</p>
+<p>Outside an org data repo, <code>ccshelf search</code> can retrieve the published <code>catalog.json</code> when <code>[catalog].remote_url</code> is set in the user's <code>~/.config/ccshelf/config.toml</code> (or the platform's config directory). For each search it fetches over HTTPS, caps the response at 8 MiB, and requires the current catalog format version. This setting takes precedence over the configured profile sources for search and profile recommendations. Plugin recommendations still need the org data repo's marketplace relevance rules. <code>catalog build</code> and the org check of <code>doctor</code> still use org data repo files.</p>
 </section>
 
 <section id="catalog">
@@ -1141,7 +1327,7 @@ on_blocked = "warn"           # warn | fail. What to do when org policy blocks s
 <p>How the tool repo and an adopting org's private org data repo relate (R5), what each contains, and the structure of the org data repo. In conversation, people call the org data repo the "profile catalog repo".</p>
 <h3 id="catalog-tool-repo-vs-data-repo-r5">Tool repo vs data repo (R5)</h3>
 <p>Decided 2026-10-06: the <strong>tool is hosted in a public GitHub repo</strong> (this one), and an adopting company stores its <strong>profiles and catalog data in its own private GHE repo</strong>. The tool never assumes the two live together.</p>
-<table><thead><tr><th></th><th>Tool repo (public, github.com)</th><th>Org data repo (private, GHE Cloud or Server)</th></tr></thead><tbody>
+<table><thead><tr><th scope="col"></th><th scope="col">Tool repo (public, github.com)</th><th scope="col">Org data repo (private, GHE Cloud or Server)</th></tr></thead><tbody>
 <tr><td>Holds</td><td>Go source, schemas, docs, release binaries, a reusable GitHub Action, example/fictional profiles, a starter template</td><td>The org's <code>marketplace.json</code>, plugins, <code>profiles/*.toml</code>, generated profile bundles (<code>bundles/</code>), org config. The built catalog (<code>catalog.json</code>, site) is produced in CI and not committed</td></tr>
 <tr><td>Contains org data?</td><td>Never. Examples are fictional.</td><td>Yes</td></tr>
 <tr><td>Released how</td><td>Public GitHub Releases (goreleaser), package managers. Adopters may mirror internally</td><td>Not released. The tool consumes it</td></tr>
@@ -1233,7 +1419,7 @@ on_blocked = "warn"           # warn | fail. What to do when org policy blocks s
 └── README.md                            # links to the catalog site and the contributor guide</code></pre>
 <p>Not in the repo: the built catalog (<code>dist/</code>) and <code>catalog.json</code> (see "CI workflows"). The committed files can rebuild them.</p>
 <h3 id="catalog-what-each-part-is">What each part is</h3>
-<table><thead><tr><th>Path</th><th>Written by</th><th>Committed?</th><th>Purpose</th></tr></thead><tbody>
+<table><thead><tr><th scope="col">Path</th><th scope="col">Written by</th><th scope="col">Committed?</th><th scope="col">Purpose</th></tr></thead><tbody>
 <tr><td><code>.claude-plugin/marketplace.json</code></td><td>Humans (platform-reviewed)</td><td>Yes</td><td>Native plugin list. Fields Claude Code reads: <code>name</code>, <code>source</code>, <code>description</code>, <code>category</code>, <code>tags</code>, <code>version</code>, <code>dependencies</code>, <code>relevance</code>, <code>author</code>.</td></tr>
 <tr><td><code>plugins/&lt;name&gt;/</code></td><td>Plugin authors</td><td>Yes</td><td>Plugin source for in-repo plugins. Plugins hosted elsewhere use a git <code>source</code> in <code>marketplace.json</code> and have no folder here.</td></tr>
 <tr><td><code>bundles/profile-&lt;name&gt;/</code></td><td><code>ccshelf compile</code></td><td>Yes (checked for drift)</td><td>Dependency-only plugins so a profile's plugins install natively. Must be in git for the marketplace to serve them.</td></tr>
@@ -1264,7 +1450,7 @@ support = "#sre-help"                # where to ask for help
 docs = "https://wiki.example/sre-kit"</code></pre>
 <h3 id="catalog-profiles-only-org-data-repo-decided-2026-10-08-d-52">Profiles-only org data repo (decided 2026-10-08, D-52)</h3>
 <p>An organization can keep only profiles (plus <code>prompts/</code> and <code>mcp/registry.toml</code>) in its org data repo, with no plugin marketplace and no catalog. <code>[catalog] enabled = false</code> in <code>ccshelf.toml</code> says so. The key defaults to <code>true</code>, so every existing repo is unchanged.</p>
-<table><thead><tr><th>Command</th><th>With <code>enabled = false</code></th></tr></thead><tbody>
+<table><thead><tr><th scope="col">Command</th><th scope="col">With <code>enabled = false</code></th></tr></thead><tbody>
 <tr><td><code>ccshelf lint</code></td><td>Skips every check that needs a marketplace, plugins, sidecars or bundles (CAT001 to CAT042, CAT044, CAT046, CAT048 and CAT050 to CAT053). Keeps the profile checks (PRF*), the MCP registry, prompts, protect lists and the CODEOWNERS checks (CAT043, CAT045, CAT047). CAT063 lists each protected plugin as an info finding, because this repo holds no marketplace to check it against. CAT043 also fires when there are profiles but no CODEOWNERS. A marketplace file or <code>bundles/</code> that exists anyway is <strong>CAT061</strong> (warning, "ignored"), and <code>[catalog]</code> keys other than <code>enabled</code> are <strong>CAT062</strong> (warning).</td></tr>
 <tr><td><code>ccshelf compile</code>, <code>catalog build</code>, <code>search</code>, <code>recommend</code></td><td><code>compile</code> and <code>catalog build</code> exit 1: <code>[catalog] enabled = false in ccshelf.toml: this repo has no marketplace, so there are no bundles/catalog</code>, with a hint. Nothing is written. <code>search</code> and <code>recommend</code> do not treat the repo as a catalog. They fall back to the user's configured remote catalog or org source (exit 0), and exit 1 with the same message only when there is none.</td></tr>
 <tr><td><code>ccshelf doctor</code></td><td>Checks profiles and, with <code>--policy</code>, managed policy. The catalog checks have nothing to check. A note says so, and <code>--json</code> lists them as skipped (DOC000) with the reason.</td></tr>
@@ -1313,7 +1499,7 @@ mcp_registry = "mcp/registry.toml"</code></pre>
 <p><code>ccshelf catalog init</code> writes this file for a new repo (see below). <code>ccshelf lint</code> can check that every <code>plugins/&lt;name&gt;/</code> folder has a <code>CODEOWNERS</code> line and that the sidecar <code>owner</code> matches it. Note that listing several owners on one <code>CODEOWNERS</code> line requires approval from any one of them. To require both teams, use branch-protection rules or rulesets.</p>
 <p>With <code>lint.platform_owners</code> set, CAT042 reports plugin files that run code and can miss platform review: hooks, MCP, LSP and monitor configuration (also when the marketplace entry names the file), the scripts they run, and <code>bin/</code>. When such a path goes through a symlink, lint checks the link and the path that it leads to, because Git stores the link as a file. GitHub documents that <code>docs/*</code> does not reach nested files <span class="V">V</span>. It does not document this for a last segment such as <code>sre-*</code> <span class="V">V</span>. For such a pattern, lint accepts a path only when both readings give it to a platform owner.</p>
 <h3 id="catalog-ci-workflows-thin-wrappers-around-the-pinned-tool">CI workflows (thin wrappers around the pinned tool)</h3>
-<table><thead><tr><th>Workflow</th><th>Trigger</th><th>Steps</th></tr></thead><tbody>
+<table><thead><tr><th scope="col">Workflow</th><th scope="col">Trigger</th><th scope="col">Steps</th></tr></thead><tbody>
 <tr><td><code>validate.yml</code></td><td>pull request</td><td><code>claude plugin validate .</code>, <code>ccshelf lint</code>, <code>ccshelf compile --check</code>, then <code>ccshelf catalog build</code> and upload the preview as an artifact</td></tr>
 <tr><td><code>tag-plugins.yml</code></td><td>merge to main</td><td>for each plugin whose version changed, create tag <code>&lt;plugin&gt;--v&lt;version&gt;</code> (<code>claude plugin tag</code>). Needs tag-write permission</td></tr>
 <tr><td><code>catalog.yml</code></td><td>merge to main</td><td><code>ccshelf catalog build</code>, then publish to the org's chosen host (Pages or any static host)</td></tr>
@@ -1330,7 +1516,7 @@ mcp_registry = "mcp/registry.toml"</code></pre>
 <li><code>adopt</code>: anything else.</li>
 </ul>
 <p><code>--mode new|adopt</code> forces the mode (<code>new</code> on a directory with content is a usage error). The command always builds a <strong>plan</strong> first and prints it, one line per file. Then (without <code>--dry-run</code>) it writes the plan:</p>
-<table><thead><tr><th>Action</th><th>Meaning</th></tr></thead><tbody>
+<table><thead><tr><th scope="col">Action</th><th scope="col">Meaning</th></tr></thead><tbody>
 <tr><td><code>create</code></td><td>The file does not exist. The command writes it (mode 0644, directories 0755, LF endings, no timestamps).</td></tr>
 <tr><td><code>skip-exists</code></td><td>The file exists and is left alone. The reason says <code>up to date</code> when it already equals what would be written, else <code>exists; left alone</code> (or <code>never rewritten</code> for <code>marketplace.json</code> and sidecars).</td></tr>
 <tr><td><code>needs-merge</code></td><td><code>.github/CODEOWNERS</code> (or the CODEOWNERS that GitHub reads from the root or <code>docs/</code>), <code>.gitattributes</code> or <code>.gitignore</code> exists and lacks generated rules or lines. The file is not touched. The lines to add are in the plan and, with <code>--write-suggestions</code>, in <code>&lt;file&gt;.ccshelf-suggested</code> next to it. For CODEOWNERS the check is semantic (an existing catch-all <code>*</code> owned by a platform owner already covers the platform paths). The suggestion tells you to put a missing catch-all at the <strong>top</strong> of the file, because GitHub applies the last matching rule.</td></tr>
@@ -1377,7 +1563,7 @@ profiles/example.toml.sample          only with --example-profile: an all-commen
 <p>A new repo without plugins lints with no findings at all, also with <code>--strict</code>.</p>
 <h4 id="catalog-the-ccshelf-pin-in-the-workflows">The ccshelf pin in the workflows</h4>
 <p>The workflows call <code>yorch/ccshelf/action</code> by full commit SHA (SR5). <code>--ccshelf-ref</code> takes the 40-character commit SHA, or a release tag <code>vX.Y.Z</code> (which sets only the <code>version:</code> input, because a tag can never be the pin). <code>--ccshelf-version</code> sets the tag when the ref is a SHA. The SHA is that of the <code>chore: pin checksums for vX.Y.Z</code> commit, not of the release commit, which does not have the checksums of its own release yet (<code>action/README.md</code>, "Which commit to pin"). The todo, the prompt and the generated README say so.</p>
-<p>The lint step runs <code>ccshelf lint --format github</code>, so each finding is an annotation on the pull request. The exit code is the same as with the text format.</p>
+<p>The lint step runs <code>ccshelf lint --format github</code>, so each finding is an annotation on the pull request. The paths of the annotations are relative to <code>GITHUB_WORKSPACE</code> when it contains the org data repo, so the repo can be a folder of a larger repository. Otherwise they are relative to the current directory when it contains the repo, and to the org data repo when it does not. The exit code is the same as with the text format.</p>
 <p>Without a complete pin the workflows contain:</p>
 <ul>
 <li>the all-zero SHA</li>
@@ -1477,8 +1663,17 @@ profiles/example.toml.sample          only with --example-profile: an all-commen
 <section id="security">
 <h2>Security and policy</h2>
 <p>Security requirements SR1 to SR5 (added after the security review) and the managed-policy model (R3).</p>
+<h3 id="security-present-status">Present status</h3>
+<p>SR1 to SR5 are implemented and released. The tool stays in adversarial review, and we know of no independent security audit. The threat model and the way to report a problem are in SECURITY.md. The question "is it safe to use?" has its own page for reviewers: Is ccshelf safe?.</p>
+<p>Known limits:</p>
+<ul>
+<li>The trust review does not list the hooks and MCP servers inside a plugin.</li>
+<li>The closure pins the name of a plugin, not its version.</li>
+<li>The installer and <code>ccshelf update</code> check the signature only when <code>cosign</code> is present, unless you require it.</li>
+<li>A user can undo each ccshelf setting on their own machine. Only the managed settings of Claude Code enforce a rule.</li>
+</ul>
 <h3 id="security-security-requirements-sr1-to-sr5">Security requirements (SR1 to SR5)</h3>
-<p>Added 2026-10-06 after the security review. The verdict of the review was that the trust model was "not acceptable as written". SR1 to SR3 are required before a first release. SR4 and SR5 are required before anyone runs the tool in corporate CI. A written threat model and a <code>SECURITY.md</code> are also required before the repo goes public. I verified the settings-file claim underneath SR1 (see <a href="#stage0">stage0.md</a>): a <code>--settings</code> file can switch a session to <code>bypassPermissions</code>.</p>
+<p><strong>History:</strong> added 2026-10-06 after the security review. The verdict of the review was that the trust model was "not acceptable as written". That verdict was about the first design, before any product code. The review required SR1 to SR3 before a first release, and SR4 and SR5 before anyone runs the tool in corporate CI. It also required a written threat model and a <code>SECURITY.md</code> before the repo goes public. I verified the settings-file claim underneath SR1 (see <a href="#stage0">stage0.md</a>): a <code>--settings</code> file can switch a session to <code>bypassPermissions</code>.</p>
 <p><strong>SR1: closed profile schema.</strong> The generator writes only an allowlist of settings keys: <code>enabledPlugins</code>, <code>skillOverrides</code>, <code>disableClaudeAiConnectors</code>, <code>deniedMcpServers</code>, <code>model</code>, <code>outputStyle</code> and env names that pass the env allowlist (<code>internal/envpolicy</code>). The env allowlist accepts <strong>only</strong> these names:</p>
 <ul>
 <li>Names in the <code>CCSHELF_VAR_&lt;NAME&gt;</code> namespace.</li>
@@ -1528,7 +1723,7 @@ profiles/example.toml.sample          only with --example-profile: an all-commen
 <li>Non-interactive and CI runs fail closed (exit 4). <code>--yes</code> never accepts trust (R6).</li>
 <li>The launcher never bypasses org policy.</li>
 </ul>
-<p><strong>SR3: no shadowing, protected controls.</strong> A project profile can never shadow a profile from another source (a collision is an error), and two org sources cannot define the same name. A personal profile may shadow an org profile of the same name because the user owns it (the listing marks it "shadows"). The org config (<code>ccshelf.toml</code>) declares <code>[protect] plugins</code> and <code>[protect] mcp</code> (audit, secret-scanning or required servers) that are never masked. A protected id that matches no plugin protects nothing. <code>ccshelf lint</code> therefore reports an id that is not in the marketplace it names (CAT063, error), and <code>ccshelf doctor</code> reports it too (DOC013, warning). For a marketplace that the org data repo does not hold, they cannot check the id. <code>lint</code> then gives an info finding, which <code>--strict</code> accepts, and <code>doctor</code> lists the id as not checked. ccshelf reads the org config from the pinned tree of a git source, so a git source without one gets a visible warning. The lists are part of the trust closure, so a change to them needs re-trust. If a source is unreachable, ccshelf continues to enforce its last-known lists from the lockfile for every profile. A configuration change that drops a source and its lists is a weakening change: ccshelf names what is lost and needs a confirmation (see <a href="#cli">cli.md</a>). A broken org config stops the command. <code>inherit_user_settings = false</code> drops the user settings layer that normally enables plugins. With it, the generator writes protected and policy-locked plugins as enabled, never off. Shared profiles cannot set <code>inherit_user_settings = false</code>, because that drops the user's deny rules, hooks and MCP. Personal profiles can set it, with a warning that lists what is dropped. Only managed settings with <code>allowManagedHooksOnly</code>, <code>allowManagedPermissionRulesOnly</code> and <code>disableBypassPermissionsMode</code> are real enforcement. The docs must say so.</p>
+<p><strong>SR3: no shadowing, protected controls.</strong> A project profile can never shadow a profile from another source (a collision is an error), and two org sources cannot define the same name. A personal profile may shadow an org profile of the same name because the user owns it (the listing marks it "shadows"). The org config (<code>ccshelf.toml</code>) declares <code>[protect] plugins</code> and <code>[protect] mcp</code> (audit, secret-scanning or required servers) that are never masked. A protected id that matches no plugin protects nothing. <code>ccshelf lint</code> therefore reports an id that is not in the marketplace it names (CAT063, error), and <code>ccshelf doctor</code> reports it too (DOC013, warning). For a marketplace that the org data repo does not hold, they cannot check the id. <code>lint</code> then gives an info finding, which <code>--strict</code> accepts, and <code>doctor</code> lists the id as not checked. ccshelf reads the org config from the pinned tree of a git source, so a git source without one gets a visible warning. The lists are part of the trust closure, so a change to them needs re-trust. If a source is unreachable, ccshelf continues to enforce its last-known lists from the lockfile for every profile. A configuration change that drops a source and its lists is a weakening change: ccshelf names what is lost and needs a confirmation (see <a href="#cli">cli.md</a>). <code>ccshelf config source pin</code> fetches the new ref to compare the lists, and asks only when protection is lost or when it cannot compare. That fetch has the same checks as a run, records no trust, and does not change the commit that another run uses. The result is about the commit that the command names. If nothing of the source is trusted and the tag moves later, the next run reads the lists of the new commit without a comparison. A broken org config stops the command. <code>inherit_user_settings = false</code> drops the user settings layer that normally enables plugins. With it, the generator writes protected and policy-locked plugins as enabled, never off. Shared profiles cannot set <code>inherit_user_settings = false</code>, because that drops the user's deny rules, hooks and MCP. Personal profiles can set it, with a warning that lists what is dropped. Only managed settings with <code>allowManagedHooksOnly</code>, <code>allowManagedPermissionRulesOnly</code> and <code>disableBypassPermissionsMode</code> are real enforcement. The docs must say so.</p>
 <p><strong>SR4: private, verified local artifacts.</strong></p>
 <ul>
 <li>Cache directory mode 0700 (owner-only ACL on Windows) and files 0600, created with exclusive-create and no-follow.</li>
@@ -1593,7 +1788,7 @@ profiles/example.toml.sample          only with --example-profile: an all-commen
 <h3 id="security-policy-spectrum-and-open-source-r3-r4">Policy spectrum and open source (R3, R4)</h3>
 <p>Decided 2026-10-06. The user's org <strong>does enforce managed settings</strong> (exact keys not yet known), and the tool must also work with no policy and with partial policy. It will be used inside the org and released as <strong>open source</strong>.</p>
 <p><strong>R3: the launcher is capability-driven, not tier-driven.</strong> Instead of hard-coding "strict" and "loose" modes, it probes each capability and degrades per feature:</p>
-<table><thead><tr><th>Capability</th><th>Needed for</th><th>If blocked</th></tr></thead><tbody>
+<table><thead><tr><th scope="col">Capability</th><th scope="col">Needed for</th><th scope="col">If blocked</th></tr></thead><tbody>
 <tr><td><code>--settings</code> masking (<code>enabledPlugins</code>, <code>skillOverrides</code>, env)</td><td>plugin/skill filtering</td><td>Core feature. If even this fails, refuse and explain.</td></tr>
 <tr><td><code>disableClaudeAiConnectors</code> and <code>deniedMcpServers</code> in the generated settings (valid in any settings file)</td><td>hiding claude.ai connectors and MCP servers</td><td>Not sideload flags, so they work under <code>disableSideloadFlags</code>. <code>deniedMcpServers</code> needs full server names (for example <code>plugin:context7:context7</code>, <code>claude.ai Shopify</code>). Short names do not match. If policy rejects a key, warn that those servers stay active.</td></tr>
 <tr><td><code>--mcp-config</code> (optionally with <code>--strict-mcp-config</code>)</td><td>adding servers the profile defines</td><td>Skip adding them and warn. (<code>--strict-mcp-config</code> alone, without <code>--mcp-config</code>, also yields zero MCP servers.)</td></tr>
@@ -1615,7 +1810,7 @@ profiles/example.toml.sample          only with --example-profile: an all-commen
 <li><code>strictKnownMarketplaces</code> matches the source exactly, with <code>ref</code> and <code>path</code>. <code>blockedMarketplaces</code> is checked first and also matches other spellings of a github.com repository. <code>owner/*</code>, <code>hostPattern</code> and <code>pathPattern</code> entries work in both <span class="V">V</span>.</li>
 <li>When a list blocks the marketplace of a protected plugin, <code>run</code> says that policy blocks the plugin. It does not say that the plugin stays enabled.</li>
 <li>The lists also cover plugins that are already installed: "At session start: Claude Code checks installed marketplace plugins again" and a list can stop one from loading <span class="V">V</span>. We did not test this with the real <code>claude</code>.</li>
-<li>ccshelf gets the source of a marketplace from <code>claude plugin marketplace list --json</code>, and only when a managed list needs it. <code>doctor</code> does this only with <code>--installed</code>. Without that listing it uses managed <code>extraKnownMarketplaces</code>. A marketplace with no known source is unknown.</li>
+<li>ccshelf gets the source of a marketplace from <code>claude plugin marketplace list --json</code>, and only when a managed list needs it. <code>doctor</code> does this only with <code>--installed</code> or in its setup check. Without that listing it uses managed <code>extraKnownMarketplaces</code>. A marketplace with no known source is unknown.</li>
 <li>These stay unknown, because the docs or the visible data do not decide them <span class="U">U</span>: a <code>${VAR}</code> reference that differs from the text of the other side, a <code>serverUrl</code> pattern without a scheme, a regular expression that Go cannot compile, a blocklist entry that names another spelling on a host other than github.com, an entry with a <code>path</code>, and a source type that ccshelf does not know.</li>
 <li>Not covered: MCP servers that plugins bring, and <code>deniedMcpServers</code> in the user's own settings.</li>
 </ul></li>
@@ -1630,7 +1825,7 @@ profiles/example.toml.sample          only with --example-profile: an all-commen
 <h3 id="platform-stack-and-platform-decisions">Stack and platform decisions</h3>
 <p>Decided by the user (2026-10-06): <strong>Go</strong> for the implementation, and <strong>GitHub / GitHub Enterprise (GHE) and GitHub Actions</strong> for hosting and CI.</p>
 <h4 id="platform-what-ghe-github-actions-imply-design-assessment-not-yet-tested-against-the-user-s-ghe">What GHE + GitHub Actions imply (design assessment; not yet tested against the user's GHE)</h4>
-<table><thead><tr><th>Area</th><th>Implication</th></tr></thead><tbody>
+<table><thead><tr><th scope="col">Area</th><th scope="col">Implication</th></tr></thead><tbody>
 <tr><td>Which GHE</td><td><strong>Both GHE Cloud and GHE Server must be supported (R2).</strong> The flavor matters for Actions availability, Pages and egress, so the design assumes the lowest common denominator (see "Requirement R2" below).</td></tr>
 <tr><td>CI lint/catalog action</td><td>Provide a <strong>composite action</strong> in this repo. There are two ways to get the binary. The first is to download a pinned release asset from the tool's public GitHub Releases, or from an internal mirror of them (GHE Server without internet access needs a mirror). The second is to build from source with <code>actions/setup-go</code>, which is slower but works where release downloads are restricted. On GHE Server, the admin must mirror or allow third-party actions such as <code>setup-go</code>. Pin by full commit SHA (SR5).</td></tr>
 <tr><td>Releases</td><td><code>goreleaser</code> supports GitHub Enterprise endpoints (<code>github_urls</code>). Publish binaries for all six targets to the public tool repo's GitHub Releases. Adopters can mirror them to an internal package registry, Homebrew tap or Scoop bucket. A mirror that lives in a private repo needs a token for downloads, which affects <code>brew</code>/<code>scoop</code> install steps.</td></tr>
@@ -1683,10 +1878,10 @@ profiles/example.toml.sample          only with --example-profile: an all-commen
 <li><strong>Conflict to resolve:</strong> the agent says MCP <code>npx</code> servers need no <code>cmd /c</code> wrapper on native Windows. I recall the MCP docs recommending <code>cmd /c npx ...</code> there. Treat as unverified until tested.</li>
 </ul>
 <h4 id="platform-how-it-changes-the-design">How it changes the design</h4>
-<table><thead><tr><th>Area</th><th>Unix-only assumption in earlier drafts</th><th>Change</th></tr></thead><tbody>
+<table><thead><tr><th scope="col">Area</th><th scope="col">Unix-only assumption in earlier drafts</th><th scope="col">Change</th></tr></thead><tbody>
 <tr><td>Starting <code>claude</code></td><td><code>exec claude</code> everywhere</td><td><strong>Unix: <code>exec</code></strong>: replace the launcher process, so job control, Ctrl+Z, <code>fg</code>, resize, SIGHUP and exit codes behave exactly as for plain <code>claude</code>. A spawn-and-wait parent would hang the terminal when Claude Code suspends itself. <strong>Windows: no <code>exec</code></strong>. Spawn a child with inherited stdio, ignore Ctrl+C in the launcher (the child shares the console), forward termination and return the child's exit code. The child runs in a job object, so it ends when the launcher is killed. When <code>claude</code> ends by itself, processes that it left running stay <span class="U">U</span>. Map signal deaths to 128+n. Test Ctrl+Z, <code>fg</code>, resize and SIGHUP on Unix.</td></tr>
 <tr><td>Generated files</td><td>Per-process files under <code>$TMPDIR</code>, deleted on exit</td><td>With <code>exec</code>, nobody can delete the files afterwards. Also, <code>--settings</code> and related flags apply to backgrounded, resumed and respawned sessions. So a launch-time cleanup can delete a file a live session still uses. Use <strong>content-addressed files</strong> (name = hash of the resolved config) in the launcher's cache dir. Identical content is reused, so concurrent runs never collide. Write atomically (temp file + rename). If the file already exists, skip the rename, which also avoids Windows failures on open files. <strong>Garbage-collect by age only (30 days).</strong> The launcher does not ask which sessions run. A session that is longer than that may lose a generated file, and a new launch rebuilds it (<a href="#security">security.md</a>). Validate the generated JSON before launch (see <a href="#stage0">stage0.md</a>, "Corrections after the review round").</td></tr>
-<tr><td>Finding <code>claude</code></td><td><code>PATH</code> lookup</td><td>Use PATH lookup (handles <code>.exe</code>/<code>.cmd</code>), use <code>~/.local/bin</code> as a fallback, and allow an override. The order is: <code>--claude</code>, then <code>claude.path</code> in <code>config.toml</code>, then <code>CCSHELF_CLAUDE</code>, then <code>PATH</code>, then <code>~/.local/bin</code>. npm installs on Windows give a <code>.cmd</code> shim, which needs care when spawning.</td></tr>
+<tr><td>Finding <code>claude</code></td><td><code>PATH</code> lookup</td><td>Use PATH lookup, use <code>~/.local/bin</code> as a fallback, and allow an override. The order is: <code>--claude</code>, then <code>claude.path</code> in <code>config.toml</code>, then <code>CCSHELF_CLAUDE</code>, then <code>PATH</code>, then <code>~/.local/bin</code>. On Windows, ccshelf looks for <code>claude.exe</code> and never starts a <code>.cmd</code> or <code>.bat</code> shim, which npm installs can create. When it finds only a shim, it stops and says to set <code>CCSHELF_CLAUDE</code> to the full path of <code>claude.exe</code>.</td></tr>
 <tr><td>Paths in profile files</td><td><code>~/...</code> and <code>/</code></td><td>Accept <code>~</code> and forward slashes. Normalize backslashes on read. Always write forward slashes into generated JSON. Never build paths by string concatenation.</td></tr>
 <tr><td>Launcher's own dirs</td><td><code>~/.config/ccshelf/</code></td><td>Config: <code>$XDG_CONFIG_HOME</code> or <code>~/.config/ccshelf</code> on macOS/Linux, <code>%APPDATA%\ccshelf</code> on Windows. Cache: <code>~/.cache/ccshelf</code> or <code>%LOCALAPPDATA%\ccshelf</code>. Docs examples show the Unix form.</td></tr>
 <tr><td>Shell aliases</td><td><code>alias cf=...</code></td><td>Aliases don't exist in PowerShell/cmd. <code>ccshelf shell-init</code> emits bash/zsh/fish functions and PowerShell functions. cmd gets <code>.cmd</code> shims.</td></tr>
@@ -1726,7 +1921,7 @@ profiles/example.toml.sample          only with --example-profile: an all-commen
 <p>Confidence markers: <code>{V}</code> verified (read the source or documentation at the version named, or ran it), <code>{R}</code> reported, <code>{U}</code> unverified. Nothing here has run as a real release yet (see "What is validated").</p>
 <h3 id="release-assessment-of-three-other-projects">Assessment of three other projects</h3>
 <p>Read only, from <code>~/code/ccpod</code>, <code>~/code/cc-analyzer</code> and <code>~/code/pi-harness-delegate</code> (workflows, <code>.changeset/</code>, <code>package.json</code>, <code>AGENTS.md</code>, <code>CONTRIBUTING.md</code>, changelogs). All three use Changesets with a version pull request.</p>
-<table><thead><tr><th>Topic</th><th>ccpod</th><th>cc-analyzer</th><th>pi-harness-delegate</th><th>ccshelf before this change</th></tr></thead><tbody>
+<table><thead><tr><th scope="col">Topic</th><th scope="col">ccpod</th><th scope="col">cc-analyzer</th><th scope="col">pi-harness-delegate</th><th scope="col">ccshelf before this change</th></tr></thead><tbody>
 <tr><td>Scheme and pre-1.0 policy</td><td>semver, 0.7.1. Bump chosen per change file. No written pre-1.0 rule</td><td>semver, 0.22.1. Same. No written rule</td><td>semver, 0.8.0. Same. No written rule</td><td>semver from a hand-pushed tag. No policy written</td></tr>
 <tr><td>How a change is recorded</td><td>a Changeset file per pull request. CI fails without one (<code>--empty</code> for no-bump)</td><td>same</td><td>same. Docs-only pull requests also need one, because <code>files</code> ships the README</td><td>the commit message (conventional commits), not enforced</td></tr>
 <tr><td>Release proposal</td><td><code>changesets/action</code> opens and updates <code>chore: version packages</code> (bump, <code>CHANGELOG.md</code>, lockfile)</td><td>same</td><td>same</td><td>none: a maintainer decided and tagged</td></tr>
@@ -1832,7 +2027,7 @@ profiles/example.toml.sample          only with --example-profile: an all-commen
 <li><strong>Pre-releases</strong> (<code>vX.Y.Z-rc.1</code>) are not produced by this configuration. goreleaser and <code>verify</code> accept such a tag, and <code>prerelease: auto</code> marks it.</li>
 </ul>
 <h3 id="release-token-tag-and-signing-chain">Token, tag and signing chain</h3>
-<table><thead><tr><th>Actor</th><th>Token and permissions</th><th>Can do</th><th>Cannot do</th></tr></thead><tbody>
+<table><thead><tr><th scope="col">Actor</th><th scope="col">Token and permissions</th><th scope="col">Can do</th><th scope="col">Cannot do</th></tr></thead><tbody>
 <tr><td><code>release-please</code> job</td><td><code>GITHUB_TOKEN</code>: contents, pull-requests, issues write. No checkout, no repository code runs</td><td>create and update the release branch and pull request, labels, the tag, the draft release</td><td>push to <code>main</code> (the ruleset requires pull requests), run anything that signs, reach secrets (none are passed)</td></tr>
 <tr><td><code>dispatch</code> job</td><td><code>GITHUB_TOKEN</code>: actions write</td><td>start <code>ci.yml</code> and <code>release.yml</code> (<code>workflow_dispatch</code>)</td><td>change contents</td></tr>
 <tr><td><code>verify</code> job</td><td>contents read, actions read</td><td>read the repository, branches and CI runs (it cannot see draft releases: the API lists them only to tokens with push access)</td><td>write</td></tr>
@@ -1877,7 +2072,7 @@ profiles/example.toml.sample          only with --example-profile: an all-commen
 </ul>
 <h3 id="release-ci-job-selection">CI job selection</h3>
 <p><code>ci.yml</code> starts with a <code>changes</code> job. It runs <code>scripts/ci_changes.py</code> (stdlib Python, tests in <code>scripts/test_ci_changes.py</code>, which run in the <code>docs</code> job) and publishes boolean outputs. The other jobs have <code>if: needs.changes.outputs.&lt;name&gt; == 'true'</code>. The workflow has <strong>no workflow-level <code>paths:</code> filter</strong>, so <code>ci-ok</code> always reports. <code>ci-ok</code> treats a skipped job as passed: only <code>failure</code> and <code>cancelled</code> fail it. That rule is this repository's own script. That a skipped job in <code>needs</code> does not skip <code>ci-ok</code> under <code>if: always()</code> is documented GitHub behavior <span class="R">R</span>. So a skipped job never blocks a merge. <code>ci-ok</code> needs <code>changes</code> too: if the classifier itself fails, the check fails.</p>
-<table><thead><tr><th>Group</th><th>Paths</th><th>Jobs it selects</th></tr></thead><tbody>
+<table><thead><tr><th scope="col">Group</th><th scope="col">Paths</th><th scope="col">Jobs it selects</th></tr></thead><tbody>
 <tr><td>go</td><td><code>**/*.go</code>, <code>go.mod</code>, <code>go.sum</code>, <code>cmd/</code>, <code>internal/</code>, <code>schema/</code>, <code>.golangci.yml</code>, <code>scripts/check-cover.sh</code></td><td><code>test</code> (with the smoke steps), <code>govulncheck</code>, <code>build</code>, the Go steps of <code>lint</code>, and also <code>examples</code>, <code>site</code>, <code>install-test</code> and <code>action-e2e</code> (they run the built binary)</td></tr>
 <tr><td>installer</td><td><code>scripts/install.sh</code>, <code>scripts/install.ps1</code>, <code>scripts/test_install.*</code>, <code>scripts/make-e2e-release.sh</code>, and <code>LICENSE</code> and <code>README.md</code> (the end-to-end archive contains them)</td><td><code>install-test</code>, <code>install-mutants</code></td></tr>
 <tr><td>action</td><td><code>action/</code></td><td><code>action-e2e</code> (includes the offline <code>action/test/run.sh</code>), <code>lint</code> pins and actionlint</td></tr>
@@ -1931,7 +2126,7 @@ profiles/example.toml.sample          only with --example-profile: an all-commen
 <li>With the squash default "Pull request title" (layer 1), the <code>!</code> of the title still marks a breaking change. A breaking change is therefore always visible in the title.</li>
 </ul>
 <h3 id="release-failure-and-rollback">Failure and rollback</h3>
-<table><thead><tr><th>Situation</th><th>What happens</th><th>What to do</th></tr></thead><tbody>
+<table><thead><tr><th scope="col">Situation</th><th scope="col">What happens</th><th scope="col">What to do</th></tr></thead><tbody>
 <tr><td><code>release-please.yml</code> fails after the release pull request was merged</td><td>no tag yet</td><td>re-run the workflow. release-please is idempotent</td></tr>
 <tr><td><code>dispatch</code> cannot start <code>release.yml</code></td><td>tag and draft release exist, nothing built</td><td><code>gh workflow run release.yml --ref vX.Y.Z -f dry-run=false</code></td></tr>
 <tr><td><code>verify</code> fails (CI red on the commit, manifest mismatch, a branch named like the tag)</td><td>nothing built</td><td>fix on <code>main</code> with a new pull request. The tag stays. If the tagged commit itself is bad, publish the next version instead (a tag never moves)</td></tr>
@@ -2041,7 +2236,7 @@ profiles/example.toml.sample          only with --example-profile: an all-commen
 <h3 id="update-the-command">The command</h3>
 <pre><code>ccshelf update [--check] [--version vX.Y.Z] [--prerelease] [--dry-run]
                [--require-signature] [--rollback] [--yes] [--force] [--allow-downgrade]</code></pre>
-<table><thead><tr><th>Flag</th><th>Meaning</th></tr></thead><tbody>
+<table><thead><tr><th scope="col">Flag</th><th scope="col">Meaning</th></tr></thead><tbody>
 <tr><td><code>--check</code></td><td>Print the current version, the latest one and the release notes URL. Exit 0 whether or not an update exists. With <code>--json</code>, the envelope kind <code>update</code>, fields <code>action</code>, <code>current</code>, <code>latest</code>, <code>updateAvailable</code>, <code>releaseUrl</code>, <code>installMethod</code>, and for an install <code>executable</code>, <code>backup</code> and <code>signature</code>.</td></tr>
 <tr><td><code>--version vX.Y.Z</code></td><td>Install that release. An older one than the running version needs <code>--allow-downgrade</code> (exit 2 otherwise). Cannot be combined with <code>--prerelease</code>.</td></tr>
 <tr><td><code>--prerelease</code></td><td>Let the search for "latest" include pre-releases.</td></tr>
@@ -2128,7 +2323,7 @@ profiles/example.toml.sample          only with --example-profile: an all-commen
 <p><strong>Not supported yet <span class="U">U</span>:</strong> GitHub Enterprise Cloud with data residency (<code>&lt;subdomain&gt;.ghe.com</code>) keeps its REST API on <code>api.&lt;subdomain&gt;.ghe.com</code> rather than <code>&lt;host&gt;/api/v3</code>, which this version does not use. Discovery fails (the error says so), and the release has to be downloaded by hand. This is inferred from how GitHub names these hosts and was not checked against a real tenant.</p>
 <p>Unauthenticated access works for public repositories and is limited to 60 requests per hour per IP address <span class="V">V</span> (<code>x-ratelimit-limit: 60</code>, resource <code>core</code>). The automatic path asks once per interval. A private GitHub Enterprise repository cannot be updated this way, by design: no credential is ever sent.</p>
 <h3 id="update-trust-model-and-verification">Trust model and verification</h3>
-<table><thead><tr><th>Check</th><th>What it protects against</th><th>Where</th></tr></thead><tbody>
+<table><thead><tr><th scope="col">Check</th><th scope="col">What it protects against</th><th scope="col">Where</th></tr></thead><tbody>
 <tr><td>HTTPS only. No credentials, cookies or identifiers (<code>User-Agent: ccshelf/&lt;version&gt;</code> is the only identification)</td><td>Eavesdropping, leaking a token</td><td><code>fetch.go</code></td></tr>
 <tr><td>Redirects: at most 5. https only. To the same host or, for github.com, to <code>objects.githubusercontent.com</code>, <code>release-assets.githubusercontent.com</code> or <code>github-releases.githubusercontent.com</code>. A target with credentials is refused</td><td>A hostile or compromised redirect to another host. github.com redirects a release download to <code>release-assets.githubusercontent.com</code> <span class="V">V</span></td><td><code>RedirectPolicy</code></td></tr>
 <tr><td>Size caps: 2 MiB for API responses, 256 KiB for checksums and the signature bundle, 128 MiB for the archive, 256 MiB for the binary. A declared length over the cap is refused before reading. A body shorter than declared is an error</td><td>Memory and disk exhaustion, truncated downloads</td><td><code>fetch.go</code>, <code>archive.go</code></td></tr>
@@ -2143,7 +2338,7 @@ profiles/example.toml.sample          only with --example-profile: an all-commen
 <p>What is <strong>not</strong> verified: the GitHub build provenance attestation. <code>gh attestation verify</code> needs <code>gh</code> and the network, and the manual steps are in SECURITY.md. Also, cosign needs the Sigstore trusted root, so with cosign installed the update also needs access to the Sigstore TUF mirror (the same limitation as the manual check). Without cosign the SHA-256 and the HTTPS channel are the root of trust: an attacker who can replace both <code>checksums.txt</code> and the archive on the release host defeats it. Install cosign and use <code>--require-signature</code> or <code>require_signature = true</code> where that matters. Binaries are not notarized or Authenticode-signed yet.</p>
 <h3 id="update-install-method-detection">Install-method detection</h3>
 <p>A table in <code>internal/update/detect.go</code>, a pure function of the path(s) of the executable (as invoked and with symlinks resolved), the OS, <code>GOBIN</code>/<code>GOPATH</code>, the home directory and a container flag:</p>
-<table><thead><tr><th>Kind</th><th>Recognized by (any path, case-insensitive)</th><th>Command shown</th></tr></thead><tbody>
+<table><thead><tr><th scope="col">Kind</th><th scope="col">Recognized by (any path, case-insensitive)</th><th scope="col">Command shown</th></tr></thead><tbody>
 <tr><td>homebrew (darwin, linux)</td><td><code>/Cellar/</code>, <code>/Caskroom/</code>, <code>/linuxbrew/</code>, <code>/homebrew/</code></td><td><code>brew upgrade ccshelf</code></td></tr>
 <tr><td>scoop (windows)</td><td><code>\scoop\apps\</code>, <code>\scoop\shims\</code>, <code>\scoop\persist\</code></td><td><code>scoop update ccshelf</code></td></tr>
 <tr><td>winget (windows)</td><td><code>\Microsoft\WinGet\Packages\</code>, <code>\Microsoft\WinGet\Links\</code>, <code>\Microsoft\WindowsApps\</code></td><td><code>winget upgrade ccshelf.ccshelf</code></td></tr>
@@ -2216,7 +2411,7 @@ base_url = ""       # GitHub Enterprise Server only (see above)
 <h4 id="update-what-is-sent">What is sent</h4>
 <p>A <code>GET</code> of the release metadata (and, for an install or <code>update</code>, of <code>checksums.txt</code>, the archive and, with cosign, the signature bundle) over HTTPS with <code>User-Agent: ccshelf/&lt;version&gt;</code> and <code>Accept</code> headers. No cookies, no authentication, no machine or user identifier, no telemetry. The release host sees an IP address and the version, as for any download. With cosign installed, cosign itself contacts Sigstore.</p>
 <h3 id="update-failure-modes">Failure modes</h3>
-<table><thead><tr><th>Situation</th><th>Behavior</th></tr></thead><tbody>
+<table><thead><tr><th scope="col">Situation</th><th scope="col">Behavior</th></tr></thead><tbody>
 <tr><td>No network, timeout, HTTP 5xx</td><td>Exit 1, hint to check the connection. Nothing changed. Automatic path: one warning on a terminal, retried after the interval.</td></tr>
 <tr><td>HTTP 403 or 429 (rate limit)</td><td>Exit 1. Hint that GitHub limits unauthenticated requests.</td></tr>
 <tr><td>Release or asset missing for this platform</td><td>Exit 1 naming the file. Nothing changed.</td></tr>
@@ -2372,7 +2567,7 @@ sre-kit@acme        active   owner @sre        "Runbooks, incident timeline, pos
 postmortem-lite@acme deprecated -&gt; sre-kit    (superseded_by)
 $ ccshelf recommend            # rule-based: cwd, files, relevance signals; no LLM
 In ./infra (terraform files found): sre, platform</code></pre>
-<p><code>search</code> and <code>recommend</code> read the org data repo in the current directory (or <code>--root</code>). Otherwise they read, offline, the commit of the configured org git source that the trust lockfile pins, and say so. Before any trust, they fetch the source as <code>ls</code> does, read only the catalog and print a note that nothing is trusted yet. <code>recommend</code> matches a profile on <code>when_to_use</code>, its name, its description and the plugins that it includes. <code>doctor --policy</code> works without an org data repo and then checks only the policy. The catalog page shows the same data:</p>
+<p><code>search</code> and <code>recommend</code> read the org data repo in the current directory (or <code>--root</code>). Otherwise they read, offline, the commit of the configured org git source that the trust lockfile pins, and say so. Before any trust, they fetch the source as <code>ls</code> does, read only the catalog and print a note that nothing is trusted yet. <code>recommend</code> matches a profile on <code>when_to_use</code>, its name, its description and the plugins that it includes. <code>doctor</code> outside an org data repo checks the setup of this machine instead (section 8). The catalog page shows the same data:</p>
 <ul>
 <li>facets by category/tag/team/status</li>
 <li>an overlap view built from <code>overlaps_with</code></li>
@@ -2400,7 +2595,18 @@ unused:       seo-tools@acme not active in any profile and 0 skill_activated eve
 deprecated:   postmortem-lite@acme still in profiles: sre
 stale owners: 3 plugins have no review_by in the last 180 days
 policy:       none detected on this machine</code></pre>
-<p>Usage counts need OTel (<code>OTEL_LOG_TOOL_DETAILS=1</code> for real names) or the Enterprise Analytics API. Without them, <code>doctor</code> skips that line.</p></div>
+<p>Usage counts need OTel (<code>OTEL_LOG_TOOL_DETAILS=1</code> for real names) or the Enterprise Analytics API. Without them, <code>doctor</code> skips that line.</p>
+<p>That is the check of an org data repo. Outside one, or with <code>--setup</code>, <code>ccshelf doctor</code> checks the setup of this machine. It writes nothing and uses no network:</p>
+<pre><code>$ ccshelf doctor
+Checking the setup of this machine (read only, no network). To check an org data repo, add --root &lt;dir&gt;.
+
+ok       claude    2.1.291 (/usr/local/bin/claude)
+ok       sources   1 source, 1 usable: git https://ghe.example.com/acme/plugins.git tag v1.4.0 @ 1a2b3c4d5e6f (fetched 2026-12-20). Read from the cache. To refresh: ccshelf ls --refresh
+warn     profiles  4 profiles: 2 ready, 1 need trust, 1 changed
+
+DOC114 warning trust-changed: profile sre changed after you trusted it, so a run needs a new review
+       hint: run: ccshelf trust sre</code></pre>
+<p>The sample is shortened. The rules of this check are in <a href="#cli">cli.md</a>, "The two checks of <code>doctor</code>".</p></div>
 <div class="pane" id="workflows-pane-9"><h3 id="workflows-h-9">9. Running under org policy</h3>
 <pre><code>$ ccshelf run frontend
 policy: disableSideloadFlags is set (managed). --mcp-config is blocked, so servers a profile would add are skipped.
@@ -2488,7 +2694,7 @@ error: nothing to add; give --plugin or --skill-off (exit 2)</code></pre>
 <p>Labels: <span class="V">V</span> verified in docs, <code>gh</code> or the CLI; <span class="R">R</span> reported by a subagent and not independently re-checked; <span class="U">U</span> unverified or inferred.</p>
 <h3 id="landscape-a-is-profiles-a-real-problem">A. Is profiles a real problem?</h3>
 <h4 id="landscape-evidence-anthropics-claude-code-gh-data-live">Evidence (anthropics/claude-code, gh data live)</h4>
-<table><thead><tr><th>Issue</th><th>Ask</th><th>Status</th></tr></thead><tbody>
+<table><thead><tr><th scope="col">Issue</th><th scope="col">Ask</th><th scope="col">Status</th></tr></thead><tbody>
 <tr><td>#14882</td><td>Skills consume full token count at startup</td><td>OPEN, 20 thumbs, 20 comments</td></tr>
 <tr><td>#26352</td><td><code>--enable-plugin/--disable-plugin</code> flags</td><td>closed not_planned (stale bot), 1 thumb</td></tr>
 <tr><td>#43928</td><td>Enable/disable individual skills (7 thumbs)</td><td>closed not_planned (stale bot)</td></tr>
@@ -2534,7 +2740,7 @@ error: nothing to add; give --plugin or --skill-off (exit 2)</code></pre>
 </ul>
 <h3 id="landscape-c-existing-profile-tools">C. Existing profile tools</h3>
 <p>Stars, language, license and last push are from <code>gh</code> on 2026-10-06 (verified). The "Approach" text comes from each project's README or description; anything I did not check is marked unverified.</p>
-<table><thead><tr><th>Tool</th><th>Lang, license</th><th>Stars</th><th>Last push</th><th>Approach</th><th>Notes and limits</th></tr></thead><tbody>
+<table><thead><tr><th scope="col">Tool</th><th scope="col">Lang, license</th><th scope="col">Stars</th><th scope="col">Last push</th><th scope="col">Approach</th><th scope="col">Notes and limits</th></tr></thead><tbody>
 <tr><td><a href="https://github.com/fuzzyalej/claude-profile" rel="noopener">fuzzyalej/claude-profile</a></td><td>Rust, MIT</td><td>10</td><td class="nw">2026-09-28</td><td>Task profiles: a small JSON file lists exactly the plugins, skills, marketplaces and MCP servers a session loads; <code>claude-profile &lt;name&gt;</code>; profiles can be combined; shared profile repos installed with <code>install</code> and pinned by a lockfile; plugins and skills are vendored into the profile's own directory; never writes to the real <code>~/.claude</code></td><td><strong>Closest to our launcher</strong>: same goal (focused sessions, many terminals at once, shareable profiles, macOS/Linux/Windows, Homebrew/Cargo/shell/PowerShell installers). Different mechanism (vendoring, not masking). Not checked: how it handles auth, <code>CLAUDE_CONFIG_DIR</code>, managed policy, or the catalog problem. Same name as our current working name.</td></tr>
 <tr><td><a href="https://github.com/edimuj/claude-rig" rel="noopener">edimuj/claude-rig</a></td><td>Go (stdlib only), MIT</td><td>9</td><td class="nw">2026-06-08</td><td>Isolated "rigs" via <code>CLAUDE_CONFIG_DIR</code> and <code>--add-dir</code>: separate settings, skills, plugins, agents, hooks, MCP and instructions; choose per rig what is isolated, inherited or shared; auth shared or separate; per-project auto-selection; status, diff, export and import</td><td>Overlaps on isolation and concurrency; also covers multiple accounts. Config-dir model, so separate plugin caches. Last push is four months old.</td></tr>
 <tr><td><a href="https://github.com/agh/cwtch" rel="noopener">agh/cwtch</a></td><td>Shell, MIT</td><td>15</td><td class="nw">2026-09-14</td><td>Named credentials (setup-token or API-key profiles) plus syncing selected user configuration from Git repos (a <code>Cwtchfile</code>)</td><td>macOS only; needs <code>jq</code> and <code>yq</code>; account-oriented. Relevant for the "sync config from git" idea.</td></tr>
@@ -2624,7 +2830,7 @@ error: nothing to add; give --plugin or --skill-off (exit 2)</code></pre>
 <h2>Options and adversarial reviews</h2>
 <h3 id="options-profiles-solution-space-opus-brainstorm">Profiles: solution space (Opus brainstorm)</h3>
 <p>IDs are prefixed <code>P-</code> here; catalog options below use <code>C-</code>. The report uses the same IDs.</p>
-<table><thead><tr><th>ID</th><th>Approach</th><th>Concurrent-safe</th><th>Effort</th><th>Upstream risk</th><th>Verdict</th></tr></thead><tbody>
+<table><thead><tr><th scope="col">ID</th><th scope="col">Approach</th><th scope="col">Concurrent-safe</th><th scope="col">Effort</th><th scope="col">Upstream risk</th><th scope="col">Verdict</th></tr></thead><tbody>
 <tr><td>P-A / P-A′</td><td><strong>Compiling launcher</strong>: profile compiles to a per-session <code>--settings</code> file (+ <code>--mcp-config</code>, <code>--plugin-dir</code>). A′ adds <code>--setting-sources project,local</code> to drop the user layer, avoiding reliance on masking with <code>false</code>. Nothing shared is written.</td><td>Yes</td><td>S</td><td>Medium</td><td><strong>Core</strong></td></tr>
 <tr><td>P-B</td><td>One <code>CLAUDE_CONFIG_DIR</code> per profile with shared plugin store</td><td>Yes</td><td>M</td><td>High</td><td>Fallback. Separate login per dir, cache duplication, "corrupted" warnings on symlinked <code>plugins/</code></td></tr>
 <tr><td>P-C</td><td>Per-project <code>enabledPlugins</code> + direnv</td><td>Yes</td><td>XS</td><td>Low</td><td>Default layer only: a profile follows the task, not the repo</td></tr>
@@ -2647,7 +2853,7 @@ error: nothing to add; give --plugin or --skill-off (exit 2)</code></pre>
 <li><strong>Keeping profiles in sync</strong> after plugin installs.</li>
 </ol>
 <h3 id="options-discoverability-solution-space">Discoverability: solution space</h3>
-<table><thead><tr><th>ID</th><th>Architecture</th><th>Effort</th><th>Upstream risk</th><th>Verdict</th></tr></thead><tbody>
+<table><thead><tr><th scope="col">ID</th><th scope="col">Architecture</th><th scope="col">Effort</th><th scope="col">Upstream risk</th><th scope="col">Verdict</th></tr></thead><tbody>
 <tr><td>C-A</td><td>One profile manifest in git that compiles to launch files, a bundle meta-plugin and a catalog entry</td><td>M</td><td>Low to medium</td><td>Brainstorm's pick</td></tr>
 <tr><td>C-B</td><td>Bundle-native minimalism: profile = bundle plugin; discovery stays native</td><td>S</td><td>Low</td><td>Small, low risk</td></tr>
 <tr><td>C-C</td><td>CI static catalog from marketplace.json + per-plugin sidecar metadata + git data</td><td>S to M</td><td>Low</td><td>Core of the catalog</td></tr>
@@ -2716,7 +2922,7 @@ document.getElementById("nmsg").textContent=m}r.oninput=draw;draw()})();
 <li>Init always includes 3 harness-injected <code>cc-plugin-*</code> entries; the init plugin list shows names without <code>@marketplace</code>.</li>
 </ul>
 <h3 id="stage0-results">Results</h3>
-<table><thead><tr><th>Test</th><th>Result</th><th>Verdict</th></tr></thead><tbody>
+<table><thead><tr><th scope="col">Test</th><th scope="col">Result</th><th scope="col">Verdict</th></tr></thead><tbody>
 <tr><td><strong>T1</strong> <code>--settings</code> <code>enabledPlugins:{x:false}</code> (inline JSON and file)</td><td>Masks plugins that are enabled at user scope, including the synced-scope plugin. Masking 4 plugins: plugins 20→16, skills 53→39, agents 15→12, and their MCP servers disappeared. Plugins not listed stayed enabled (<strong>per-key merge</strong>). <strong>claude.ai connectors are not affected by <code>enabledPlugins</code>.</strong></td><td><strong>Confirmed</strong></td></tr>
 <tr><td><strong>T2</strong> <code>--setting-sources project,local</code></td><td>User layer dropped: plugins 3 (harness only), skills 19 (bundled only), agents 5; all plugin MCP servers and the 12 <code>anthropic-skills:*</code> gone; synced-scope plugins also dropped. 9 claude.ai connectors remained. <strong>Auth still works</strong> (OAuth).</td><td><strong>Confirmed</strong></td></tr>
 <tr><td><strong>T3</strong> <code>skillOverrides</code></td><td><code>"off"</code> removes standalone user skills (long key <code>anthropic-skills:pdf</code> and short key <code>pdf</code> both worked). <code>"off"</code> did <strong>not</strong> remove plugin skills under any key tried (long and short). <code>"name-only"</code> not observable in init. Token impact <strong>not reliably measured</strong> (total input tokens baseline 27,167; with 12 skills off 27,652, i.e. within noise).</td><td><strong>Partly confirmed</strong>: works for standalone skills, not plugin skills (matches docs)</td></tr>
@@ -2731,7 +2937,7 @@ document.getElementById("nmsg").textContent=m}r.oninput=draw;draw()})();
 (function(){const d=[["Baseline",27167],["Mask 14 plugin skills (T1)",26688],["Drop the user layer (T2)",24765],["12 standalone skills off",27652]];const el=document.getElementById("tokbars");d.forEach(function(x){const w=document.createElement("div");w.style.margin="6px 0";const t=document.createElement("div");t.className="small";t.textContent=x[0]+": "+x[1].toLocaleString();const b=document.createElement("div");b.className="bar";const i=document.createElement("i");i.style.width=(x[1]/27652*100)+"%";b.appendChild(i);w.append(t,b);el.appendChild(w)})})();
 </script>
 
-<table><thead><tr><th>Run</th><th>Total (input + cache create + cache read)</th></tr></thead><tbody>
+<table><thead><tr><th scope="col">Run</th><th scope="col">Total (input + cache create + cache read)</th></tr></thead><tbody>
 <tr><td>baseline</td><td>27,167</td></tr>
 <tr><td>masking 14 plugin skills (T1)</td><td>26,688</td></tr>
 <tr><td><code>--setting-sources project,local</code> (T2)</td><td>24,765</td></tr>
@@ -2757,7 +2963,7 @@ document.getElementById("nmsg").textContent=m}r.oninput=draw;draw()})();
 </ul>
 <h3 id="stage0-corrections-after-the-review-round-2026-10-06">Corrections after the review round (2026-10-06)</h3>
 <p>Facts the four adversary reviews corrected or added. "Verified by me" means I ran it or read the source after the review; "reported" means a reviewer found it and I did not re-check.</p>
-<table><thead><tr><th>Finding</th><th>Status</th></tr></thead><tbody>
+<table><thead><tr><th scope="col">Finding</th><th scope="col">Status</th></tr></thead><tbody>
 <tr><td>A <code>--settings</code> file can set <code>permissions.defaultMode: bypassPermissions</code> and the session starts in that mode (init event showed <code>permissionMode = bypassPermissions</code>, versus <code>default</code> without it). Hooks, <code>apiKeyHelper</code> and <code>env</code> are also valid in any settings file.</td><td><strong>Verified by me</strong> (2.1.291, macOS, no managed policy)</td></tr>
 <tr><td>An invalid settings file fails <strong>open and silently</strong>: invalid JSON gave exit 0 and empty stderr, and the mask was not applied. A missing file path does fail (exit 1).</td><td><strong>Verified by me</strong> for invalid JSON; the reviewer also tested a wrong-type value and an invalid <code>skillOverrides</code> value (same result) and saw synced plugins disappear as a side effect</td></tr>
 <tr><td><code>disableClaudeAiConnectors</code> and <code>deniedMcpServers</code> are "Any file" settings keys, so connectors and MCP servers can be hidden through <code>--settings</code>.</td><td><strong>Verified by me</strong> in the docs; the reviewer's tests (all 9 connectors gone; <code>deniedMcpServers</code> needs full names such as <code>plugin:context7:context7</code>; <code>--strict-mcp-config</code> alone gave zero servers) are reported</td></tr>
@@ -2771,7 +2977,7 @@ document.getElementById("nmsg").textContent=m}r.oninput=draw;draw()})();
 </tbody></table>
 <h3 id="stage0-phase-0-5-mcp-and-connector-removal-measured-2026-10-06">Phase 0.5: MCP and connector removal measured (2026-10-06)</h3>
 <p>Method: <code>claude -p "Reply with the single word ok." --output-format stream-json --verbose --max-turns 1</code> in an empty scratch directory (nothing read or written in the project), once per variant, with the init event and the final <code>usage</code> read back. Claude Code 2.1.291, one machine with 19 plugins and 9 claude.ai connectors installed (20 MCP servers listed: 11 from plugins, 9 connectors). Each variant ran <strong>once</strong>, so the token figures carry run-to-run noise; the tool and server counts are exact. <span class="V">V</span> (run by me, outputs kept in the scratch directory; no org names are recorded here).</p>
-<table><thead><tr><th>Variant (<code>--settings</code> file or flags)</th><th>Tools</th><th>MCP tools</th><th>MCP servers</th><th>Input tokens (input + cache)</th></tr></thead><tbody>
+<table><thead><tr><th scope="col">Variant (<code>--settings</code> file or flags)</th><th scope="col">Tools</th><th scope="col">MCP tools</th><th scope="col">MCP servers</th><th scope="col">Input tokens (input + cache)</th></tr></thead><tbody>
 <tr><td>Baseline</td><td>153</td><td>125</td><td>20</td><td>29,683</td></tr>
 <tr><td><code>disableClaudeAiConnectors: true</code></td><td>54</td><td>29</td><td>12</td><td>25,168</td></tr>
 <tr><td><code>deniedMcpServers</code> for the 11 plugin servers</td><td>153</td><td>125</td><td>9</td><td>29,449</td></tr>
@@ -2806,7 +3012,7 @@ document.getElementById("nmsg").textContent=m}r.oninput=draw;draw()})();
 </ul>
 <p>The channel flags for each run are in the table below.</p>
 <h3 id="instr0-results">Results</h3>
-<table><thead><tr><th>Run</th><th>Channel flags</th><th>Main saw marker</th><th>Subagent saw marker</th><th>Verdict</th></tr></thead><tbody>
+<table><thead><tr><th scope="col">Run</th><th scope="col">Channel flags</th><th scope="col">Main saw marker</th><th scope="col">Subagent saw marker</th><th scope="col">Verdict</th></tr></thead><tbody>
 <tr><td>t1</td><td><code>--add-dir &lt;dir with CLAUDE.md&gt;</code> and env <code>CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1</code></td><td>yes <span class="V">V</span></td><td>yes <span class="V">V</span></td><td>Works for main and general-purpose subagent</td></tr>
 <tr><td>t2</td><td><code>--add-dir</code> without the env var</td><td>no <span class="V">V</span></td><td>no <span class="V">V</span></td><td>Not loaded</td></tr>
 <tr><td>t3</td><td>t1 plus <code>--setting-sources project,local</code></td><td>yes <span class="V">V</span></td><td>yes <span class="V">V</span></td><td>Survives the setting-sources restriction</td></tr>
@@ -2861,7 +3067,7 @@ document.getElementById("nmsg").textContent=m}r.oninput=draw;draw()})();
 <h3 id="instr0-addendum-settings-precedence-and-session-reads-2026-10-09">Addendum: settings precedence and session reads (2026-10-09)</h3>
 <p><strong>Question:</strong> Does a settings file that sets <code>CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD</code> override the process variable of the launcher? Does Claude Code read the added <code>CLAUDE.md</code> again during a session?</p>
 <p><strong>Environment:</strong> Claude Code 2.1.296 <span class="V">V</span>, macOS, <code>-p</code> mode, <code>--model haiku</code>. The method is the one above: a marker phrase in the added <code>CLAUDE.md</code>, one Agent call to a general-purpose subagent, no file reads by the conversations. Each run happened once. The runs show presence or absence.</p>
-<table><thead><tr><th>Run</th><th>Setup</th><th>Main saw marker</th><th>Subagent saw marker</th><th>Verdict</th></tr></thead><tbody>
+<table><thead><tr><th scope="col">Run</th><th scope="col">Setup</th><th scope="col">Main saw marker</th><th scope="col">Subagent saw marker</th><th scope="col">Verdict</th></tr></thead><tbody>
 <tr><td>E1</td><td>Process env <code>=1</code> and <code>--add-dir</code></td><td>yes <span class="V">V</span></td><td>yes <span class="V">V</span></td><td>Baseline works</td></tr>
 <tr><td>E2</td><td>E1 and the working directory has <code>.claude/settings.json</code> with <code>{"env":{"VAR":"0"}}</code></td><td>no <span class="V">V</span></td><td>no <span class="V">V</span></td><td>Project settings env beats the process env</td></tr>
 <tr><td>E3</td><td>E2 and <code>--settings</code> file with <code>{"env":{"VAR":"1"}}</code></td><td>yes <span class="V">V</span></td><td>yes <span class="V">V</span></td><td>The <code>--settings</code> layer beats project settings</td></tr>
@@ -2897,7 +3103,7 @@ document.getElementById("nmsg").textContent=m}r.oninput=draw;draw()})();
 <li>Each run was made once. The results show the value in the init event, not the text of the replies.</li>
 </ul>
 <h3 id="style0-results">Results</h3>
-<table><thead><tr><th>Run</th><th>Settings</th><th><code>output_style</code> in the init event</th><th>Verdict</th></tr></thead><tbody>
+<table><thead><tr><th scope="col">Run</th><th scope="col">Settings</th><th scope="col"><code>output_style</code> in the init event</th><th scope="col">Verdict</th></tr></thead><tbody>
 <tr><td>E7 baseline</td><td>none</td><td><code>default</code> <span class="V">V</span></td><td>The default value</td></tr>
 <tr><td>E7 Explanatory</td><td><code>--settings</code> <code>outputStyle</code> = <code>Explanatory</code></td><td><code>Explanatory</code> <span class="V">V</span></td><td>The key works in a command-line settings file</td></tr>
 <tr><td>E7 NoSuchStyle</td><td><code>--settings</code> <code>outputStyle</code> = <code>NoSuchStyle</code></td><td><code>NoSuchStyle</code> <span class="V">V</span></td><td>No error and exit status 0. The init event repeats the name</td></tr>
@@ -2910,7 +3116,7 @@ document.getElementById("nmsg").textContent=m}r.oninput=draw;draw()})();
 <p>Result: the init event showed <code>Explanatory</code> and the reply was <code>SHADOWED</code> <span class="V">V</span>. The project file replaced the built-in style of the same name. Thus a profile that selects a name does not pin the content. The docs say that custom styles drop the coding instructions of the system prompt unless <code>keep-coding-instructions: true</code> is set <span class="V">V</span>. A project file can therefore change more than the tone. The same may hold for a user file or a plugin file <span class="U">U</span>.</p>
 <h3 id="style0-plugin-style-names-2026-10-09">Plugin style names (2026-10-09)</h3>
 <p>Method: the plugin <code>acme-kit</code> had <code>output-styles/Terse.md</code> with <code>name: Terse</code> and a body that told the model to reply with the word PLUGINSTYLE. Each run used <code>--plugin-dir</code> for the plugin, an empty working directory, a <code>--settings</code> file with the <code>outputStyle</code> below and the prompt "What is 2+2?".</p>
-<table><thead><tr><th><code>outputStyle</code></th><th>Reply</th><th>Verdict</th></tr></thead><tbody>
+<table><thead><tr><th scope="col"><code>outputStyle</code></th><th scope="col">Reply</th><th scope="col">Verdict</th></tr></thead><tbody>
 <tr><td><code>acme-kit:Terse</code></td><td><code>PLUGINSTYLE</code> <span class="V">V</span></td><td>The plugin style applied</td></tr>
 <tr><td><code>Terse</code></td><td><code>2 + 2 = 4</code> <span class="V">V</span></td><td>Not applied</td></tr>
 <tr><td><code>acme-kit:terse</code></td><td><code>2 + 2 = **4**</code> <span class="V">V</span></td><td>Not applied. The plugin part and the name part both match with case</td></tr>
@@ -2949,7 +3155,7 @@ document.getElementById("nmsg").textContent=m}r.oninput=draw;draw()})();
 <p>Evaluated 2026-10-06 against <code>fuzzyalej/claude-profile</code> and <code>edimuj/claude-rig</code>. Read-only: repository metadata through <code>gh</code>, and a shallow clone of each repository into a scratch directory, where I read the README, <code>docs/</code> and the launch code. I did not build or run either tool, and I did not run <code>claude</code>.</p>
 <p>Labels: <span class="V">V</span> read in the project's repository this session (or returned by <code>gh</code> this session); <span class="R">R</span> reported by a secondary source, not re-checked; <span class="U">U</span> inferred, not observed. A claim about what a tool does at run time is at best <span class="U">U</span>, because nothing was run.</p>
 <h3 id="adopt-1-the-two-candidates">1. The two candidates</h3>
-<table><thead><tr><th></th><th>fuzzyalej/claude-profile</th><th>edimuj/claude-rig</th></tr></thead><tbody>
+<table><thead><tr><th scope="col"></th><th scope="col">fuzzyalej/claude-profile</th><th scope="col">edimuj/claude-rig</th></tr></thead><tbody>
 <tr><td>Language, license</td><td>Rust, MIT <span class="V">V</span></td><td>Go (standard library only, Go 1.25.7), MIT <span class="V">V</span></td></tr>
 <tr><td>Stars, forks</td><td>10 stars, 0 forks <span class="V">V</span></td><td>9 stars, 2 forks <span class="V">V</span></td></tr>
 <tr><td>Created, last push</td><td>2026-07-10, 2026-09-28 <span class="V">V</span></td><td>2026-02-10, 2026-06-08 <span class="V">V</span></td></tr>
@@ -2985,7 +3191,7 @@ document.getElementById("nmsg").textContent=m}r.oninput=draw;draw()})();
 </ul>
 <h3 id="adopt-3-comparison-with-ccshelf-s-requirements">3. Comparison with ccshelf's requirements</h3>
 <p>Legend: yes / partial / no / unknown. Based on what I read; unrun, so "yes" means the design and code say so, not that I observed it.</p>
-<table><thead><tr><th>Requirement</th><th>claude-profile</th><th>claude-rig</th></tr></thead><tbody>
+<table><thead><tr><th scope="col">Requirement</th><th scope="col">claude-profile</th><th scope="col">claude-rig</th></tr></thead><tbody>
 <tr><td>R1 six targets (darwin, linux, windows; arm64, amd64)</td><td>partial: three OSes with CI; arm64 targets not checked <span class="U">U</span>; Windows needs Git for Windows</td><td>partial: releases for macOS, Linux and Windows; Windows needs Developer Mode (symlinks); no test CI</td></tr>
 <tr><td>R2 GitHub.com, GHE Cloud and Server, Actions</td><td>partial: full git URLs work, no GHE docs or tests; no Actions integration</td><td>no: not addressed</td></tr>
 <tr><td>R3 managed policy, never bypass</td><td>unknown: no mention; <code>--plugin-dir</code> and <code>--mcp-config</code> may be restricted by policy <span class="U">U</span>; no capability detection</td><td>no: its own config directory and settings file bypass the user layer by construction; behavior under managed policy untested <span class="U">U</span></td></tr>
@@ -3052,7 +3258,7 @@ document.getElementById("nmsg").textContent=m}r.oninput=draw;draw()})();
 <p>Null H0: no measurable difference, or a regression on explicit prompts.</p>
 <p>If H1 is rejected, the launcher is documented as an alias recipe (<code>dry-run</code> prints the exact command) and is not shipped as a product, as the roadmap says.</p>
 <h3 id="routing-2-arms">2. Arms</h3>
-<table><thead><tr><th>Arm</th><th>What runs</th><th>Active set</th></tr></thead><tbody>
+<table><thead><tr><th scope="col">Arm</th><th scope="col">What runs</th><th scope="col">Active set</th></tr></thead><tbody>
 <tr><td><code>control</code></td><td>plain <code>claude -p ...</code></td><td>everything installed and enabled on the eval machine</td></tr>
 <tr><td><code>profile</code></td><td>the same command through the launcher with one profile, or an equivalent generated <code>--settings</code> file (default-deny <code>enabledPlugins</code>, <code>skillOverrides</code>, MCP denies)</td><td>only the profile's closure</td></tr>
 </tbody></table>
@@ -3065,7 +3271,7 @@ document.getElementById("nmsg").textContent=m}r.oninput=draw;draw()})();
 </ul>
 <h3 id="routing-3-dataset">3. Dataset</h3>
 <h4 id="routing-tiers">Tiers</h4>
-<table><thead><tr><th>Tier</th><th>Prompt type</th><th>Expected outcome</th><th>Minimum prompts</th></tr></thead><tbody>
+<table><thead><tr><th scope="col">Tier</th><th scope="col">Prompt type</th><th scope="col">Expected outcome</th><th scope="col">Minimum prompts</th></tr></thead><tbody>
 <tr><td>1</td><td>Explicit: the task clearly matches one skill and a person would name it</td><td>that skill fires first</td><td>30</td></tr>
 <tr><td>2</td><td>Ambiguous or overlapping: two or more installed skills could plausibly apply; the intended one is the best fit</td><td>an acceptable skill fires first (an explicit list, set before the run)</td><td>40</td></tr>
 <tr><td>3</td><td>No skill needed: ordinary coding or Q&amp;A</td><td>no skill fires</td><td>30</td></tr>
@@ -3096,7 +3302,7 @@ document.getElementById("nmsg").textContent=m}r.oninput=draw;draw()})();
 <h4 id="routing-step-p0-pilot-not-part-of-the-data">Step P0, pilot (not part of the data)</h4>
 <p>Before the frozen run, do 3 prompts in each arm by hand with <code>--output-format stream-json --verbose</code>, and confirm: the init counts differ between arms; a <code>tool_use</code> with name <code>Skill</code> appears for a prompt that should trigger one; <code>usage</code> is present. If the field names differ, fix <code>parse_stream</code> in the harness, record the change here and discard the pilot runs. This is the only allowed change after the freeze, and it concerns parsing only.</p>
 <h4 id="routing-metrics-per-run-then-per-prompt-as-the-mean-over-repetitions">Metrics (per run, then per prompt as the mean over repetitions)</h4>
-<table><thead><tr><th>Metric</th><th>Definition</th></tr></thead><tbody>
+<table><thead><tr><th scope="col">Metric</th><th scope="col">Definition</th></tr></thead><tbody>
 <tr><td>Correct-first-try</td><td>tier 1 and 2: the first skill used matches <code>expect.skills</code>; tier 3: no skill used</td></tr>
 <tr><td>Wrong activation</td><td>a skill was used first and it is not acceptable (tier 3: any skill)</td></tr>
 <tr><td>Miss</td><td>tier 1 and 2: no skill used at all</td></tr>
@@ -3149,28 +3355,32 @@ document.getElementById("nmsg").textContent=m}r.oninput=draw;draw()})();
 </main>
 </div>
 <script>
-const TABS=[{"id": "overview", "group": "Start", "label": "Overview"}, {"id": "decisions", "group": "Start", "label": "Decisions"}, {"id": "roadmap", "group": "Start", "label": "Roadmap"}, {"id": "glossary", "group": "Start", "label": "Glossary"}, {"id": "architecture", "group": "Design", "label": "Architecture"}, {"id": "launcher", "group": "Design", "label": "Launcher"}, {"id": "profiles", "group": "Design", "label": "Profiles"}, {"id": "cli", "group": "Design", "label": "CLI"}, {"id": "catalog", "group": "Design", "label": "Catalog and org repo"}, {"id": "security", "group": "Design", "label": "Security"}, {"id": "platform", "group": "Design", "label": "Platform"}, {"id": "release", "group": "Design", "label": "Release"}, {"id": "update", "group": "Design", "label": "Updating"}, {"id": "project", "group": "Design", "label": "Project"}, {"id": "workflows", "group": "Design", "label": "Workflows"}, {"id": "context", "group": "Research", "label": "Context"}, {"id": "landscape", "group": "Research", "label": "Landscape"}, {"id": "options", "group": "Research", "label": "Options and reviews"}, {"id": "stage0", "group": "Research", "label": "Stage 0"}, {"id": "instr0", "group": "Research", "label": "Stage 0: instructions"}, {"id": "style0", "group": "Research", "label": "Stage 0: output style"}, {"id": "adopt", "group": "Research", "label": "Adopt or build"}, {"id": "routing", "group": "Research", "label": "Routing eval protocol"}];
-const tb=$("#tabs"),root=document.documentElement;
-let lastGroup="";
-TABS.forEach(t=>{if(t.group!==lastGroup){lastGroup=t.group;const g=document.createElement("div");g.className="grp";g.textContent=t.group;g.setAttribute("role","presentation");tb.appendChild(g)}
-const b=document.createElement("button");b.type="button";b.textContent=t.label;b.setAttribute("role","tab");b.id="tab-"+t.id;b.setAttribute("aria-controls",t.id);b.dataset.id=t.id;b.onclick=()=>{show(t.id);scrollTo(0,0)};tb.appendChild(b)});
-document.querySelectorAll("section").forEach(s=>{s.setAttribute("role","tabpanel");s.setAttribute("aria-labelledby","tab-"+s.id)});
-tb.addEventListener("keydown",e=>{const bs=[...tb.querySelectorAll("[role=tab]")];let i=bs.indexOf(document.activeElement);if(i<0)return;const k=e.key;if(k==="ArrowDown"||k==="ArrowRight")i=(i+1)%bs.length;else if(k==="ArrowUp"||k==="ArrowLeft")i=(i-1+bs.length)%bs.length;else if(k==="Home")i=0;else if(k==="End")i=bs.length-1;else return;e.preventDefault();bs[i].focus();show(bs[i].dataset.id)});
+const tb=$("#tabs"),root=document.documentElement,links=[...tb.querySelectorAll("a")],SITE=document.title;
 try{const t=localStorage.getItem("cp-theme");if(t)root.dataset.theme=t}catch(e){}
-$("#themebtn").onclick=()=>{const d=root.dataset.theme==="dark"||(!root.dataset.theme&&matchMedia("(prefers-color-scheme:dark)").matches);root.dataset.theme=d?"light":"dark";try{localStorage.setItem("cp-theme",root.dataset.theme)}catch(e){}};
+const tbtn=$("#themebtn"),mqd=matchMedia("(prefers-color-scheme:dark)"),dark=()=>root.dataset.theme?root.dataset.theme==="dark":mqd.matches,paint=()=>{tbtn.textContent=dark()?"Use light theme":"Use dark theme"};
+tbtn.hidden=false;paint();mqd.addEventListener("change",paint);
+tbtn.onclick=()=>{root.dataset.theme=dark()?"light":"dark";paint();try{localStorage.setItem("cp-theme",root.dataset.theme)}catch(e){}};
 document.querySelectorAll("main .V,main .R,main .U").forEach(el=>{const k=el.classList.contains("V")?"verified":el.classList.contains("R")?"reported":"unverified";el.setAttribute("role","img");el.setAttribute("aria-label",k);el.title=k});
-function toc(sec){const old=sec.querySelector(".toc");if(old)old.remove();if(sec.id==="overview")return;const hs=[...sec.querySelectorAll("h3")];if(hs.length<3)return;const n=document.createElement("nav");n.className="toc";n.setAttribute("aria-label","On this page");hs.forEach((h,i)=>{if(!h.id)h.id=sec.id+"-"+i;const a=document.createElement("a");a.href="#"+h.id;a.textContent=h.textContent;a.onclick=e=>{e.preventDefault();const p=h.closest(".pane");if(p&&!p.classList.contains("on")){const bt=sec.querySelector('[data-pane="'+p.id+'"]');if(bt)bt.click()}h.scrollIntoView({behavior:reduce?"auto":"smooth"})};n.appendChild(a)});const first=sec.querySelector("h2");first.after(n)}
-function show(id){if(!document.getElementById(id))id="overview";document.querySelectorAll("section").forEach(s=>{const on=s.id===id;s.classList.toggle("on",on);if(on)toc(s)});tb.querySelectorAll("[role=tab]").forEach(b=>{const on=b.dataset.id===id;b.setAttribute("aria-selected",on);b.tabIndex=on?0:-1;if(on&&innerWidth<=860)b.scrollIntoView({inline:"center",block:"nearest"})});try{history.replaceState(null,"","#"+id)}catch(e){}if(id==="overview"&&cp.heroPlay)cp.heroPlay()}
-window.addEventListener("hashchange",()=>show((location.hash||"#overview").slice(1)));
-// internal links between notes become tab links
-document.querySelectorAll("main a[href^='#']").forEach(a=>{const id=a.getAttribute("href").slice(1);if(TABS.some(t=>t.id===id))a.addEventListener("click",e=>{e.preventDefault();show(id);scrollTo(0,0)})});
+function toc(sec){const old=sec.querySelector(".toc");if(old)old.remove();if(sec.id==="overview")return;const hs=[...sec.querySelectorAll("h3")];if(hs.length<3)return;const n=document.createElement("nav");n.className="toc";n.setAttribute("aria-label","On this page");hs.forEach((h,i)=>{if(!h.id)h.id=sec.id+"-"+i;const a=document.createElement("a");a.href="#"+h.id;a.textContent=h.textContent;n.appendChild(a)});sec.querySelector("h2").after(n)}
+// Wide code and tables scroll sideways: give them a name and a place in the Tab order while they do.
+function scrollers(){document.querySelectorAll("section.on pre,section.on table").forEach(el=>{if(el.scrollWidth>el.clientWidth+1){const pre=el.tagName==="PRE",t=(pre?el.textContent.trim().split("\n")[0]:[...el.querySelectorAll("th")].slice(0,3).map(h=>h.textContent).join(", ")).slice(0,60);el.tabIndex=0;if(pre)el.setAttribute("role","group");el.setAttribute("aria-label",(pre?"Code":"Table")+", scrolls sideways: "+t)}else{el.removeAttribute("tabindex");el.removeAttribute("aria-label");if(el.tagName==="PRE")el.removeAttribute("role")}})}
+addEventListener("resize",scrollers);
+// Show the section that an address names: the section itself, or the one that holds the heading.
+function show(id){const el=document.getElementById(id),sec=(el&&el.closest("section"))||$("#overview");document.querySelectorAll("section").forEach(s=>s.classList.toggle("on",s===sec));toc(sec);const pane=el&&el.closest(".pane");if(pane&&!pane.classList.contains("on"))sec.querySelector('[data-pane="'+pane.id+'"]').click();
+links.forEach(a=>{const on=a.hash==="#"+sec.id;if(on){a.setAttribute("aria-current","page");document.title=a.textContent+": "+SITE;if(innerWidth<=860)a.scrollIntoView({inline:"center",block:"nearest"})}else a.removeAttribute("aria-current")});scrollers();if(sec.id==="overview"&&cp.heroPlay)cp.heroPlay()}
+const here=()=>decodeURIComponent(location.hash.slice(1));
+// Links stay links: the section is shown first, then the browser follows the address to it.
+document.addEventListener("click",e=>{const a=e.target.closest("a[href^='#']");if(a&&a.hash!=="#main"&&!(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey))show(decodeURIComponent(a.hash.slice(1)))});
+addEventListener("hashchange",()=>{if(location.hash!=="#main"){show(here());const el=document.getElementById(here());if(el)el.scrollIntoView()}});
 // row filter for long tables
 document.querySelectorAll("main table").forEach((t,ti)=>{if(t.closest("#overview"))return;const rows=[...t.tBodies[0].rows];if(rows.length<8)return;const inp=document.createElement("input");inp.type="search";inp.name="filter-"+ti;inp.placeholder="Filter rows";inp.setAttribute("aria-label","Filter table rows");inp.oninput=()=>{const q=inp.value.toLowerCase();rows.forEach(r=>{r.hidden=q&&!r.textContent.toLowerCase().includes(q)})};t.before(inp)});
 // task lists keep their state in this browser
 document.querySelectorAll("main li.task input").forEach((c,i)=>{const key="cp-task-"+(c.closest("section").id)+"-"+i;c.name=key;try{const v=localStorage.getItem(key);if(v!==null)c.checked=v==="1"}catch(e){}c.addEventListener("change",()=>{try{localStorage.setItem(key,c.checked?"1":"0")}catch(e){}})});
 // panes: one section at a time (used for the workflows)
-document.querySelectorAll("[data-chips]").forEach(box=>{const sec=box.closest("section");const btns=[...box.querySelectorAll("button")];function pick(id){btns.forEach(b=>b.classList.toggle("on",b.dataset.pane===id));sec.querySelectorAll(".pane").forEach(p=>p.classList.toggle("on",p.id===id))}btns.forEach(b=>b.onclick=()=>pick(b.dataset.pane));pick(btns[0].dataset.pane)});
-show((location.hash||"#overview").slice(1)||"overview");
+document.querySelectorAll("[data-chips]").forEach(box=>{const sec=box.closest("section");const btns=[...box.querySelectorAll("button")];function pick(id){btns.forEach(b=>b.setAttribute("aria-pressed",b.dataset.pane===id));sec.querySelectorAll(".pane").forEach(p=>p.classList.toggle("on",p.id===id));scrollers()}btns.forEach(b=>b.onclick=()=>pick(b.dataset.pane));pick(btns[0].dataset.pane)});
+show(here());
+// The section was hidden when the browser followed the address, so go there now.
+if(location.hash&&document.getElementById(here()))document.getElementById(here()).scrollIntoView();
 </script>
 </body>
 </html>

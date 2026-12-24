@@ -1,6 +1,7 @@
 package launcher
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/yorch/ccshelf/internal/cache"
 	"github.com/yorch/ccshelf/internal/claude"
@@ -18,14 +20,15 @@ import (
 	"github.com/yorch/ccshelf/internal/config"
 	"github.com/yorch/ccshelf/internal/names"
 	"github.com/yorch/ccshelf/internal/profile"
+	"github.com/yorch/ccshelf/internal/trust"
 	"github.com/yorch/ccshelf/internal/ui"
 )
 
 type newFlags struct {
-	scope                                  string
-	scopeGiven, yes, contentGiven          bool
-	from, plugins, exclude, skillsOff, mcp []string
-	description, owner, model, effort      string
+	scope                                    string
+	scopeGiven, yes, contentGiven, ifMissing bool
+	from, plugins, exclude, skillsOff, mcp   []string
+	description, owner, model, effort        string
 }
 
 // given reports whether any content flag was set (name aside), so that the
@@ -71,14 +74,20 @@ func (l *launcher) newCmd() *cobra.Command {
 with --scope project in the Git root/.ccshelf/profiles (cwd outside Git).
 --from names a parent profile to extend (repeatable). With no content flags,
 a terminal offers a wizard and prints its equivalent flag command. Creation
-never enables or trusts project profiles. --yes confirms creation only.`,
+never enables or trusts project profiles. --yes confirms creation only.
+
+An existing profile is an error. With --if-missing it is a success when the
+profile has exactly the values of the content flags, or when you give no content
+flags. ccshelf then writes nothing.`,
 		Example: `  ccshelf new sre-night --plugin sre-kit@acme
   ccshelf new notes --description "Writing and notes" --skill-off legacy-helper
   ccshelf new sre-deep --from sre-night --plugin design-kit@acme`,
 		Args: cobra.MaximumNArgs(1),
 	}
+	c.SetFlagErrorFunc(newFlagHint)
 	c.Flags().StringVar(&f.scope, "scope", "user", "profile location: user or project")
 	c.Flags().BoolVar(&f.yes, "yes", false, "skip creation confirmation only (never accepts trust)")
+	c.Flags().BoolVar(&f.ifMissing, "if-missing", false, "succeed without a write when the profile already exists with the same values")
 	c.Flags().StringArrayVar(&f.from, "from", nil, "parent profile to extend (repeatable)")
 	c.Flags().StringArrayVar(&f.plugins, "plugin", nil, "plugin to include, name@marketplace (repeatable)")
 	c.Flags().StringArrayVar(&f.exclude, "exclude-plugin", nil, "plugin to always mask, name@marketplace (repeatable)")
@@ -98,6 +107,18 @@ never enables or trusts project profiles. --yes confirms creation only.`,
 	return c
 }
 
+// newFlagHint names the right flag for a flag that people expect in "new".
+func newFlagHint(_ *cobra.Command, err error) error {
+	var unknown *pflag.NotExistError
+	if errors.As(err, &unknown) {
+		switch unknown.GetSpecifiedName() {
+		case "disable-skill", "skills-off", "no-skill":
+			return ui.Usage(withHint(err, "to turn a standalone skill off, use --skill-off <name>"))
+		}
+	}
+	return err
+}
+
 func (l *launcher) newProfile(ctx context.Context, cc *clicore.Context, name string, f *newFlags) error {
 	if f.scope != "user" && f.scope != "project" {
 		return ui.Usage(errors.New("--scope must be user or project"))
@@ -110,6 +131,9 @@ func (l *launcher) newProfile(ctx context.Context, cc *clicore.Context, name str
 			return ui.Usage(withHint(errors.New("missing argument <name>"), "run: ccshelf new <name> [--from <profile>] [--plugin <id>]"))
 		}
 		n, err := cc.Prompt.Input(ctx, "Profile name", "", func(s string) error {
+			if s == "" {
+				return errors.New("a name is necessary. To cancel, press Ctrl+C")
+			}
 			if !profile.ValidName(s) {
 				return errors.New("use lower-case letters, digits and hyphens, starting with a letter or digit")
 			}
@@ -155,6 +179,9 @@ func (l *launcher) newProfile(ctx context.Context, cc *clicore.Context, name str
 	}
 	target := filepath.Join(dir, name+".toml")
 	if _, err := os.Lstat(target); err == nil {
+		if f.ifMissing {
+			return existingProfile(cc, kind, name, target, f)
+		}
 		if kind == profile.KindPersonal {
 			return ui.Failure(withHint(fmt.Errorf("profile %q already exists: %s", name, target), "edit it with: ccshelf edit %s", name))
 		}
@@ -175,30 +202,9 @@ func (l *launcher) newProfile(ctx context.Context, cc *clicore.Context, name str
 		asked = true
 	}
 
-	for _, c := range []struct {
-		flag string
-		ids  []string
-	}{{"--plugin", f.plugins}, {"--exclude-plugin", f.exclude}} {
-		for _, id := range c.ids {
-			if !validPluginID(id) {
-				return ui.Usage(fmt.Errorf("%s: %q is not a plugin id of the form name@marketplace (letters, digits, '.', '_' and '-', not starting with '-')", c.flag, ui.SanitizeLine(id)))
-			}
-		}
-	}
-	m := profile.Manifest{
-		Name: name, Description: f.description, Owner: f.owner, Extends: f.from,
-		Plugins: profile.Plugins{Include: f.plugins, Exclude: f.exclude},
-		Skills:  profile.Skills{Off: f.skillsOff},
-		MCP:     profile.MCP{Servers: f.mcp},
-		Session: profile.Session{Model: f.model, Effort: f.effort},
-	}
-	raw, err := toml.Marshal(m)
+	raw, err := f.manifest(name)
 	if err != nil {
-		return ui.Failure(fmt.Errorf("encoding the profile: %w", err))
-	}
-	raw = append([]byte("# Created by ccshelf new. See docs for every key.\n"), raw...)
-	if _, err := profile.Parse(raw, name+".toml"); err != nil {
-		return ui.Usage(fmt.Errorf("the profile would be invalid: %w", err))
+		return err
 	}
 	// Resolve the candidate from memory using the normal origin/parent/MCP
 	// rules. AllowProject here validates only; it never grants runtime trust.
@@ -214,8 +220,12 @@ func (l *launcher) newProfile(ctx context.Context, cc *clicore.Context, name str
 	if !replaced {
 		sources = append(sources, candidate)
 	}
-	if _, err := profile.Resolve(name, sources, profile.ResolveOptions{AllowProject: kind == profile.KindProject || s.proj.Allowed}); err != nil {
-		return fmt.Errorf("the new profile does not resolve (nothing was kept): %w", err)
+	resolved, err := profile.Resolve(name, sources, profile.ResolveOptions{AllowProject: kind == profile.KindProject || s.proj.Allowed})
+	if err != nil {
+		return fmt.Errorf("the new profile does not resolve (nothing was kept): %w", hintMCP(err))
+	}
+	if m, err := profile.Parse(raw, name+".toml"); err == nil {
+		s.warnTypos(ctx, m)
 	}
 	if fullWizard {
 		fmt.Fprintln(cc.Streams.Err, "Destination:", ui.SanitizeLine(target))
@@ -226,7 +236,7 @@ func (l *launcher) newProfile(ctx context.Context, cc *clicore.Context, name str
 				return err
 			}
 			if !ok {
-				return ui.Failure(errors.New("canceled: nothing was written"))
+				return ui.Declined("canceled: nothing was written. To create the profile, run the command again and answer y")
 			}
 		}
 	}
@@ -245,6 +255,13 @@ func (l *launcher) newProfile(ctx context.Context, cc *clicore.Context, name str
 			warnf(cc, "Creation does not enable or trust project profiles. They are off by default until explicitly enabled and reviewed. Set trust.trust_project_profiles = true, then review with: ccshelf trust --project. Review the resolved profile with: ccshelf trust %s", name)
 		}
 	}
+	if kind == profile.KindPersonal {
+		if s.needsTrust(resolved) {
+			printNext(cc, "review it before you start it", commandLine(cc, "trust", name))
+		} else {
+			printNext(cc, "start it", commandLine(cc, "run", name))
+		}
+	}
 	if asked {
 		rec := ui.NewRecorder("new", name)
 		rec.Flag("--scope", f.scope)
@@ -253,7 +270,74 @@ func (l *launcher) newProfile(ctx context.Context, cc *clicore.Context, name str
 		f.record(rec)
 		printEquivalent(cc, rec)
 	}
-	return nil
+	return writeResult(cc, "new", newResult{Name: name, Scope: f.scope, Path: target, Created: true})
+}
+
+// needsTrust reports whether a run of r asks for trust first, for example
+// because r extends a shared profile.
+func (s *session) needsTrust(r *profile.Resolved) bool {
+	s.pinProtected(r)
+	store, err := openTrustStore()
+	return err == nil && store.CheckWithProject(r, s.proj.Allowed).State != trust.Trusted
+}
+
+// manifest returns the text of the profile that the flags describe.
+func (f *newFlags) manifest(name string) ([]byte, error) {
+	for _, c := range []struct {
+		flag string
+		ids  []string
+	}{{"--plugin", f.plugins}, {"--exclude-plugin", f.exclude}} {
+		for _, id := range c.ids {
+			if !validPluginID(id) {
+				return nil, ui.Usage(fmt.Errorf("%s: %q is not a plugin id of the form name@marketplace (letters, digits, '.', '_' and '-', not starting with '-')", c.flag, ui.SanitizeLine(id)))
+			}
+		}
+	}
+	m := profile.Manifest{
+		Name: name, Description: f.description, Owner: f.owner, Extends: f.from,
+		Plugins: profile.Plugins{Include: f.plugins, Exclude: f.exclude},
+		Skills:  profile.Skills{Off: f.skillsOff},
+		MCP:     profile.MCP{Servers: f.mcp},
+		Session: profile.Session{Model: f.model, Effort: f.effort},
+	}
+	raw, err := toml.Marshal(m)
+	if err != nil {
+		return nil, ui.Failure(fmt.Errorf("encoding the profile: %w", err))
+	}
+	raw = append([]byte("# Created by ccshelf new. See docs for every key.\n"), raw...)
+	if _, err := profile.Parse(raw, name+".toml"); err != nil {
+		return nil, ui.Usage(fmt.Errorf("the profile would be invalid: %w", err))
+	}
+	return raw, nil
+}
+
+// existingProfile is "new --if-missing" for a profile file that exists. It
+// compares the values, so comments and layout do not matter.
+func existingProfile(cc *clicore.Context, kind profile.Kind, name, target string, f *newFlags) error {
+	if f.given() {
+		raw, err := f.manifest(name)
+		if err != nil {
+			return err
+		}
+		have, err := profile.DirSource(kind, filepath.Dir(target)).Open(name)
+		if err != nil {
+			return ui.Failure(err)
+		}
+		want, err := profile.Parse(raw, name+".toml")
+		if err != nil {
+			return ui.Failure(err)
+		}
+		a, errA := toml.Marshal(have.Manifest)
+		b, errB := toml.Marshal(want)
+		if err := errors.Join(errA, errB); err != nil {
+			return ui.Failure(fmt.Errorf("comparing the profile: %w", err))
+		}
+		if !bytes.Equal(a, b) {
+			return ui.Failure(withHint(fmt.Errorf("profile %q already exists with other values: %s", name, target), "compare it with: ccshelf show %s. ccshelf new never changes an existing profile", name))
+		}
+	}
+	okf(cc, "%s already exists, so nothing is written", target)
+	return writeResult(cc, "new", newResult{Name: name, Scope: f.scope, Path: target})
 }
 
 // wizardNew asks for what is missing: a description, a parent, plugins, skills
@@ -460,7 +544,7 @@ func (s *session) newNamespaces(ctx context.Context, prepared bool, destination 
 				}
 				s.addShared(label, g)
 			case config.SourcePlugin:
-				s.failSource(fmt.Sprintf("source %d (plugin %s)", i+1, ui.Sanitize(sc.Plugin)), errors.New("plugin namespaces have no verified offline cache, so use the full terminal new wizard or --from <parent> to prepare sources as part of content gathering"), nil)
+				s.failSource(fmt.Sprintf("source %d (plugin %s)", i+1, ui.Sanitize(sc.Plugin)), errors.New("ccshelf new reads a plugin source only when you give --from <parent>, or use the questions in a terminal"), nil)
 			}
 		}
 	}
@@ -517,10 +601,14 @@ func (s *session) unavailableNamespace(label string, err error) {
 	s.warn("%s cannot be inspected for existing profile names: %s", label, ui.SanitizeLine(err.Error()))
 }
 
+// errNotDownloaded is a git source with no usable checkout in the cache. "new"
+// does not fetch only to check a name.
+var errNotDownloaded = errors.New("this machine has no usable copy of it, and ccshelf new does not download one. To download it, run: ccshelf ls")
+
 func (s *session) prepareNewCached(ctx context.Context, g PreparedSource, sc config.SourceConfig) error {
 	cp, ok := g.(cachedPreparer)
 	if !ok {
-		return errors.New("no verified cached namespace (prepare the source explicitly)")
+		return errNotDownloaded
 	}
 	commits := s.lockedCommits(sc)
 	if names.FullSHA.MatchString(strings.ToLower(sc.Ref)) {
@@ -537,7 +625,7 @@ func (s *session) prepareNewCached(ctx context.Context, g PreparedSource, sc con
 			return nil
 		}
 	}
-	return errors.New("no usable verified cached namespace (prepare the source explicitly)")
+	return errNotDownloaded
 }
 
 func (s *session) checkNewName(name, scope string) error {

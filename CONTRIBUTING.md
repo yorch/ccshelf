@@ -7,7 +7,7 @@ Thanks for helping. `ccshelf` is an unofficial, MIT-licensed tool for Claude Cod
 You need Go (the version in `go.mod`), [`just`](https://github.com/casey/just) (1.15 or later), `bash`, and `python3` for the docs recipes. Nothing else. Install `just` with your package manager (`brew install just`, `winget install Casey.Just`, `apt install just` on Debian 13 or Ubuntu 24.04 and later) or a prebuilt binary from its releases page. On Windows the recipes run in Git Bash.
 
 ```sh
-git clone https://github.com/yorch/ccshelf && cd ccshelf   # OWNER: update if the repository moves
+git clone https://github.com/yorch/ccshelf && cd ccshelf
 just tools     # installs pinned golangci-lint, govulncheck, goreleaser and actionlint into $(go env GOPATH)/bin
 just build     # dist/ccshelf
 just ci        # everything CI runs, locally
@@ -130,11 +130,11 @@ Releases are cut from a **release pull request** that a bot keeps up to date. No
 
 If a release fails or turns out bad, follow [Failure and rollback](docs/design/release.md#failure-and-rollback). Before the first release, follow the [one-time setup and bootstrap runbook](docs/design/release.md#one-time-maintainer-setup-and-bootstrap-runbook) and create the rulesets and the `release` environment below.
 
-The repository owner appears in `.goreleaser.yaml`, `.github/ISSUE_TEMPLATE/config.yml`, `CODEOWNERS` (team handle), `SECURITY.md` and this file, each marked `OWNER`.
+If the repository moves, or for a fork that publishes its own releases, search for `yorch/ccshelf` and for the comments marked `OWNER`. They are in `.goreleaser.yaml`, `scripts/install.sh`, `scripts/install.ps1` and `.github/ISSUE_TEMPLATE/config.yml`, among others.
 
 ## Required repository rulesets
 
-The release signature identity is `https://github.com/OWNER/REPO/.github/workflows/release.yml@refs/tags/<tag>`. release-please creates tags with the workflow's `GITHUB_TOKEN`, so a maintainer no longer types a tag. These protect the identity:
+The release signature identity is `https://github.com/yorch/ccshelf/.github/workflows/release.yml@refs/tags/<tag>`. release-please creates tags with the workflow's `GITHUB_TOKEN`, so a maintainer no longer types a tag. These protect the identity:
 
 - A tag is only accepted when it names the version the merged release pull request wrote into the manifest.
 - The tag must point at a commit on `main` with green CI, whose draft release targets that commit.

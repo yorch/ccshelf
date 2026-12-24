@@ -85,6 +85,9 @@ func Add(ctx context.Context, cfg *config.Config, name, dir string, opts Options
 	if !config.ValidAccountName(name) {
 		return nil, fmt.Errorf("invalid account name %q: use lower-case letters, digits and hyphens (at most 32). An account is a name, never a path", ui.Sanitize(name))
 	}
+	if _, ok := cfg.Accounts[name]; !ok && name == config.ClaudeDefaultAccount {
+		return nil, fmt.Errorf("the account name %q is reserved for the default directory of Claude Code. Pick another name", name)
+	}
 	if _, err := buildSteps(dir, opts); err != nil {
 		return nil, err
 	}
@@ -291,7 +294,7 @@ func checkDir(cfg *config.Config, name, dir string) (string, error) {
 	}
 	switch {
 	case inside(runtime.GOOS, def, abs):
-		return "", fmt.Errorf("account directory %s is Claude Code's default directory %s or inside it. Pick a separate directory such as ~/.claude-%s", abs, def, name)
+		return "", fmt.Errorf("account directory %s is Claude Code's default directory %s or inside it. Pick a separate directory such as ~/.claude-%s. To use the default directory, no account is necessary: give --account %s", abs, def, name, config.ClaudeDefaultAccount)
 	case inside(runtime.GOOS, abs, def):
 		return "", fmt.Errorf("account directory %s contains Claude Code's default directory %s", abs, def)
 	}
@@ -510,6 +513,26 @@ type Info struct {
 	IsDefault bool
 	// Exists is true when ConfigDir exists and is a directory (Describe only).
 	Exists bool
+	// Builtin is true for config.ClaudeDefaultAccount (Builtin only).
+	Builtin bool
+}
+
+// Builtin describes the default directory of Claude Code as the account
+// config.ClaudeDefaultAccount. It returns nil when the configuration has an
+// account with that name, because that account wins.
+func Builtin(cfg *config.Config) (*Info, error) {
+	if _, ok := cfg.Accounts[config.ClaudeDefaultAccount]; ok {
+		return nil, nil
+	}
+	dir, err := config.DefaultClaudeDir()
+	if err != nil {
+		return nil, err
+	}
+	info := &Info{Name: config.ClaudeDefaultAccount, ConfigDir: dir, IsDefault: cfg.DefaultAccount == "", Builtin: true}
+	if fi, err := os.Stat(dir); err == nil && fi.IsDir() {
+		info.Exists = true
+	}
+	return info, nil
 }
 
 // List returns the configured accounts sorted by name. It does not touch the

@@ -463,7 +463,7 @@ func (r *resolver) merge(res *Resolved, req *File) error {
 			}
 		}
 		if len(found) == 0 {
-			return fmt.Errorf("%w: %q is not defined in the registry (%s) of the source of %s", ErrUnknownMCPServer, name, registryPathOf(listers[name][0].Source), listerNames(listers[name]))
+			return &UnknownMCPServerError{Server: name, Source: listers[name][0].Source, listers: listerNames(listers[name])}
 		}
 		first, _ := found[0].canonicalJSON()
 		for _, s := range found[1:] {

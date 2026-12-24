@@ -230,6 +230,24 @@ func (l *launcher) alignBranchCommits(ctx context.Context, cc *clicore.Context, 
 	if err != nil {
 		return s // the run reports it
 	}
+	pins := s.ownPins(r, name)
+	if len(pins) == 0 {
+		return s
+	}
+	s2, err := l.openWith(ctx, cc, openOpts{prepare: true, needClaude: true, pinned: pins})
+	if err != nil {
+		if ctx.Err() != nil {
+			return s // the run stops
+		}
+		s.warn("cannot use the commit that profile %s trusted: %s. ccshelf uses the newest trusted commit of the source", ui.SanitizeLine(name), ui.SanitizeLine(err.Error()))
+		return s
+	}
+	return s2
+}
+
+// ownPins gives, for each branch source of the resolved profile, the commit
+// that this profile trusted when it is not the one in use.
+func (s *session) ownPins(r *profile.Resolved, name string) map[string]string {
 	pins := map[string]string{}
 	for _, f := range r.Chain {
 		bs, ok := f.Source.(branchSource)
@@ -244,15 +262,7 @@ func (l *launcher) alignBranchCommits(ctx context.Context, cc *clicore.Context, 
 			pins[branchKey(bs.Locator(), bs.Branch())] = want
 		}
 	}
-	if len(pins) == 0 {
-		return s
-	}
-	s2, err := l.openWith(ctx, cc, openOpts{prepare: true, needClaude: true, pinned: pins})
-	if err != nil {
-		s.warn("cannot use the commit that profile %s trusted: %s. ccshelf uses the newest trusted commit of the source", ui.SanitizeLine(name), ui.SanitizeLine(err.Error()))
-		return s
-	}
-	return s2
+	return pins
 }
 
 // checkBranches is the periodic check of run and dry-run, followed by the
@@ -296,6 +306,9 @@ func (l *launcher) checkBranches(ctx context.Context, cc *clicore.Context, s *se
 		cctx, cancel := context.WithTimeout(ctx, branchCheckTimeout)
 		head, err := bs.ResolveHead(cctx)
 		cancel()
+		if ctx.Err() != nil {
+			return s // the run stops
+		}
 		if err != nil {
 			s.warn("cannot check branch %s of %s: %s. ccshelf keeps the trusted commit %s.",
 				ui.SanitizeLine(bs.Branch()), ui.SanitizeLine(trimLocator(bs.Locator())), ui.SanitizeLine(err.Error()), shortSHA(bs.Commit()))
@@ -470,6 +483,9 @@ func (l *launcher) offerBranchUpdate(ctx context.Context, cc *clicore.Context, s
 	opts := openOpts{prepare: true, needClaude: true, refreshBranches: pins == nil, pinned: pins}
 	s2, err := l.openWith(ctx, cc, opts)
 	if err != nil {
+		if ctx.Err() != nil {
+			return s // the run stops
+		}
 		return keep("cannot read the new commit: " + ui.SanitizeLine(err.Error()))
 	}
 	r2, err := s2.resolve(name)

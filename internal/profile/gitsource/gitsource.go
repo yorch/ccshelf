@@ -38,7 +38,26 @@ var (
 	// PrepareCached returns ErrNotCached when no checkout of the requested
 	// commit is in the cache.
 	ErrNotCached = errors.New("no checkout of that commit is cached")
+	// ErrRefNotFound is returned when the remote answered and does not have
+	// the tag, the branch or the commit. A remote that cannot be reached or
+	// read gives another error.
+	ErrRefNotFound = errors.New("the ref does not exist on the remote")
 )
+
+// refNotFoundError matches ErrRefNotFound and, as before that error existed,
+// ErrNotPinned.
+type refNotFoundError struct{ msg string }
+
+func (e *refNotFoundError) Error() string { return e.msg }
+
+// Is makes errors.Is match both sentinels.
+func (e *refNotFoundError) Is(target error) bool {
+	return target == ErrRefNotFound || target == ErrNotPinned
+}
+
+func refNotFound(format string, a ...any) error {
+	return &refNotFoundError{msg: fmt.Sprintf(format, a...)}
+}
 
 // Options configures a Source.
 type Options struct {
@@ -63,10 +82,18 @@ type Options struct {
 	RequirePin bool
 	// AllowLocal permits file:// URLs and plain paths. Tests only.
 	AllowLocal bool
+	// ReadOnly makes the source write nothing and use no network. Only
+	// PrepareCached and CachedCommits work then. A checkout that needs a repair
+	// is ErrNotCached.
+	ReadOnly bool
 	// GitPath is the git executable. Default "git".
 	GitPath string
 	// Timeout bounds Prepare. Default DefaultTimeout.
 	Timeout time.Duration
+	// Peek leaves the last use of a cached checkout as it is. The last use
+	// orders CachedCommits, and with it the commit that a run falls back to
+	// without network access. A command that only looks at a checkout sets it.
+	Peek bool
 }
 
 // Source is a profile source backed by a pinned git checkout. It satisfies
@@ -261,6 +288,9 @@ func (s *Source) PrepareAt(ctx context.Context, commit string) error {
 // not cached is fetched by id, otherwise it is ErrNotCached.
 func (s *Source) prepare(ctx context.Context, known string, fetchMissing bool) error {
 	cached := known
+	if s.opts.ReadOnly && (known == "" || fetchMissing) {
+		return errors.New("a read-only git source cannot use the network")
+	}
 	s.prepMu.Lock()
 	defer s.prepMu.Unlock()
 	timeout := s.opts.Timeout
@@ -303,8 +333,10 @@ func (s *Source) prepare(ctx context.Context, known string, fetchMissing bool) e
 	}
 	// Mark the checkout as used before verifying it, so a concurrent
 	// cache.PruneDir does not remove a checkout that is being used.
-	now := time.Now()
-	_ = os.Chtimes(checkout, now, now)
+	if !s.opts.Peek && !s.opts.ReadOnly {
+		now := time.Now()
+		_ = os.Chtimes(checkout, now, now)
+	}
 	root, cfg, found, err := s.verify(ctx, checkout, sha)
 	if err != nil {
 		if errors.Is(err, ErrTampered) {
@@ -323,10 +355,24 @@ func (s *Source) prepare(ctx context.Context, known string, fetchMissing bool) e
 }
 
 func (s *Source) cacheBase() (string, error) {
+	if s.opts.ReadOnly && s.opts.CacheDir == "" {
+		d, err := cache.Path()
+		if err != nil {
+			return "", err
+		}
+		if err := cache.Check(d); err != nil {
+			return "", err
+		}
+		g := filepath.Join(d, "git")
+		return g, cache.Check(g)
+	}
 	if s.opts.CacheDir != "" {
 		abs, err := filepath.Abs(s.opts.CacheDir)
 		if err != nil {
 			return "", fmt.Errorf("resolving cache directory: %w", err)
+		}
+		if s.opts.ReadOnly {
+			return abs, cache.Check(abs)
 		}
 		if err := cache.Ensure(abs); err != nil {
 			return "", err
@@ -365,7 +411,12 @@ const layoutVersion = "layout2"
 // ensureHooksDir creates the empty directory core.hooksPath points at.
 func (s *Source) ensureHooksDir(base string) error {
 	dir := filepath.Join(base, ".nohooks")
-	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+	if s.opts.ReadOnly {
+		if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
+			s.hooksDir = dir // git finds no hooks in a directory that does not exist
+			return nil
+		}
+	} else if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 		return fmt.Errorf("creating hooks directory: %w", err)
 	}
 	fi, err := os.Lstat(dir)
@@ -419,7 +470,7 @@ func (s *Source) resolveBranch(ctx context.Context, base string) (string, error)
 	if sha := pickRef(out, name); sha != "" {
 		return sha, nil
 	}
-	return "", fmt.Errorf("%w: branch %q was not found in %s", ErrNotPinned, s.opts.Branch, s.opts.URL)
+	return "", refNotFound("branch %q was not found in %s", s.opts.Branch, s.opts.URL)
 }
 
 // resolve turns the ref (or the tracked branch) into a full commit SHA.
@@ -440,7 +491,7 @@ func (s *Source) resolve(ctx context.Context, base string) (string, error) {
 		return sha, nil
 	}
 	if s.opts.RequirePin {
-		return "", fmt.Errorf("%w: %q is not a tag of %s and not a commit SHA", ErrNotPinned, ref, s.opts.URL)
+		return "", refNotFound("%q is not a tag of %s and not a commit SHA", ref, s.opts.URL)
 	}
 	out, err = s.git(ctx, base, "", "ls-remote", "--", s.opts.URL, "refs/heads/"+ref)
 	if err != nil {
@@ -449,7 +500,7 @@ func (s *Source) resolve(ctx context.Context, base string) (string, error) {
 	if sha := pickRef(out, "refs/heads/"+ref); sha != "" {
 		return sha, nil
 	}
-	return "", fmt.Errorf("%w: ref %q was not found in %s", ErrNotPinned, ref, s.opts.URL)
+	return "", refNotFound("ref %q was not found in %s", ref, s.opts.URL)
 }
 
 // pickRef picks the commit for name from ls-remote output, preferring the
@@ -523,6 +574,12 @@ func (s *Source) materialize(ctx context.Context, base, sha string) (string, err
 	fetch := []string{"fetch", "--quiet", "--depth", "1", "--no-tags", "--no-recurse-submodules", fetchFilter, "origin"}
 	if _, err := s.git(ctx, tmp, tmp, append(fetch, sha)...); err != nil {
 		if names.FullSHA.MatchString(strings.ToLower(s.opts.Ref)) {
+			// The text comes from upload-pack on the server, which does not
+			// translate it. A server that refuses to serve commits by id
+			// answers with another text, and then nothing is known.
+			if strings.Contains(err.Error(), "not our ref "+sha) {
+				return "", refNotFound("fetching commit %s: it was not found in %s", sha, s.opts.URL)
+			}
 			return "", fmt.Errorf("fetching commit %s: %w", sha, err)
 		}
 		// A server that does not allow fetching a commit by id: fetch the ref
@@ -587,6 +644,9 @@ func (s *Source) verify(ctx context.Context, checkout, sha string) (root string,
 		var mf *missingFilesError
 		if !errors.As(err, &mf) || !restorable(mf.paths, base, pl.watch) {
 			return "", nil, false, err
+		}
+		if s.opts.ReadOnly {
+			return "", nil, false, fmt.Errorf("%w: the checkout of %s is not complete", ErrNotCached, sha)
 		}
 		// A checkout from an older layout lacks only files the current layout
 		// added. The object store has just been verified, so the files are
@@ -700,8 +760,10 @@ func (s *Source) verifyRepo(ctx context.Context, dir, sha string) error {
 	if err := checkCommitObject(dir, sha, raw); err != nil {
 		return err
 	}
-	if err := s.dropReplaceRefs(ctx, dir); err != nil {
-		return err
+	if !s.opts.ReadOnly {
+		if err := s.dropReplaceRefs(ctx, dir); err != nil {
+			return err
+		}
 	}
 	return s.verifyTrees(ctx, dir, sha, raw)
 }

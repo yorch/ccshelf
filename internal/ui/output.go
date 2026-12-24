@@ -7,6 +7,7 @@ import (
 	"io"
 	"strings"
 	"unicode"
+	"unicode/utf16"
 )
 
 // minColumn is the narrowest a table column is squeezed to.
@@ -138,7 +139,9 @@ type envelope struct {
 }
 
 // WriteJSON writes v wrapped in the versioned envelope, indented by two
-// spaces, followed by a newline. HTML characters are not escaped.
+// spaces, followed by a newline. HTML characters are not escaped. A character
+// that a terminal obeys or hides (see Sanitize) is written as a \u escape, so
+// the output is safe to print and a parser gets the same value.
 func WriteJSON(w io.Writer, kind string, v any) error {
 	if kind == "" {
 		return fmt.Errorf("writing JSON: empty kind")
@@ -150,8 +153,19 @@ func WriteJSON(w io.Writer, kind string, v any) error {
 	if err := enc.Encode(envelope{Version: JSONVersion, Kind: kind, Data: v}); err != nil {
 		return fmt.Errorf("encoding %s as JSON: %w", kind, err)
 	}
-	_, err := w.Write(b.Bytes())
+	_, err := io.WriteString(w, escapeJSON(b.String()))
 	return err
+}
+
+// escapeJSON replaces the unsafe characters of an encoded JSON document by \u
+// escapes. Outside a string, the document has only plain ASCII.
+func escapeJSON(s string) string {
+	return replaceUnsafe(s, false, func(r rune) string {
+		if hi, lo := utf16.EncodeRune(r); hi != unicode.ReplacementChar {
+			return fmt.Sprintf("\\u%04x\\u%04x", hi, lo)
+		}
+		return fmt.Sprintf("\\u%04x", r)
+	})
 }
 
 // Level is the severity of a status line.

@@ -4,6 +4,7 @@
   --fg: #1f2328;
   --muted: #59636e;
   --border: #d1d9e0;
+  --control: #7d8590; /* the edge of a control: at least 3:1 on --bg and --surface */
   --accent: #0a58ca;
   --accent-fg: #ffffff;
   --focus: #b35900;
@@ -25,6 +26,7 @@
     --fg: #e6edf3;
     --muted: #9198a1;
     --border: #3d444d;
+    --control: #737b85;
     --accent: #4493f8;
     --accent-fg: #0d1117;
     --focus: #ffb454;
@@ -103,7 +105,7 @@ input[type="search"], select, button {
   font: inherit;
   color: var(--fg);
   background: var(--bg);
-  border: 1px solid var(--border);
+  border: 1px solid var(--control);
   border-radius: 6px;
   padding: 8px 10px;
   min-height: 40px;
@@ -114,7 +116,7 @@ button:hover { border-color: var(--accent); }
 select:disabled { color: var(--muted); cursor: not-allowed; opacity: 0.6; }
 
 .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
-.tabs button[aria-pressed="true"] {
+.tabs button[aria-pressed="true"], .chip[aria-pressed="true"] {
   background: var(--accent);
   color: var(--accent-fg);
   border-color: var(--accent);
@@ -232,20 +234,31 @@ td ul { margin: 0; padding-left: 1.1rem; }
 
 /* Forced colors replaces author colors, so the selected view needs system ones. */
 @media (forced-colors: active) {
-  .tabs button[aria-pressed="true"] {
+  .tabs button[aria-pressed="true"], .chip[aria-pressed="true"] {
     forced-color-adjust: none;
     background: Highlight;
     color: HighlightText;
     border-color: Highlight;
   }
-  .tabs button[aria-pressed="true"]:focus-visible { outline-color: CanvasText; }
+  .tabs button[aria-pressed="true"]:focus-visible, .chip[aria-pressed="true"]:focus-visible { outline-color: CanvasText; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
 
+/* Paper is white, also when the system is dark, and nothing on it scrolls. */
 @media print {
+  :root {
+    color-scheme: light;
+    --bg: #ffffff; --surface: #ffffff; --fg: #000000; --muted: #333333; --border: #888888; --accent: #000000;
+    --ok-bg: #ffffff; --ok-fg: #000000; --warn-bg: #ffffff; --warn-fg: #000000;
+    --bad-bg: #ffffff; --bad-fg: #000000; --info-bg: #ffffff; --info-fg: #000000;
+  }
   .controls, .tabs, .skip, .foot, .cmd .copy { display: none; }
-  .card { break-inside: avoid; }
+  .badge, .chip { border-color: var(--border); }
+  .chip[aria-pressed="true"] { background: #ffffff; color: #000000; }
+  .scroll { overflow: visible; }
+  table { min-width: 0; }
+  .card, tr { break-inside: avoid; }
 }

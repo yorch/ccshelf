@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/yorch/ccshelf/internal/cache"
 	"github.com/yorch/ccshelf/internal/claude"
@@ -38,6 +39,8 @@ type launch struct {
 	Args []string
 	// EnvAdd are the environment variables added or replaced for the child.
 	EnvAdd map[string]string
+	// EnvUnset are the environment variables removed for the child.
+	EnvUnset []string
 	// Env is the complete child environment.
 	Env []string
 
@@ -101,6 +104,7 @@ reports it and goes on as it does without the flag.`,
 		DisableFlagsInUseLine: true,
 	}
 	c.Flags().SetInterspersed(false)
+	c.SetFlagErrorFunc(claudeFlagHint)
 	c.Flags().BoolVar(&yes, "yes", false, "answer yes to confirmations other than trust (trust is never auto-accepted)")
 	c.Flags().BoolVar(&refresh, "refresh", false, "check tracked branches for a new commit now, not only once per trust.branch_check_interval")
 	c.Flags().StringSliceVar(&installNames, "install-missing", nil, "install plugins of the profile that claude does not list. Without a value: all of them. With =id,id: only these. --yes skips the confirmation")
@@ -124,6 +128,20 @@ reports it and goes on as it does without the flag.`,
 	return c
 }
 
+// claudeFlagHint adds to the error for an unknown flag before the profile name
+// where the flags of claude go.
+func claudeFlagHint(c *cobra.Command, err error) error {
+	var unknown *pflag.NotExistError
+	if !errors.As(err, &unknown) {
+		return ui.Usage(err)
+	}
+	flag := "--" + unknown.GetSpecifiedName()
+	if unknown.GetSpecifiedShortnames() != "" {
+		flag = "-" + unknown.GetSpecifiedName()
+	}
+	return ui.Usage(withHint(err, "a flag of claude goes after the profile name: ccshelf %s <profile> %s. For the flags of ccshelf, run: ccshelf %s --help", c.Name(), flag, c.Name()))
+}
+
 func (l *launcher) dryRunCmd() *cobra.Command {
 	var refresh bool
 	c := &cobra.Command{
@@ -136,6 +154,7 @@ command is valid. It never prints environment values from profiles.`,
 		DisableFlagsInUseLine: true,
 	}
 	c.Flags().SetInterspersed(false)
+	c.SetFlagErrorFunc(claudeFlagHint)
 	c.Flags().BoolVar(&refresh, "refresh", false, "check tracked branches for a new commit now, not only once per trust.branch_check_interval")
 	c.RunE = l.do(func(ctx context.Context, cc *clicore.Context, cmd *cobra.Command, args []string) error {
 		name, pass, err := splitRunArgs(cmd, args)
@@ -168,9 +187,14 @@ func (l *launcher) runProfile(ctx context.Context, cc *clicore.Context, name str
 		s = l.checkBranches(ctx, cc, s, name, yes)
 	}
 	s.install = install
-	ln, err := s.buildLaunch(ctx, name, pass, yes)
+	// dry-run starts nothing, so it does not ask whether to start.
+	ln, err := s.buildLaunch(ctx, name, pass, yes || dry)
 	if err != nil {
 		return err
+	}
+	if err := ctx.Err(); err != nil {
+		// Ctrl+C while the pipeline ran: do not print a command or start claude.
+		return fmt.Errorf("interrupted before starting claude: %w", err)
 	}
 	if picked {
 		// Built by hand: global flags must come before the profile name, and
@@ -203,12 +227,9 @@ func (l *launcher) runProfile(ctx context.Context, cc *clicore.Context, name str
 	if dry {
 		return printDryRun(cc, ln)
 	}
-	if err := ctx.Err(); err != nil {
-		// Ctrl+C while the pipeline ran: do not start claude.
-		return fmt.Errorf("interrupted before starting claude: %w", err)
-	}
 	// Give claude the signal dispositions plain claude would have had.
 	releaseSignals()
+	cc.FlushNotices()
 	code, err := l.opt.Start(ln.Bin, ln.Args, ln.Env)
 	if err != nil {
 		return ui.Failure(fmt.Errorf("starting claude: %w", err))
@@ -260,13 +281,13 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 	if err != nil {
 		return nil, err
 	}
-	if s.hasPluginSource && (choice.Name != s.choice.Name || choice.SetEnv != s.choice.SetEnv) {
+	if s.otherAccount(choice) {
 		return nil, ui.Usage(withHint(
 			fmt.Errorf("profile %q selects account %q, but a plugin profile source was already read under another account", r.Name, choice.Name),
 			"pass --account %s explicitly", choice.Name))
 	}
 	s.choice = choice
-	s.env = claude.Env(cc.Environ(), extra)
+	s.env = cc.AccountEnviron(choice, extra)
 	cc.PrintAccountNotes(choice)
 
 	// What was raised while the sources were prepared (an unavailable source,
@@ -342,13 +363,7 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 	// because a project must not add or shadow a marketplace (SR3).
 	var markets []claude.Marketplace
 	var marketsErr error
-	judged := slices.Clone(m.Plugins.Include)
-	for _, p := range installed {
-		if slices.Contains(s.protectedPlugins, p.ID) {
-			judged = append(judged, p.ID)
-		}
-	}
-	listed := matrix.NeedsMarketplaces(judged)
+	listed := matrix.NeedsMarketplaces(s.judgedPlugins(m.Plugins.Include, installed))
 	if listed {
 		markets, marketsErr = s.listMarketplaces(ctx, bin)
 		if cerr := ctx.Err(); cerr != nil {
@@ -356,26 +371,9 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 		}
 		matrix.SetMarketplaces(markets, marketsErr)
 	}
-	strict := m.MCP.Strict != nil && *m.MCP.Strict
 	hide := m.MCP.ClaudeAIConnectors == profile.ConnectorsNone
-
-	// mcp.strict: --strict-mcp-config removes every server but the profile's,
-	// protected ones included, and managed policy can block the flag. Where the
-	// flag cannot be used, deniedMcpServers names the known plugin servers
-	// instead (protected ones excluded), and the profile degrades with a note.
-	strictFlag, denyRoute, strictWhy := strict, false, ""
-	if strict {
-		if gone := missingFrom(s.protectedMCP, r.MCP); gone != "" {
-			strictFlag, denyRoute = false, true
-			strictWhy = fmt.Sprintf("it would also remove the protected MCP server %s", ui.SanitizeLine(gone))
-		} else if f := matrix.Features[policy.StrictMCPConfig]; f.State == policy.Blocked && m.Policy.OnBlocked != profile.OnBlockedFail {
-			strictFlag, denyRoute = false, true
-			strictWhy = "managed policy blocks it: " + f.Reason
-		}
-	}
-	needs := clicore.PolicyNeeds(r, cc.GOOS)
-	needs.StrictMCPConfig, needs.DenyMCPServers = strictFlag, denyRoute
-	needs.ExtraMCPServers = strictFlag || len(r.MCP) > 0
+	needs, strictWhy := s.launchNeeds(r, matrix)
+	denyRoute := needs.DenyMCPServers
 	plan := func(matrix *policy.Matrix) (*policy.Applied, error) {
 		applied, err := matrix.Plan(needs, m.Policy.OnBlocked)
 		var be *policy.BlockedError
@@ -476,8 +474,15 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 			warn("%s", w)
 		}
 	}
+	for _, t := range s.runSkillTypos(r) {
+		warn("%s", t.warning())
+	}
 	if len(res.Missing) > 0 {
-		advice, err := s.missingAdvice(ctx, bin, r, res.Missing)
+		ids := make([]string, 0, len(installed))
+		for _, p := range installed {
+			ids = append(ids, p.ID)
+		}
+		advice, err := s.missingAdvice(ctx, bin, r, ids, res.Missing)
 		if err != nil {
 			return nil, err
 		}
@@ -533,6 +538,9 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 	}
 
 	ln := &launch{Bin: bin, Settings: settingsPath, Resolved: r, Account: s.choice.Name, EnvAdd: extra}
+	if s.choice.UnsetEnv {
+		ln.EnvUnset = []string{config.EnvConfigDir}
+	}
 	// --mcp-config and --add-dir are variadic in claude: each one takes every
 	// argument up to the next option. A prompt that the user passes through
 	// must never follow them, so they come first, and --settings (exactly one
@@ -616,6 +624,50 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 	return ln, nil
 }
 
+// otherAccount reports whether a plugin profile source was already read under
+// another account than choice.
+func (s *session) otherAccount(choice config.AccountChoice) bool {
+	return s.hasPluginSource && (choice.Account.ConfigDir != s.choice.Account.ConfigDir || choice.SetEnv != s.choice.SetEnv)
+}
+
+// judgedPlugins lists the plugins whose marketplaces the policy check needs:
+// the included ones and the installed protected ones.
+func (s *session) judgedPlugins(include []string, installed []claude.Plugin) []string {
+	judged := slices.Clone(include)
+	for _, p := range installed {
+		if slices.Contains(s.protectedPlugins, p.ID) {
+			judged = append(judged, p.ID)
+		}
+	}
+	return judged
+}
+
+// launchNeeds says what a launch of r asks of the policy matrix. run and
+// doctor both use it, so that they agree.
+//
+// mcp.strict: --strict-mcp-config removes every server but the profile's,
+// protected ones included, and managed policy can block the flag. Where the
+// flag cannot be used, deniedMcpServers names the known plugin servers instead
+// (protected ones excluded), and the profile degrades with a note. strictWhy
+// is then the reason, and needs.DenyMCPServers is true.
+func (s *session) launchNeeds(r *profile.Resolved, matrix *policy.Matrix) (needs policy.Needs, strictWhy string) {
+	m := r.Merged.WithDefaults()
+	needs = clicore.PolicyNeeds(r, s.cc.GOOS)
+	if !needs.StrictMCPConfig {
+		return needs, ""
+	}
+	if gone := missingFrom(s.protectedMCP, r.MCP); gone != "" {
+		strictWhy = fmt.Sprintf("it would also remove the protected MCP server %s", ui.SanitizeLine(gone))
+	} else if f := matrix.Features[policy.StrictMCPConfig]; f.State == policy.Blocked && m.Policy.OnBlocked != profile.OnBlockedFail {
+		strictWhy = "managed policy blocks it: " + f.Reason
+	}
+	if strictWhy != "" {
+		needs.StrictMCPConfig, needs.DenyMCPServers = false, true
+		needs.ExtraMCPServers = len(r.MCP) > 0
+	}
+	return needs, strictWhy
+}
+
 // settleTrust enforces the trust model (SR2). A closure that is not trusted
 // is accepted only by an interactive confirmation of the printed closure; a
 // non-interactive run fails with exit code 4. --yes is never consulted.
@@ -632,8 +684,12 @@ func (s *session) settleTrust(ctx context.Context, r *profile.Resolved) error {
 	v := store.CheckWithProject(r, s.proj.Allowed)
 	if v.State == trust.Trusted {
 		// The closure is trusted by content. If a source now has another pin
-		// at the same commit (a tag that became a branch), record that.
-		_, _ = store.Rekey(r)
+		// at the same commit (a tag that became a branch), record that. After an
+		// offline fallback nobody knows the commit of the new pin. A record
+		// would then hide the new version from every later run.
+		if !s.usesUnconfirmed(r) {
+			_, _ = store.Rekey(r)
+		}
 		return nil
 	}
 	needs := &trust.NeedsTrustError{Profile: r.Name, Verdict: v}
@@ -646,6 +702,9 @@ func (s *session) settleTrust(ctx context.Context, r *profile.Resolved) error {
 		return ui.Failure(withHint(fmt.Errorf("profile %s: %w: %s", ui.SanitizeLine(r.Name), trust.ErrInconsistentClosure, ui.SanitizeLine(v.Problem)), "the closure cannot be trusted. This is a bug or a tampered file"))
 	case v.State == trust.ProjectUntrusted:
 		return ui.TrustRequired(withHint(needs, "review the .ccshelf folder, then run: ccshelf trust --project"))
+	}
+	if s.usesUnconfirmed(r) {
+		return ui.TrustRequired(withHint(needs, "the version that you pinned was never downloaded. When the git host is reachable, run: ccshelf trust %s", r.Name))
 	}
 	interactive := canPrompt(cc) && (v.State == trust.New || s.cfg.Trust.OnChange == config.OnChangePrompt)
 	if !interactive {
@@ -684,6 +743,7 @@ func printDryRun(cc *clicore.Context, ln *launch) error {
 			Account    string            `json:"account,omitempty"`
 			Command    []string          `json:"command"`
 			Env        map[string]string `json:"env,omitempty"`
+			UnsetEnv   []string          `json:"unset_env,omitempty"`
 			Settings   string            `json:"settings"`
 			MCPConfig  string            `json:"mcp_config,omitempty"`
 			PromptFile string            `json:"prompt_file,omitempty"`
@@ -697,8 +757,8 @@ func printDryRun(cc *clicore.Context, ln *launch) error {
 		}
 		return ui.WriteJSON(cc.Streams.Out, "dry-run", out{
 			Profile: ln.Resolved.Name, Account: ln.Account,
-			Command:  append([]string{ln.Bin}, ln.redactedArgs()...),
-			Env:      emptyToNil(env),
+			Command: append([]string{ln.Bin}, ln.redactedArgs()...),
+			Env:     emptyToNil(env), UnsetEnv: ln.EnvUnset,
 			Settings: ln.Settings, MCPConfig: ln.MCPConfig, PromptFile: ln.PromptFile, InstructionsDir: ln.InstructionsDir, Warnings: w,
 		})
 	}
@@ -709,6 +769,13 @@ func printDryRun(cc *clicore.Context, ln *launch) error {
 		return ui.Failure(fmt.Errorf("printing the command: %w", err))
 	}
 	var prefix string
+	for _, k := range ln.EnvUnset {
+		if sh == ui.ShellPowerShell {
+			prefix += fmt.Sprintf("Remove-Item Env:%s; ", k)
+		} else {
+			prefix += fmt.Sprintf("env -u %s ", k)
+		}
+	}
 	names := make([]string, 0, len(ln.EnvAdd))
 	for k := range ln.EnvAdd {
 		names = append(names, k)

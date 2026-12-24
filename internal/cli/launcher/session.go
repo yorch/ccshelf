@@ -9,7 +9,9 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -103,6 +105,10 @@ type session struct {
 	bin    string
 
 	sources []profile.Source
+	// unconfirmed has the ID of each git source whose commit does not come from
+	// its configured ref: the remote was not reachable, so an older cached
+	// checkout is used. Its ref and commit must never be recorded together.
+	unconfirmed map[string]bool
 	// protectedPlugins and protectedMCP are what the settings must never mask:
 	// the declared lists plus, for a source that is unavailable, the last
 	// known ones. pinPlugins and pinMCP are the declared lists only; they are
@@ -154,6 +160,9 @@ type session struct {
 	marketplaces       []claude.Marketplace
 	marketplacesErr    error
 	marketplacesListed bool
+	// check is set for "ccshelf doctor" only. The session then writes nothing,
+	// uses no network and goes on after a problem that stops a run.
+	check *setupCheck
 }
 
 // loadConfig reads the configuration named by --config or the default path.
@@ -343,7 +352,7 @@ func (l *launcher) openWith(ctx context.Context, cc *clicore.Context, o openOpts
 	}
 	s := &session{
 		l: l, cc: cc, cfg: cfg, cfgPath: cfgPath, choice: choice, cwd: cwd,
-		env: claude.Env(cc.Environ(), extra), refresh: o.refresh, refreshBranches: o.refreshBranches, gitIDs: map[string]bool{}, gitConf: map[string]config.SourceConfig{}, branchFresh: map[string]bool{}, pinned: o.pinned,
+		env: cc.AccountEnviron(choice, extra), refresh: o.refresh, refreshBranches: o.refreshBranches, gitIDs: map[string]bool{}, gitConf: map[string]config.SourceConfig{}, branchFresh: map[string]bool{}, pinned: o.pinned,
 	}
 	if o.needClaude {
 		if _, err := s.locate(); err != nil {
@@ -518,7 +527,10 @@ func (s *session) buildSources(ctx context.Context, prepare bool) error {
 			label := fmt.Sprintf("source %d (git %s)", i+1, ui.Sanitize(sc.URL))
 			g, err := s.prepareGit(ctx, newGit, sc)
 			if err != nil {
-				if errors.Is(err, orgconfig.ErrInvalid) {
+				if cerr := sourcesInterrupted(ctx); cerr != nil {
+					return cerr
+				}
+				if errors.Is(err, orgconfig.ErrInvalid) && s.check == nil {
 					return fmt.Errorf("%s: %w", label, err)
 				}
 				s.failSource(label, err, nil)
@@ -546,7 +558,10 @@ func (s *session) buildSources(ctx context.Context, prepare bool) error {
 			// cannot be read this time.
 			s.protectedPlugins = append(s.protectedPlugins, ps.ProtectedPluginIDs()...)
 			if err := ps.Prepare(ctx); err != nil {
-				if errors.Is(err, orgconfig.ErrInvalid) {
+				if cerr := sourcesInterrupted(ctx); cerr != nil {
+					return cerr
+				}
+				if errors.Is(err, orgconfig.ErrInvalid) && s.check == nil {
 					return fmt.Errorf("%s: %w", label, err)
 				}
 				s.failSource(label, err, nil)
@@ -564,7 +579,20 @@ func (s *session) buildSources(ctx context.Context, prepare bool) error {
 	if !prepare {
 		return nil
 	}
+	if err := sourcesInterrupted(ctx); err != nil {
+		return err
+	}
 	return s.collectProtected()
+}
+
+// sourcesInterrupted returns an error when the user interrupted the command
+// while it read the sources. A source that is not ready then is not
+// "unavailable", and a warning about its protection would be wrong.
+func sourcesInterrupted(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("reading the profile sources: %w", err)
+	}
+	return nil
 }
 
 var errNoSourceDir = errors.New("the folder does not exist")
@@ -677,6 +705,9 @@ func (s *session) addShared(label string, src profile.Source) bool {
 // (trust, ls --refresh), for a ref that is not a tag or SHA pin
 // (trust.require_pin = false), and when nothing usable is cached.
 func (s *session) prepareGit(ctx context.Context, newGit GitFactory, sc config.SourceConfig) (PreparedSource, error) {
+	if s.check != nil {
+		return s.prepareGitOffline(ctx, newGit, sc)
+	}
 	g, err := newGit(gitOptions(sc, s.cfg.Trust.RequirePin))
 	if err != nil {
 		return nil, err
@@ -709,8 +740,8 @@ func (s *session) prepareGit(ctx context.Context, newGit GitFactory, sc config.S
 		}
 		return g, nil
 	}
-	if errors.Is(err, orgconfig.ErrInvalid) || s.refresh || (s.refreshBranches && sc.Branch != "") {
-		// A broken org config is fatal, and a review (trust, ls --refresh)
+	if ctx.Err() != nil || errors.Is(err, orgconfig.ErrInvalid) || s.refresh || (s.refreshBranches && sc.Branch != "") {
+		// After Ctrl+C nothing else is tried. A broken org config is fatal, and a review (trust, ls --refresh)
 		// wants the current state of the remote, never an older checkout.
 		return nil, err
 	}
@@ -739,12 +770,28 @@ func (s *session) prepareNewestCached(ctx context.Context, g PreparedSource, sc 
 	}
 	for _, c := range commits {
 		if cp.PrepareCached(ctx, c) == nil {
+			s.markUnconfirmed(g)
 			s.warn("git %s is unreachable (%s), so ccshelf uses the newest verified cached checkout (commit %s), which may be older than %s",
 				ui.Sanitize(sc.URL), ui.SanitizeLine(cause.Error()), shortSHA(c), ui.Sanitize(pinLabel(sc)))
 			return true
 		}
 	}
 	return false
+}
+
+// markUnconfirmed notes that the commit of src was not read from its ref.
+func (s *session) markUnconfirmed(src profile.Source) {
+	if s.unconfirmed == nil {
+		s.unconfirmed = map[string]bool{}
+	}
+	s.unconfirmed[src.ID()] = true
+}
+
+// usesUnconfirmed reports whether r has content of such a source.
+func (s *session) usesUnconfirmed(r *profile.Resolved) bool {
+	return slices.ContainsFunc(r.Chain, func(f *profile.File) bool {
+		return f.Source != nil && s.unconfirmed[f.Source.ID()]
+	})
 }
 
 // gitOptions builds the options of the git source for sc.
@@ -894,6 +941,9 @@ func (s *session) orgDirSource(i int, p string) profile.Source {
 // listInstalledFor lists installed plugins for the plugin source (never
 // cached: a source needs the live answer).
 func (s *session) listInstalledFor(ctx context.Context) ([]claude.Plugin, error) {
+	if s.check != nil {
+		return s.check.listInstalled(ctx, s)
+	}
 	bin, err := s.locate()
 	if err != nil {
 		return nil, err
@@ -909,6 +959,13 @@ func (s *session) listInstalledFor(ctx context.Context) ([]claude.Plugin, error)
 // cache directory, not the project: a project's extraKnownMarketplaces must
 // not be able to add or shadow the org marketplace (SR3).
 func (s *session) marketplaceSourceFor(ctx context.Context, name string) (string, error) {
+	if s.check != nil {
+		list, err := s.check.listMarketplaces(ctx, s)
+		if err != nil {
+			return "", err
+		}
+		return claude.MarketplaceIdentity(list, name)
+	}
 	bin, err := s.locate()
 	if err != nil {
 		return "", err
@@ -953,6 +1010,10 @@ func (s *session) collectProtected() error {
 		}
 		oc, found, err := orgConfigOf(src)
 		if err != nil {
+			if s.check != nil {
+				s.failed = append(s.failed, sourceFailure{label: "org config of source " + ui.Sanitize(profile.PortableSourceID(src)), err: err})
+				continue
+			}
 			return fmt.Errorf("org config of source %s: %w", ui.Sanitize(profile.PortableSourceID(src)), err)
 		}
 		if !found && s.gitIDs[src.ID()] {
@@ -1042,7 +1103,27 @@ func (s *session) resolve(name string) (*profile.Resolved, error) {
 	case errors.Is(err, profile.ErrProjectNotTrusted):
 		return nil, ui.TrustRequired(withHint(err, "review the folder, then run: ccshelf trust --project"))
 	}
-	return nil, ui.Failure(err)
+	return nil, ui.Failure(hintMCP(err))
+}
+
+// hintMCP adds to the error for an unknown MCP server of a personal profile the
+// file that must define the server, and an example. It returns any other error
+// unchanged.
+func hintMCP(err error) error {
+	var u *profile.UnknownMCPServerError
+	if !errors.As(err, &u) || u.Source.Kind() != profile.KindPersonal || u.RegistryFile() == "" {
+		return err
+	}
+	path := u.RegistryFile()
+	key := u.Server
+	if strings.Contains(key, ".") {
+		key = strconv.Quote(key)
+	}
+	const own = ". ccshelf does not read the MCP servers that you added to Claude Code"
+	if _, serr := os.Lstat(path); errors.Is(serr, fs.ErrNotExist) {
+		return withHint(err, `create %s with a line like this for a command: servers.%s = { command = "npx", args = ["-y", "example-mcp-server"] }. Or like this for a URL: servers.%s = { type = "http", url = "https://mcp.example.com/mcp" }`+own, path, key, key)
+	}
+	return withHint(err, `add a table [servers.%s] to %s. For a command, it needs command = "npx" and args = ["-y", "example-mcp-server"]. For a URL, it needs type = "http" and url = "https://mcp.example.com/mcp"`+own, key, path)
 }
 
 // sourceLabel maps a source id to a machine-independent label.

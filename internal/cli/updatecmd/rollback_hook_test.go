@@ -272,6 +272,7 @@ func TestHookSkipsTheseCommands(t *testing.T) {
 		h.mustRun(cmd)
 	}
 	h.mustRun("--help")
+	h.mustRun("readonly") // it marks itself with clicore.NoAutoUpdate
 	if h.hits() != 0 {
 		t.Errorf("%d requests around version, completion, shell-init and --help", h.hits())
 	}

@@ -58,7 +58,7 @@ With options (`-Version`, `-BinDir`, `-BaseUrl`, `-RequireSignature`, `-AddToPat
 - On Windows, delete `%LOCALAPPDATA%\Programs\ccshelf`. If you used `-AddToPath`, also delete its entry in your user `PATH`.
 - Optionally, delete ccshelf's own cache (`~/.cache/ccshelf`, or `%LOCALAPPDATA%\ccshelf` on Windows) and its configuration directory.
 
-ccshelf itself writes nothing to `~/.claude`. If you used [`run --install-missing`](#missing-plugins), Claude Code installed those plugins there (or in the account's directory). Remove them with `/plugin` inside Claude Code.
+ccshelf itself writes nothing to `~/.claude`. If you used [`run --install-missing`](#missing-plugins), Claude Code installed those plugins there (or in the account's directory). Remove them with `/plugin` inside Claude Code. The [uninstall guide](docs/guides/uninstall.md) also covers shell startup lines, account directories and all paths.
 
 A reusable GitHub Action is also available ([action/](action/README.md)).
 
@@ -118,7 +118,7 @@ ccshelf uses the first of these that is set:
 2. An existing `CLAUDE_CONFIG_DIR`.
 3. The profile's `account` field.
 4. `default_account` in `config.toml`.
-5. Claude Code's default `~/.claude`.
+5. Claude Code's default `~/.claude`. To select it when another account is the default, give `--account claude-default`.
 
 Install the plugins in each account. ccshelf never reads, copies or moves credentials and never deletes an account directory. Details: [docs/design/launcher.md](docs/design/launcher.md#3-combining-profiles-with-accounts-decided-document-it).
 

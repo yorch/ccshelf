@@ -122,6 +122,9 @@ type writePlan struct {
 	// note is printed under the summary, for example that nothing is fetched.
 	note string
 	yes  bool
+	// pin, for "config source pin", is what the command learned about the
+	// source before it took the lock.
+	pin *pinCheck
 	// rec, when set, means the change was gathered by prompts: the equivalent
 	// flag command is printed after a successful write.
 	rec *ui.Recorder
@@ -134,6 +137,10 @@ type changeResult struct {
 	Weakening      []string `json:"weakening"`
 	CommentsLost   bool     `json:"comments_dropped"`
 	NothingFetched bool     `json:"nothing_fetched_or_trusted"`
+	// Only for "config source pin" with a new ref or branch: the commit whose
+	// lists were compared (empty when none could be read), and the result.
+	CheckedCommit string `json:"checked_commit,omitempty"`
+	Protection    string `json:"protection,omitempty"`
 }
 
 // commit shows what changes, asks when there is a terminal, and writes. It is
@@ -152,7 +159,7 @@ func (l *launcher) commitConfig(ctx context.Context, cc *clicore.Context, w *wri
 		same = string(w.nextRaw) == string(f.raw)
 	} else {
 		if err := next.ValidateUnexpanded(); err != nil {
-			return ui.Usage(fmt.Errorf("configuration: %s", renumberSources(err.Error())))
+			return invalidChange(err)
 		}
 		var err error
 		if data, err = config.EncodeUnexpanded(next); err != nil {
@@ -175,9 +182,21 @@ func (l *launcher) commitConfig(ctx context.Context, cc *clicore.Context, w *wri
 	}
 	res.Changed = true
 	res.Weakening = append(res.Weakening, config.Weakening(f.cfg, next)...)
-	lost, err := l.lostProtection(ctx, cc, f.cfg, next)
+	lost, err := l.compareProtection(ctx, cc, f.cfg, next, w.pin)
 	if err != nil {
 		return err
+	}
+	note := w.note
+	if w.pin != nil {
+		res.NothingFetched = !w.pin.network
+		res.CheckedCommit, res.Protection = w.pin.next.commit, w.pin.result(lost)
+		if res.CheckedCommit != "" {
+			checked := fmt.Sprintf("Checked %s at commit %s.", pinLabel(next.Sources[w.pin.index]), shortSHA(res.CheckedCommit))
+			if res.Protection == protectionKept {
+				checked += " No plugin or MCP server loses its protection."
+			}
+			note = checked + " " + note
+		}
 	}
 	res.Weakening = append(res.Weakening, lost...)
 	if f.invalid {
@@ -187,7 +206,11 @@ func (l *launcher) commitConfig(ctx context.Context, cc *clicore.Context, w *wri
 	weak := len(res.Weakening) > 0
 	interactive := canPrompt(cc)
 
+	unreachable := w.pin != nil && w.pin.next.unreachable
 	if weak && !interactive && !w.yes {
+		if unreachable {
+			return ui.Usage(pinNotChecked(res.Weakening))
+		}
 		return ui.Usage(weakeningNeedsYes(res.Weakening))
 	}
 	if interactive || weak {
@@ -201,8 +224,8 @@ func (l *launcher) commitConfig(ctx context.Context, cc *clicore.Context, w *wri
 			}
 			fmt.Fprintf(out, "  %s\n", ui.SanitizeLine(ln))
 		}
-		if w.note != "" {
-			fmt.Fprintf(out, "  %s\n", ui.SanitizeLine(w.note))
+		if note != "" {
+			fmt.Fprintf(out, "  %s\n", ui.SanitizeLine(note))
 		}
 	}
 	warnWeakening(cc, res.Weakening)
@@ -210,6 +233,9 @@ func (l *launcher) commitConfig(ctx context.Context, cc *clicore.Context, w *wri
 		warnCommentsDropped(cc, f.path)
 	}
 	if interactive && !w.yes {
+		if unreachable {
+			fmt.Fprintln(cc.Streams.Err, "ccshelf did not check that the new version exists. To check it, answer n. Then check the network and your access to the repository, and run the command again.")
+		}
 		if err := confirmConfigWrite(ctx, cc); err != nil {
 			return err
 		}
@@ -245,8 +271,8 @@ func (l *launcher) commitConfig(ctx context.Context, cc *clicore.Context, w *wri
 	}
 	okf(cc, "wrote %s", f.path)
 	okf(cc, "the previous file is kept as %s", config.BackupPath(f.path))
-	if w.note != "" && !(interactive || weak) {
-		fmt.Fprintf(cc.Streams.Err, "  %s\n", ui.SanitizeLine(w.note))
+	if note != "" && !(interactive || weak) {
+		fmt.Fprintf(cc.Streams.Err, "  %s\n", ui.SanitizeLine(note))
 	}
 	if w.rec != nil {
 		printEquivalent(cc, w.rec)
@@ -254,11 +280,24 @@ func (l *launcher) commitConfig(ctx context.Context, cc *clicore.Context, w *wri
 	return nil
 }
 
+// invalidChange is the refusal of a change that makes the configuration
+// invalid.
+func invalidChange(err error) error {
+	return ui.Usage(fmt.Errorf("configuration: %s", renumberSources(err.Error())))
+}
+
 // weakeningNeedsYes is the refusal of a weakening change without a terminal and
 // without --yes.
 func weakeningNeedsYes(reasons []string) error {
 	return withHint(fmt.Errorf("this change weakens a security setting and needs --yes: %s", ui.SanitizeLine(strings.Join(reasons, ", and "))),
 		"re-run with --yes to confirm it, or leave it as it is")
+}
+
+// pinNotChecked is weakeningNeedsYes for a pin whose new version could not be
+// fetched. A second try is better than --yes.
+func pinNotChecked(reasons []string) error {
+	return withHint(fmt.Errorf("ccshelf could not check the new version, so nothing is written: %s", ui.SanitizeLine(strings.Join(reasons, ", and "))),
+		"check the network and your access to the repository, and run the command again. To write the new version without a check, add --yes. ccshelf then does not know whether the version exists or what it protects")
 }
 
 func warnWeakening(cc *clicore.Context, reasons []string) {
@@ -274,7 +313,7 @@ func confirmConfigWrite(ctx context.Context, cc *clicore.Context) error {
 		return err
 	}
 	if !write {
-		return ui.Failure(errors.New("configuration not written"))
+		return ui.Declined("configuration not written. To write it, run the command again and answer y")
 	}
 	return nil
 }

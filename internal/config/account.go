@@ -8,6 +8,11 @@ import (
 // EnvConfigDir is the variable Claude Code reads for its configuration directory.
 const EnvConfigDir = "CLAUDE_CONFIG_DIR"
 
+// ClaudeDefaultAccount is the reserved account name for the directory that
+// Claude Code uses without CLAUDE_CONFIG_DIR. An account that a configuration
+// already has under this name wins, so an older configuration keeps working.
+const ClaudeDefaultAccount = "claude-default"
+
 // AccountChoice is the outcome of ResolveAccount.
 type AccountChoice struct {
 	// Name is the account name; empty when none or when FromEnv.
@@ -21,6 +26,11 @@ type AccountChoice struct {
 	// SetEnv is true when the launcher must set CLAUDE_CONFIG_DIR to
 	// Account.ConfigDir for the child. It is never true with FromEnv.
 	SetEnv bool
+	// UnsetEnv is true when the launcher must remove CLAUDE_CONFIG_DIR from the
+	// environment of the child, because --account names the default directory of
+	// Claude Code. The variable cannot be set to that directory instead: with the
+	// variable, Claude Code keeps the login and .claude.json in another place.
+	UnsetEnv bool
 	// OverridesEnv is true when an explicit --account replaces an existing
 	// CLAUDE_CONFIG_DIR. The explicit flag wins because it is the user's
 	// stated intent for this run. A Note says so, and callers should show it.
@@ -44,8 +54,11 @@ func ResolveAccount(flag, profileAccount string, cfg *Config, env func(string) s
 	envDir := env(EnvConfigDir)
 	lookup := func(name, from string) (AccountChoice, error) {
 		a, ok := cfg.Accounts[name]
+		if !ok && name == ClaudeDefaultAccount {
+			return AccountChoice{Name: name, Source: from}, nil
+		}
 		if !ok {
-			return AccountChoice{}, fmt.Errorf("unknown account %q from %s (known: %s)", name, from, knownList(cfg.Accounts))
+			return AccountChoice{}, fmt.Errorf("unknown account %q from %s (known: %s). The name %s selects the default directory of Claude Code", name, from, knownList(cfg.Accounts), ClaudeDefaultAccount)
 		}
 		return AccountChoice{Name: name, Account: a, Source: from, SetEnv: true}, nil
 	}
@@ -57,6 +70,7 @@ func ResolveAccount(flag, profileAccount string, cfg *Config, env func(string) s
 		}
 		if envDir != "" {
 			c.OverridesEnv = true
+			c.UnsetEnv = !c.SetEnv
 			c.Notes = append(c.Notes, fmt.Sprintf("--account %s overrides %s from the environment (an explicit flag wins over the environment)", flag, EnvConfigDir))
 		}
 		return c, nil

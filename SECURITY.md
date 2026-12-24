@@ -10,7 +10,7 @@
 
 Please **do not open a public issue** for a security problem.
 
-Report it privately with GitHub Security Advisories: on the repository page choose **Security**, then **Report a vulnerability** (`https://github.com/yorch/ccshelf/security/advisories/new`). <!-- OWNER: update the URL if the repository moves -->
+Report it privately with GitHub Security Advisories: on the repository page choose **Security**, then **Report a vulnerability** (`https://github.com/yorch/ccshelf/security/advisories/new`).
 
 Include what you can: the version (`ccshelf --version`), your operating system, the smallest profile, config or workflow that reproduces the problem, and what you expected. Do not include real secrets or real organization data.
 
@@ -74,7 +74,9 @@ It also states what the tool does **not** enforce. Only Claude Code managed sett
 
 ccshelf makes no network call of its own accord, has no telemetry and sends no identifier. Its network use is:
 
-- the `git` fetches you configure for profile sources (the `git` you have, with your credentials).
+- the `git` fetches you configure for profile sources (the `git` you have, with your credentials). `ccshelf config source pin` also fetches from the source that it changes, unless you give `--offline`.
+- `ccshelf search` and `recommend`, only when you set `[catalog] remote_url`: one HTTPS request to that address.
+- `ccshelf doctor --usage-api`, only when you give the flag: requests to `api.anthropic.com` with the key in `CCSHELF_ANALYTICS_KEY`.
 - the **one optional exception, self-update**, which is off by default.
 
 Self-update works like this:
@@ -125,14 +127,14 @@ The trade-off, in short: a compromised release-please action could create a `v*`
 
 ## Verifying a release
 
-Every release publishes archives, `checksums.txt`, its keyless cosign bundle (`checksums.txt.sigstore.json`), an SBOM per archive, and a GitHub build provenance attestation. Replace `OWNER/REPO` with the repository the release came from (`yorch/ccshelf` for the public project). <!-- OWNER -->
+Every release publishes archives, `checksums.txt`, its keyless cosign bundle (`checksums.txt.sigstore.json`), an SBOM per archive, and a GitHub build provenance attestation. The commands use the public repository `yorch/ccshelf`. For a release from a fork, use the name of the fork.
 
 1. Verify the signature on the checksums file (needs [cosign](https://docs.sigstore.dev/cosign/)). Use the **exact** identity of the release workflow at the tag you downloaded, not a prefix or regexp (a regexp also accepts a tag an attacker pushed):
 
    ```sh
    cosign verify-blob \
      --bundle checksums.txt.sigstore.json \
-     --certificate-identity 'https://github.com/OWNER/REPO/.github/workflows/release.yml@refs/tags/vX.Y.Z' \
+     --certificate-identity 'https://github.com/yorch/ccshelf/.github/workflows/release.yml@refs/tags/vX.Y.Z' \
      --certificate-oidc-issuer https://token.actions.githubusercontent.com \
      checksums.txt
    ```
@@ -148,7 +150,7 @@ Every release publishes archives, `checksums.txt`, its keyless cosign bundle (`c
 3. Verify the build provenance attestation (needs the [GitHub CLI](https://cli.github.com/)):
 
    ```sh
-   gh attestation verify ccshelf_<version>_<os>_<arch>.tar.gz --repo OWNER/REPO
+   gh attestation verify ccshelf_<version>_<os>_<arch>.tar.gz --repo yorch/ccshelf
    ```
 
 On GitHub Enterprise Server, attestations may not be available. There, mirror the release assets together with `checksums.txt` and `checksums.txt.sigstore.json`, and use steps 1 and 2 with a mirrored Sigstore trusted root (`--trusted-root`). The fully offline path is a pinned SHA-256 of the archive: the `sha256` input of the Action, or the line for your version in `action/pins.txt` (pin the Action by a commit that contains it). Builds use `-trimpath` and `CGO_ENABLED=0` so they can be reproduced from the tagged source.

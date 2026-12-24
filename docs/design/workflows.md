@@ -66,7 +66,7 @@ $ ccshelf recommend            # rule-based: cwd, files, relevance signals; no L
 In ./infra (terraform files found): sre, platform
 ```
 
-`search` and `recommend` read the org data repo in the current directory (or `--root`). Otherwise they read, offline, the commit of the configured org git source that the trust lockfile pins, and say so. Before any trust, they fetch the source as `ls` does, read only the catalog and print a note that nothing is trusted yet. `recommend` matches a profile on `when_to_use`, its name, its description and the plugins that it includes. `doctor --policy` works without an org data repo and then checks only the policy.
+`search` and `recommend` read the org data repo in the current directory (or `--root`). Otherwise they read, offline, the commit of the configured org git source that the trust lockfile pins, and say so. Before any trust, they fetch the source as `ls` does, read only the catalog and print a note that nothing is trusted yet. `recommend` matches a profile on `when_to_use`, its name, its description and the plugins that it includes. `doctor` outside an org data repo checks the setup of this machine instead (section 8).
 The catalog page shows the same data:
 - facets by category/tag/team/status
 - an overlap view built from `overlaps_with`
@@ -97,6 +97,20 @@ stale owners: 3 plugins have no review_by in the last 180 days
 policy:       none detected on this machine
 ```
 Usage counts need OTel (`OTEL_LOG_TOOL_DETAILS=1` for real names) or the Enterprise Analytics API. Without them, `doctor` skips that line.
+
+That is the check of an org data repo. Outside one, or with `--setup`, `ccshelf doctor` checks the setup of this machine. It writes nothing and uses no network:
+```
+$ ccshelf doctor
+Checking the setup of this machine (read only, no network). To check an org data repo, add --root <dir>.
+
+ok       claude    2.1.291 (/usr/local/bin/claude)
+ok       sources   1 source, 1 usable: git https://ghe.example.com/acme/plugins.git tag v1.4.0 @ 1a2b3c4d5e6f (fetched 2026-12-20). Read from the cache. To refresh: ccshelf ls --refresh
+warn     profiles  4 profiles: 2 ready, 1 need trust, 1 changed
+
+DOC114 warning trust-changed: profile sre changed after you trusted it, so a run needs a new review
+       hint: run: ccshelf trust sre
+```
+The sample is shortened. The rules of this check are in [cli.md](cli.md), "The two checks of `doctor`".
 
 ## 9. Running under org policy
 ```

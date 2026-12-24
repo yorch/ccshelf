@@ -15,7 +15,7 @@ Or open `dist/site/index.html` directly. `just docs-site` renders only the docs 
 
 ## The documentation section
 
-`scripts/build_docs.py` renders `docs/README.md`, `DECISIONS.md`, `design/*.md`, `research/*.md` and the generated `reference/cli.md`: a grouped sidebar (a menu button on narrow screens), a per-page table of contents, heading anchors, previous and next links, copy buttons on code blocks, tables that scroll sideways, the confidence markers as labelled marks, and a search box that reads the generated `docs/search-index.js` (no network; it works from `file://`). Without JavaScript the sidebar and every link still work. Styles are in `assets/docs.css` (built on the tokens of `site.css`), behavior in `assets/docs.js` and `assets/docs-search.js`.
+`scripts/build_docs.py` renders `docs/README.md`, `DECISIONS.md`, `design/*.md`, `research/*.md` and the generated `reference/cli.md`: a grouped sidebar (a menu button on narrow screens), a per-page table of contents, heading anchors, previous and next links, copy buttons on code blocks, tables that scroll sideways, the confidence markers as labelled marks, and a search box that reads the generated `docs/search-index.js` (no network; it works from `file://`). The search ignores small words, knows a few synonyms (`SYNONYMS` in `docs-search.js`) and shows partial matches when no section has every word. It ranks a page by its group: guides first, then reference, design notes and records (`KINDS` in `build_docs.py`). Without JavaScript the sidebar and every link still work. Styles are in `assets/docs.css` (built on the tokens of `site.css`), behavior in `assets/docs.js` and `assets/docs-search.js`.
 
 - **Links.** Links between notes become links between the generated pages. A link to another repository file or folder becomes `REPO_URL/blob/main/<path>` (`tree/` for a folder) and fails the build if the target is missing. External links are live only for the repository and `code.claude.com`; any other address in the research notes is shown as text.
 - **Not rendered.** The three interactive widgets of `docs/report.html` need a script, which the CSP forbids; the page shows a note that points to the report in the repository. `report.html` itself is not copied.
@@ -48,6 +48,12 @@ just site-demo-check   # fails if either one is stale; CI runs it in the site jo
 `scripts/sync_site_demo.py` owns the static example: do not edit those elements by hand. It also fails when a profile names a plugin or MCP server that has no item on the shelf.
 
 What the page says under the terminal is one line: real `ccshelf dry-run` output, the commit, the fictional `acme` org, the fake `claude`. The longer account lives here: cache paths in the captured output are shortened to `~/.cache/ccshelf/`, the profiles come from `examples/org-data-repo`, and nothing on the page runs `ccshelf`; the script only replays the captured data.
+
+## Header, print and contrast themes
+
+Below 1000px the header links fold behind a Menu button. Without JavaScript the links wrap and stay visible. The header does not stick on phones and on windows less than 500px high, which includes zoomed pages. `site.css` holds the print and forced-colors rules for the home page and the docs pages. `docs.css` adds only what the docs need.
+
+The `FAQPage` data block must repeat the visible questions and answers. `check_site.py` compares them.
 
 ## Addresses
 

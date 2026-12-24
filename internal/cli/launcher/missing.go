@@ -44,7 +44,7 @@ func (s *session) listMarketplaces(ctx context.Context, bin string) ([]claude.Ma
 // profile that claude does not list. Each message says what is missing and
 // gives the commands that fix it, in order. ccshelf never adds a marketplace
 // itself.
-func (s *session) missingAdvice(ctx context.Context, bin string, r *profile.Resolved, missing []string) ([]string, error) {
+func (s *session) missingAdvice(ctx context.Context, bin string, r *profile.Resolved, installed, missing []string) ([]string, error) {
 	var out, order []string
 	byMkt := map[string][]string{}
 	for _, id := range missing {
@@ -73,7 +73,20 @@ func (s *session) missingAdvice(ctx context.Context, bin string, r *profile.Reso
 	// --install-missing refuses a profile from a project source.
 	project := slices.ContainsFunc(r.Chain, func(f *profile.File) bool { return f.Source.Kind() == profile.KindProject })
 	for _, mkt := range order {
-		ids := byMkt[mkt]
+		var ids, near []string
+		for _, id := range byMkt[mkt] {
+			state, meant := checkPlugin(id, installed, list, lerr)
+			if state == pluginUnlisted {
+				// An install cannot work, so the message does not offer it.
+				out = append(out, fmt.Sprintf("plugin %s is in the profile but not installed, and your local copy of marketplace %s does not list it.%s %s. If the plugin is new, first run inside Claude Code: /plugin marketplace update %s",
+					id, mkt, didYouMean(meant), correctName(s, r, func(m *profile.Manifest) bool { return slices.Contains(m.Plugins.Include, id) }), mkt))
+				continue
+			}
+			ids, near = append(ids, id), append(near, meant)
+		}
+		if len(ids) == 0 {
+			continue
+		}
 		subject, them := "plugin "+ids[0]+" is", "it"
 		if len(ids) > 1 {
 			subject, them = "plugins "+strings.Join(ids, ", ")+" are", "them"
@@ -104,7 +117,7 @@ func (s *session) missingAdvice(ctx context.Context, bin string, r *profile.Reso
 		case lerr != nil:
 			msg += fmt.Sprintf(". ccshelf cannot tell whether marketplace %s is added.%s If it is not, first add it inside Claude Code with: %s. Then %s", mkt, ask, addCmd, install)
 		default:
-			msg += fmt.Sprintf(", and marketplace %s is not added.%s Add it inside Claude Code with: %s. Then %s", mkt, ask, addCmd, install)
+			msg += fmt.Sprintf(", and marketplace %s is not added.%s%s Add it inside Claude Code with: %s. Then %s", mkt, didYouMean(near...), ask, addCmd, install)
 		}
 		out = append(out, msg)
 	}

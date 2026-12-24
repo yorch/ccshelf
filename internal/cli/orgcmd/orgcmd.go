@@ -26,6 +26,9 @@ type Options struct {
 	// Catalog finds catalog data for search and recommend when the working
 	// directory is not an org data repo. Nil means there is no fallback.
 	Catalog clicore.CatalogProvider
+	// Setup checks this machine's setup for doctor outside an org data repo and
+	// for doctor --setup. Nil means that doctor checks only org data repos.
+	Setup clicore.SetupProvider
 }
 
 // Commands returns the org and catalog commands: lint, compile, catalog
@@ -43,7 +46,7 @@ func CommandsWith(get clicore.Provider, opt Options) []*cobra.Command {
 		newCatalog(get),
 		newSearch(get, opt),
 		newRecommend(get, opt),
-		newDoctor(get),
+		newDoctor(get, opt),
 	}
 }
 
@@ -96,6 +99,18 @@ func (r *repo) isOrgRepo() bool {
 	}
 	_, err := marketplace.LoadFile(r.root, r.cfg.Catalog.Marketplaces[0])
 	return err == nil
+}
+
+// hasOrgFiles reports whether the directory holds ccshelf.toml or a configured
+// marketplace file, readable or not. A broken org data repo is then reported as
+// such, and not taken for a directory of another kind.
+func (r *repo) hasOrgFiles() bool {
+	for _, rel := range append([]string{orgconfig.FileName}, r.cfg.Catalog.Marketplaces...) {
+		if _, err := os.Lstat(filepath.Join(r.root, filepath.FromSlash(rel))); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // openCatalogRepo is openRepo for the commands that only read the catalog

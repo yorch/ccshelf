@@ -359,7 +359,7 @@ func checkOwner(in *Input) ([]Finding, string) {
 
 func checkStandaloneSkills(in *Input) ([]Finding, string) {
 	if in.StandaloneSkills == nil {
-		return nil, "the skills directory was not read"
+		return nil, "the skills directory was not read (add --skills-dir <dir>)"
 	}
 	if len(in.Profiles) == 0 {
 		return nil, "no profiles were supplied"
@@ -413,7 +413,7 @@ func checkStandaloneSkills(in *Input) ([]Finding, string) {
 
 func checkMissingUpstream(in *Input) ([]Finding, string) {
 	if in.Installed == nil {
-		return nil, "installed plugins were not read"
+		return nil, "installed plugins were not read (add --installed)"
 	}
 	known := map[string]bool{}
 	ix := newIndex(in.Catalog)
@@ -449,7 +449,7 @@ func checkMissingUpstream(in *Input) ([]Finding, string) {
 
 func checkNotInstalled(in *Input) ([]Finding, string) {
 	if in.Installed == nil {
-		return nil, "installed plugins were not read"
+		return nil, "installed plugins were not read (add --installed)"
 	}
 	have := map[string]bool{}
 	for _, p := range in.Installed {
@@ -475,7 +475,7 @@ func checkNotInstalled(in *Input) ([]Finding, string) {
 
 func checkForced(in *Input) ([]Finding, string) {
 	if in.Installed == nil {
-		return nil, "installed plugins were not read"
+		return nil, "installed plugins were not read (add --installed)"
 	}
 	var out []Finding
 	for _, p := range in.Installed {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"sort"
@@ -12,8 +13,10 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/yorch/ccshelf/internal/claude"
 	"github.com/yorch/ccshelf/internal/cli/clicore"
 	"github.com/yorch/ccshelf/internal/config"
+	"github.com/yorch/ccshelf/internal/profile"
 	"github.com/yorch/ccshelf/internal/ui"
 )
 
@@ -39,7 +42,8 @@ These changes weaken a security setting:
   - removing, replacing or re-pinning a source, when plugins or MCP servers
     that it protects can lose that protection
   - changing claude.path or the update source
-Nothing here fetches a source or records trust. Nothing here creates the file:
+Nothing here records trust. Only "config source pin" uses the network: it
+fetches the new ref to compare what it protects. Nothing here creates the file:
 "ccshelf init" and "ccshelf account add" do.
 
 Settings you can change with "config set": ` + strings.Join(config.SettingKeys(), ", ") + `.
@@ -54,9 +58,11 @@ needs "ccshelf config edit".`,
 	}
 	c.RunE = l.do(func(ctx context.Context, cc *clicore.Context, cmd *cobra.Command, _ []string) error {
 		if !canPrompt(cc) {
-			cmd.SetOut(cc.Streams.Err)
-			_ = cmd.Help()
-			return ui.Usage(errors.New("config needs a subcommand when there is no terminal (or with --no-interactive)"))
+			if !cc.Mode.JSON {
+				cmd.SetOut(cc.Streams.Err)
+				_ = cmd.Help()
+			}
+			return ui.Usage(errors.New("config needs a subcommand when there is no terminal (or with --no-interactive or --json)"))
 		}
 		return l.configMenu(ctx, cc)
 	})
@@ -78,15 +84,18 @@ func (l *launcher) configPathCmd() *cobra.Command {
 		}
 		_, statErr := os.Lstat(path)
 		if cc.Mode.JSON {
-			return ui.WriteJSON(cc.Streams.Out, "config-path", struct {
-				Path   string `json:"path"`
-				Exists bool   `json:"exists"`
-			}{path, statErr == nil})
+			return writeResult(cc, "config-path", configPathResult{path, statErr == nil})
 		}
 		fmt.Fprintln(cc.Streams.Out, path)
 		return nil
 	})
 	return c
+}
+
+// configPathResult is the data of kind "config-path".
+type configPathResult struct {
+	Path   string `json:"path"`
+	Exists bool   `json:"exists"`
 }
 
 // ---- show -----------------------------------------------------------------
@@ -104,6 +113,83 @@ type configSourceRow struct {
 	Path          string `json:"path,omitempty"`
 	Plugin        string `json:"plugin,omitempty"`
 	Marketplace   string `json:"marketplace,omitempty"`
+	// State says whether a run can use the source now, without a download:
+	// "ok", "not-cached" or "unavailable", as in the setup check, or
+	// "unknown" for a plugin source. Only "config source ls" sets it.
+	State string `json:"state,omitempty"`
+}
+
+// errClaudeNotAsked is why a plugin source is not read in a local session.
+var errClaudeNotAsked = errors.New("this command does not start claude")
+
+// localSession is a session with the sources that a run could use now without
+// a download. It uses no network, starts no claude, and writes and prints
+// nothing. A plugin source always fails in it.
+func (l *launcher) localSession(ctx context.Context, cc *clicore.Context, cfg *config.Config) (*session, error) {
+	cwd, err := cc.Getwd()
+	if err != nil {
+		return nil, fmt.Errorf("working directory: %w", err)
+	}
+	env := *cc.Env
+	env.Streams.Out, env.Streams.Err = io.Discard, io.Discard
+	quiet := *cc
+	quiet.Env = &env
+	u := &setupRun{l: l, cc: &quiet, cfg: cfg, check: &setupCheck{
+		installed: map[string]answer[[]claude.Plugin]{}, markets: map[string]answer[[]claude.Marketplace]{}, silent: errClaudeNotAsked,
+	}}
+	s := u.session(cwd, config.AccountChoice{}, nil, nil)
+	err = s.buildSources(ctx, true)
+	return s, err
+}
+
+// addSourceStates sets the state of each row. The state of a plugin source is
+// not known, because only claude can locate the plugin.
+func (l *launcher) addSourceStates(ctx context.Context, cc *clicore.Context, cfg *config.Config, rows []configSourceRow) error {
+	s, err := l.localSession(ctx, cc, cfg)
+	if err != nil {
+		return err
+	}
+	for i, sc := range cfg.Sources {
+		if sc.Type == config.SourcePlugin {
+			rows[i].State = "unknown"
+			continue
+		}
+		err := s.failedSource(i + 1)
+		if p, perr := sc.ResolvedPath(); err == nil && perr == nil && sc.Type == config.SourceDir {
+			// An org config that is not valid stops every run.
+			_, _, err = orgConfigOf(s.orgDirSource(i, p))
+		}
+		rows[i].State = sourceState(err)
+	}
+	return nil
+}
+
+// lostParents lists the personal profiles that resolve with before and not
+// with after, as far as local files can tell.
+func (l *launcher) lostParents(ctx context.Context, cc *clicore.Context, before, after *config.Config) ([]string, error) {
+	old, oerr := l.localSession(ctx, cc, before)
+	next, nerr := l.localSession(ctx, cc, after)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if oerr != nil || nerr != nil {
+		return nil, nil
+	}
+	list, err := profile.List(old.sources[:1]) // the personal profiles
+	if err != nil {
+		return nil, nil //nolint:nilerr // only a warning depends on it
+	}
+	resolves := func(s *session, name string) bool {
+		_, err := profile.Resolve(name, s.sources, profile.ResolveOptions{AllowProject: s.proj.Allowed})
+		return err == nil
+	}
+	var out []string
+	for _, p := range list {
+		if resolves(old, p.Name) && !resolves(next, p.Name) {
+			out = append(out, ui.SanitizeLine(p.Name))
+		}
+	}
+	return out, nil
 }
 
 func sourceRows(cfg *config.Config) []configSourceRow {
@@ -355,9 +441,9 @@ func (l *launcher) configSourceCmd() *cobra.Command {
 		Use:   "source",
 		Short: "List, add, pin and remove profile sources",
 		Long: `Change the [[sources]] of the configuration. Sources are numbered from 1 in the
-order of "config source ls". The order carries no meaning. The command fetches
-nothing and records no trust. ccshelf fetches shared profiles when you first
-use them, and they need your trust then.`,
+order of "config source ls". The order carries no meaning. These commands record
+no trust, and only "pin" uses the network. ccshelf fetches shared profiles when
+you first use them, and they need your trust then.`,
 	}
 	c.AddCommand(l.configSourceLsCmd(), l.configSourceAddCmd(), l.configSourcePinCmd(), l.configSourceRmCmd())
 	return clicore.Group(c)
@@ -368,16 +454,26 @@ func (l *launcher) configSourceLsCmd() *cobra.Command {
 		Use:     "ls",
 		Aliases: []string{"list"},
 		Short:   "List the configured profile sources",
-		Long:    "List the [[sources]] with the numbers that config source pin and rm take. ccshelf always searches your personal profiles directory, and the list does not show it.",
-		Args:    cobra.NoArgs,
+		Long: `List the [[sources]] with the numbers that config source pin and rm take. ccshelf
+always searches your personal profiles directory, and the list does not show it.
+
+With --json, each source has a state. The command uses no network to find it:
+  - ok: a run can use the source without a download
+  - not-cached: ccshelf did not download the commit of the git source yet
+  - unavailable: the source cannot be used now
+  - unknown: a plugin source, which ccshelf does not check here`,
+		Args: cobra.NoArgs,
 	}
-	c.RunE = l.do(func(_ context.Context, cc *clicore.Context, _ *cobra.Command, _ []string) error {
+	c.RunE = l.do(func(ctx context.Context, cc *clicore.Context, _ *cobra.Command, _ []string) error {
 		cfg, _, _, err := loadForShow(cc)
 		if err != nil {
 			return err
 		}
 		rows := sourceRows(cfg)
 		if cc.Mode.JSON {
+			if err := l.addSourceStates(ctx, cc, cfg, rows); err != nil {
+				return err
+			}
 			return ui.WriteJSON(cc.Streams.Out, "config-sources", rows)
 		}
 		if len(rows) == 0 {
@@ -398,7 +494,7 @@ func (l *launcher) configSourceLsCmd() *cobra.Command {
 
 type sourceAddFlags struct {
 	gitURL, ref, branch, path, dir, plugin, marketplace string
-	yes                                                 bool
+	yes, ifMissing                                      bool
 }
 
 func (l *launcher) configSourceAddCmd() *cobra.Command {
@@ -414,7 +510,9 @@ func (l *launcher) configSourceAddCmd() *cobra.Command {
 
 The command checks the source with the rules of the configuration file and
 refuses an exact duplicate. For a duplicate, use "config source pin" or
-"config source rm". The command fetches and trusts nothing.
+"config source rm". With --if-missing, a source that the configuration already
+has with the same values is a success, and nothing is written. The command
+fetches and trusts nothing.
 
 In a terminal, without any of those flags, the command asks the questions.
 
@@ -438,6 +536,7 @@ while trust.require_pin is off.`,
 	fl.StringVar(&f.plugin, "plugin", "", "plugin source: name@marketplace")
 	fl.StringVar(&f.marketplace, "marketplace", "", "plugin source: the marketplace source the plugin must come from (owner/repo or git URL)")
 	fl.BoolVar(&f.yes, "yes", false, "confirm the write (and a weakening change), but never accept trust")
+	fl.BoolVar(&f.ifMissing, "if-missing", false, "succeed without a write when the configuration already has this source with the same values")
 	c.RunE = l.do(func(ctx context.Context, cc *clicore.Context, cmd *cobra.Command, _ []string) error {
 		return l.sourceAdd(ctx, cc, cmd, &f)
 	})
@@ -487,6 +586,9 @@ func (l *launcher) sourceAdd(ctx context.Context, cc *clicore.Context, cmd *cobr
 		return err
 	}
 	for i, ex := range cfg.Sources {
+		if f.ifMissing && config.IdenticalSource(ex, src) {
+			return finishNoChange(cc, changeResult{Path: file.path, Weakening: []string{}, NothingFetched: true})
+		}
 		if config.SameSource(ex, src) {
 			return ui.Usage(withHint(fmt.Errorf("source %d already is %s %s", i+1, ex.Type, ui.SanitizeLine(ex.SourceLocation())),
 				"to change its ref or branch, run: ccshelf config source pin %d --ref <ref> or --branch <name>. To replace it, run: ccshelf config source rm %d. To add another folder of the same repository, give a different --path", i+1, i+1))
@@ -573,7 +675,7 @@ func parseSourceNumber(cfg *config.Config, arg string) (int, error) {
 
 func (l *launcher) configSourcePinCmd() *cobra.Command {
 	var ref, branch string
-	var yes bool
+	var yes, offline bool
 	c := &cobra.Command{
 		Use:   "pin [n]",
 		Short: "Change the pinned ref or the tracked branch of git source number n",
@@ -581,39 +683,48 @@ func (l *launcher) configSourcePinCmd() *cobra.Command {
 is pinned to, or make it track a branch with --branch. Give --ref or --branch,
 not both. A source can switch between a tag or commit and a branch. A branch can
 move, so a switch to a branch weakens a setting and needs --yes without a
-terminal. The next run that needs a profile from that source fetches the new
-ref. When its commit differs from the one you trusted, the profile needs your
-trust again. This command never records trust. Pinning to something that is not
-a tag or full commit is possible only while trust.require_pin is off, and it
-needs --yes without a terminal.
+terminal. When the commit of the new ref differs from the one you trusted, the
+profile needs your trust again. This command never records trust. Pinning to
+something that is not a tag or full commit is possible only while
+trust.require_pin is off, and it needs --yes without a terminal.
 
-The new ref can protect fewer plugins and MCP servers. The command compares the
-lists when both commits are cached, because it fetches nothing. When protection
-is lost, or when the command cannot compare the lists, the change needs --yes
-without a terminal. A source that is known to protect nothing needs no --yes for
-this.`,
-		Example: "  ccshelf config source pin 1 --ref v2026.11.0\n  ccshelf config source pin 1 --branch main --yes",
+The new ref can protect fewer plugins and MCP servers. The command fetches the
+new ref from the repository of the source and compares the lists. It uses no
+network for a commit that is already cached. When protection is lost, the change
+needs --yes without a terminal. A ref that does not exist in the repository is an
+error, also with --yes.
+
+When ccshelf cannot fetch the ref, it prints a warning and uses only local files.
+When it then cannot compare the lists, the change also needs --yes without a
+terminal. A source that is known to protect nothing needs no --yes for this. With
+--offline, the command does not use the network and does not check that the ref
+exists.`,
+		Example: "  ccshelf config source pin 1 --ref v2026.11.0\n  ccshelf config source pin 1 --branch main --yes\n  ccshelf config source pin 1 --ref v2026.11.0 --offline --yes",
 		Args:    cobra.MaximumNArgs(1),
 	}
 	c.Flags().StringVar(&ref, "ref", "", "the new tag or full commit id")
 	c.Flags().StringVar(&branch, "branch", "", "the branch to track, instead of --ref")
 	c.Flags().BoolVar(&yes, "yes", false, "confirm the write (and a weakening change), but never accept trust")
+	c.Flags().BoolVar(&offline, "offline", false, "do not use the network, and compare only what is cached")
 	c.RunE = l.do(func(ctx context.Context, cc *clicore.Context, _ *cobra.Command, args []string) error {
-		return l.sourcePin(ctx, cc, args, ref, branch, yes)
+		return l.sourcePin(ctx, cc, args, ref, branch, yes, offline)
 	})
 	return c
 }
 
-// sourcePin is "config source pin"; without an argument it asks.
-func (l *launcher) sourcePin(ctx context.Context, cc *clicore.Context, args []string, ref, branch string, yes bool) error {
+// sourcePin is "config source pin"; without an argument it asks. It asks and
+// fetches without the configuration lock. A command that asks nothing then
+// takes the lock and reads the file again, so parallel commands still build on
+// each other.
+func (l *launcher) sourcePin(ctx context.Context, cc *clicore.Context, args []string, ref, branch string, yes, offline bool) error {
 	if ref != "" && branch != "" {
 		return ui.Usage(errors.New("give --ref or --branch, not both"))
 	}
-	file, err := openConfigFile(ctx, cc, asksNothing(cc, yes, len(args) == 1 && ref+branch != ""))
+	lock := asksNothing(cc, yes, len(args) == 1 && ref+branch != "")
+	file, err := openConfigFile(ctx, cc, false)
 	if err != nil {
 		return err
 	}
-	defer file.close()
 	cfg := file.clone()
 	asked := false
 	var idx int
@@ -653,14 +764,37 @@ func (l *launcher) sourcePin(ctx context.Context, cc *clicore.Context, args []st
 		if err := config.ValidateBranch(branch); err != nil {
 			return ui.Usage(fmt.Errorf("--branch: %w", err))
 		}
-		src.Ref, src.Branch = "", branch
 	} else {
 		if cfg.Trust.RequirePin {
 			if err := config.ValidatePin(ref); err != nil {
 				return ui.Usage(fmt.Errorf("--ref: %w", err))
 			}
 		}
-		src.Ref, src.Branch = ref, ""
+	}
+	old := *src
+	src.Ref, src.Branch = ref, branch
+	var check *pinCheck
+	if *src != old {
+		if err := cfg.ValidateUnexpanded(); err != nil {
+			return invalidChange(err)
+		}
+		if check, err = l.checkPin(ctx, cc, file.cfg, cfg, idx, offline); err != nil {
+			return err
+		}
+		defer func() { check.done(false) }()
+	}
+	if lock {
+		requirePin := cfg.Trust.RequirePin
+		if file, err = openConfigFile(ctx, cc, true); err != nil {
+			return err
+		}
+		defer file.close()
+		cfg = file.clone()
+		if idx >= len(cfg.Sources) || cfg.Sources[idx] != old || cfg.Trust.RequirePin != requirePin {
+			return ui.Failure(withHint(fmt.Errorf("source %d in %s changed while ccshelf checked the new ref, nothing written", idx+1, ui.SanitizeLine(file.path)),
+				"run the command again to start from the current file"))
+		}
+		cfg.Sources[idx].Ref, cfg.Sources[idx].Branch = ref, branch
 	}
 	var rec *ui.Recorder
 	if asked {
@@ -670,12 +804,19 @@ func (l *launcher) sourcePin(ctx context.Context, cc *clicore.Context, args []st
 		} else {
 			rec.Flag("--ref", ref)
 		}
+		if offline {
+			rec.Bool("--offline")
+		}
 		rec.Bool("--yes")
 	}
-	return l.commitConfig(ctx, cc, &writePlan{
-		file: file, next: cfg, yes: yes, rec: rec,
-		note: "Nothing is fetched or trusted here. If the new ref or branch resolves to a different commit, profiles from this source need your trust again on the next run.",
-	})
+	if err := l.commitConfig(ctx, cc, &writePlan{
+		file: file, next: cfg, yes: yes, rec: rec, pin: check,
+		note: "Nothing is trusted here. If the commit is new to you, profiles from this source need your trust again. To see them, run: ccshelf ls. Then run: ccshelf trust <profile>",
+	}); err != nil {
+		return err
+	}
+	check.done(true)
+	return nil
 }
 
 func refValidator(cfg *config.Config) func(string) error {
@@ -739,6 +880,14 @@ func (l *launcher) sourceRm(ctx context.Context, cc *clicore.Context, args []str
 		rec.Bool("--yes")
 	}
 	cfg.Sources = append(cfg.Sources[:idx:idx], cfg.Sources[idx+1:]...)
+	lost, err := l.lostParents(ctx, cc, file.cfg, cfg)
+	if err != nil {
+		return err
+	}
+	if len(lost) > 0 {
+		warnf(cc, "without source %d, these personal profiles do not work, because they extend a profile of the source: %s. To change one, run: %s <profile>",
+			idx+1, strings.Join(lost, ", "), commandLine(cc, "edit"))
+	}
 	return l.commitConfig(ctx, cc, &writePlan{file: file, next: cfg, yes: yes, rec: rec})
 }
 
@@ -907,6 +1056,9 @@ func (l *launcher) editConfig(ctx context.Context, cc *clicore.Context, printPat
 		return ui.Failure(withHint(fmt.Errorf("there is no configuration file at %s", ui.SanitizeLine(path)), "create it first with: ccshelf init"))
 	}
 	if printPath {
+		if cc.Mode.JSON {
+			return writeResult(cc, "config-path", configPathResult{path, true})
+		}
 		fmt.Fprintln(cc.Streams.Out, path)
 		return nil
 	}

@@ -173,9 +173,10 @@ func TestGitSourceWithoutOrgConfigWarnsAndOfflineRunUsesTheCache(t *testing.T) {
 	if r = s.run("run", "mine"); r.Code != 0 {
 		t.Errorf("personal profile: exit %d\n%s", r.Code, r.Stderr)
 	}
-	// --refresh re-resolves the tag, which now fails: reported, not fatal.
+	// --refresh re-resolves the tag, which now fails: the list is
+	// still there, and the exit code tells a script.
 	r = s.run("ls", "--refresh")
-	if r.Code != 0 {
+	if r.Code != 1 || !strings.Contains(r.Stdout, "mine") {
 		t.Errorf("ls --refresh with the server down: exit %d\n%s", r.Code, r.Stderr)
 	}
 	contains(t, "stderr", r.Stderr, "unavailable")

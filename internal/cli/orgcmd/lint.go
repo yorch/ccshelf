@@ -3,6 +3,7 @@ package orgcmd
 import (
 	"fmt"
 	"io"
+	"path/filepath"
 
 	"github.com/spf13/cobra"
 
@@ -39,7 +40,9 @@ manifests and their profile-* bundle entries.
 
 Formats: text (default), json (same as the global --json: the common
 {"version","kind":"lint","data":{"summary","findings"}} envelope) and github (workflow
-annotations, one ::error/::warning/::notice line per finding). The exit code
+annotations, one ::error/::warning/::notice line per finding). Annotation paths
+are relative to GITHUB_WORKSPACE or else to the current directory, whichever
+contains the org data repo. The exit code
 is 1 when there is any error finding (with --strict, also any warning).`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -62,6 +65,13 @@ is 1 when there is any error finding (with --strict, also any warning).`,
 			rep, err := lintRepo(c, r)
 			if err != nil {
 				return err
+			}
+			if format == formatGitHub {
+				for i, f := range rep.Findings {
+					if f.File != "" {
+						rep.Findings[i].File = annotationPath(c, r.root, f.File)
+					}
+				}
 			}
 			if err := writeLint(out(c), rep, format); err != nil {
 				return err
@@ -95,6 +105,35 @@ func lintRepo(c *clicore.Context, r *repo) (*lint.Report, error) {
 	rep.Findings = append(rep.Findings, r.profileFindings(bad, good)...)
 	rep.Sort()
 	return rep, nil
+}
+
+// annotationPath returns the path of a file of the repo at root, for a GitHub
+// annotation. GitHub reads it relative to the root of the checkout
+// (GITHUB_WORKSPACE), and root can be a folder below it. Outside a workflow the
+// path is relative to the current directory. When neither contains root, no
+// annotation can match, and the path stays relative to root.
+func annotationPath(c *clicore.Context, root, file string) string {
+	real := func(p string) string {
+		if r, err := filepath.EvalSymlinks(p); err == nil {
+			return r
+		}
+		return p
+	}
+	wd, err := c.Getwd()
+	if err != nil {
+		wd = ""
+	}
+	for _, base := range []string{c.Getenv("GITHUB_WORKSPACE"), wd} {
+		if base == "" {
+			continue
+		}
+		// The base must contain root, not only this file. Otherwise the paths
+		// of one report have different bases.
+		if rel, err := filepath.Rel(real(base), real(root)); err == nil && filepath.IsLocal(rel) {
+			return filepath.ToSlash(filepath.Join(rel, filepath.FromSlash(file)))
+		}
+	}
+	return file
 }
 
 func writeLint(w io.Writer, rep *lint.Report, format string) error {

@@ -58,9 +58,21 @@ cs = _load("ccshelf_check_site", os.path.join(HERE, "check_site.py"))
 # (group, nav label, markdown file relative to docs/, output path relative to docs/, description or "")
 PAGES: list[tuple[str, str, str, str, str]] = [
     ("Start", "Overview", "README.md", "index.html",
-     "Design notes, decision records and research for ccshelf, published from the Markdown in the repository. Not a user manual."),
+     "Design notes, decision records and research for ccshelf, with links to the user guides, published from the Markdown in the repository."),
     ("Guide", "Getting started", "getting-started.md", "getting-started.html",
      "Install ccshelf, create and run a first profile, install missing plugins with --install-missing, and use the profiles of an organization."),
+    ("Guide", "Join an organization", "guides/join-organization.md", "guides/join-organization.html",
+     "Join your organization's ccshelf profiles: from a git URL to a running profile, how to read the trust review, missing plugins, and updates."),
+    ("Guide", "ccshelf and /plugin", "guides/ccshelf-and-plugin.md", "guides/ccshelf-and-plugin.html",
+     "The difference between ccshelf and /plugin in Claude Code: what each one does, how they work together, and when you do not need ccshelf."),
+    ("Guide", "Scripts and CI", "guides/scripting.md", "guides/scripting.html",
+     "Use ccshelf in a script or CI job: exit codes, JSON output, trust by hash, --yes, environment variables and repeatable setup scripts."),
+    ("Guide", "Run it for an organization", "guides/run-for-organization.md", "guides/run-for-organization.html",
+     "For maintainers: create an org data repo, pin ccshelf, protect plugins, publish the catalog, use GitHub Enterprise Server and release versions."),
+    ("Guide", "Is it safe? Security review", "guides/security-review.md", "guides/security-review.html",
+     "Is ccshelf safe? What it writes, which hosts it contacts, which programs it starts, what an organization controls, and the known limits."),
+    ("Guide", "Uninstall", "guides/uninstall.md", "guides/uninstall.html",
+     "Uninstall ccshelf: remove the binary, shell lines, configuration, cache and account directories on macOS, Linux and Windows."),
     ("Reference", "Command reference", "reference/cli.md", "reference/cli.html",
      "Every ccshelf command, flag and exit code, generated from the help output of the real binary."),
     ("Design", "Architecture", "design/architecture.md", "design/architecture.html",
@@ -107,6 +119,10 @@ PAGES: list[tuple[str, str, str, str, str]] = [
      "The fixed protocol and success criterion of the Phase 0.1 routing evaluation."),
 ]
 
+# Kind of page by group, for the ranking of the search (KIND in site/assets/docs-search.js): 0 is a guide for
+# users, 1 is reference, 2 is a design note, 3 is a record. A group that is not listed here is a guide.
+KINDS = {"Start": 1, "Reference": 1, "Design": 2, "Decisions": 3, "Research": 3}
+
 # Markdown placed under the home page's title: what the sections are, and an honest status.
 INTRO_MD = """\
 These pages are the project's **guide, design notes, decision records and research**, published from the Markdown files in the repository. New here? Start with [Getting started](getting-started.md). The design notes and research are not a user manual: they record why ccshelf works as it does, and where they disagree with the code, the code and its tests win. For a short command overview, see the [website home page](../site/index.html).
@@ -114,7 +130,7 @@ These pages are the project's **guide, design notes, decision records and resear
 What each section is:
 
 - **Start** is this page: the overview, the glossary and the requirements.
-- **Guide** is [Getting started](getting-started.md): install, a first profile, installing missing plugins, and the profiles of an organization.
+- **Guide** has the task pages for users. Begin with [Getting started](getting-started.md) or [Join an organization](guides/join-organization.md). Other pages cover [the difference to /plugin](guides/ccshelf-and-plugin.md), [scripts and CI](guides/scripting.md), [organizations](guides/run-for-organization.md), [security review](guides/security-review.md) and how to [uninstall](guides/uninstall.md).
 - **Reference** is the [command reference](reference/cli.md), generated from the real binary's `--help` output and checked in CI, so it cannot drift from the code.
 - **Design** is the current design, one file per topic: how the launcher works, the profile format, the security model, platform support and the roadmap. It is kept up to date.
 - **Decisions** is the [decision log](DECISIONS.md): every decision, supersession and open question, with date, evidence, confidence and a trigger to revisit. Rows are never deleted.
@@ -136,9 +152,12 @@ ID_ROW = re.compile(r"^[A-Z]{1,3}-\d+$")
 NW_CELL = re.compile(r"^([A-Z]-\d+|\d{4}-\d{2}-\d{2})$")
 # ids the page template itself uses; headings and rows never take them.
 RESERVED_IDS = {
-    "main", "docnav", "docs-q", "docs-list", "docs-status", "docs-results", "dsearch", "theme-toggle", "toc", "top", "repo",
+    "main", "docnav", "docs-q", "docs-list", "docs-status", "docs-results", "docs-note", "docs-more", "site-nav", "menu-toggle", "dsearch", "theme-toggle", "toc", "top", "repo",
 }
+# Characters of a section in the search index. Guides and reference (KINDS 0 and 1) hold the answers of a
+# user, so their text is complete in practice; the longer notes and records keep only their start.
 SECTION_TEXT_CAP = 420
+USER_TEXT_CAP = 8000
 ROW_TEXT_CAP = 320
 
 
@@ -166,6 +185,7 @@ def strip_markers(text: str) -> str:
 def html_text(fragment: str) -> str:
     """Plain text of an HTML fragment (marker marks and tags dropped, entities decoded)."""
     fragment = re.sub(r'<span class="cm [^"]*"[^>]*><span class="sr">[^<]*</span></span>', "", fragment)
+    fragment = re.sub(r"<button\b.*?</button>", " ", fragment, flags=re.S)  # a control, not text of the page
     fragment = re.sub(r"</?(?:code|strong|em|a|s|span)\b[^>]*>", "", fragment)  # inline tags do not split words
     fragment = re.sub(r"<[^>]+>", " ", fragment)
     return re.sub(r"\s+", " ", html.unescape(fragment)).strip()
@@ -196,6 +216,7 @@ class Page:
         self.sections: list[list] = []  # [anchor, heading, text]
         self.rows: list[list] = []  # [anchor, heading, text]
         self.ids: set[str] = set()
+        self.copy_labels: dict[str, int] = {}
         self.first_text = ""
         self.h1_html = ""
         self.wide = False
@@ -327,8 +348,8 @@ class Builder:
                 lang = b[1] if re.match(r"^[\w+-]+$", b[1] or "") else ""
                 out.append(
                     '<div class="cmd"><pre><code id="%s"%s>%s</code></pre>'
-                    '<button type="button" class="copy" data-copy="%s" hidden>Copy</button></div>'
-                    % (cid, ' class="language-%s"' % attr(lang) if lang else "", esc(b[2]), cid))
+                    '<button type="button" class="copy" data-copy="%s" hidden>%s</button></div>'
+                    % (cid, ' class="language-%s"' % attr(lang) if lang else "", esc(b[2]), cid, esc(self.copy_label(b[2], cur))))
             elif k == "hr":
                 out.append("<hr>")
             elif k == "quote":
@@ -352,6 +373,13 @@ class Builder:
                                      % (" checked" if task else "", "done" if task else "not done", inner))
                 out.append("<%s>\n%s\n</%s>" % (tag, "\n".join(items), tag))
         return "\n".join(out)
+
+    def copy_label(self, code: str, cur: Page) -> str:
+        """The name of a copy button: the first line of its code, and a number when the page has the name already."""
+        line = next((x.strip() for x in code.split("\n") if x.strip()), "code")
+        label = "Copy: " + (line if len(line) <= 60 else line[:60] + "...")
+        cur.copy_labels[label] = n = cur.copy_labels.get(label, 0) + 1
+        return label if n == 1 else "%s (%d)" % (label, n)
 
     def heading(self, b: tuple, cur: Page) -> str:
         level, raw = b[1], b[2].strip()
@@ -408,6 +436,7 @@ class Builder:
         p.title = html_text(self.inline(strip_markers(title_raw), p))
         p.h1_html = self.inline(title_raw, p)
         p.sections = [["", "", ""]]
+        cap = USER_TEXT_CAP if KINDS.get(p.group, 0) < 2 else SECTION_TEXT_CAP
         self.code_n = 0
         parts: list[str] = []
         if p.out == "index.html":
@@ -425,10 +454,10 @@ class Builder:
             parts.append(frag)
             if len(p.rows) == before:  # a table whose rows are indexed one by one is not repeated in the section
                 sec = p.sections[-1]
-                sec[2] = (sec[2] + " " + html_text(frag)).strip() if len(sec[2]) < SECTION_TEXT_CAP * 2 else sec[2]
+                sec[2] = (sec[2] + " " + html_text(frag)).strip() if len(sec[2]) < cap * 2 else sec[2]
         p.html = "\n".join(x for x in parts if x)
         for sec in p.sections:
-            sec[2] = clip(sec[2], SECTION_TEXT_CAP)
+            sec[2] = clip(sec[2], cap)
         p.first_text = ""
         for b in blocks:
             if b[0] == "p":
@@ -557,7 +586,8 @@ class Builder:
       <svg class="mark-ico" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" focusable="false"><rect class="m-a" x="3" y="9" width="5" height="11" rx="1"/><rect class="m-b" x="10" y="4" width="5" height="16" rx="1"/><rect class="m-a" x="17" y="9" width="5" height="11" rx="1"/><rect class="m-board" x="1" y="21.5" width="26" height="3" rx="1"/></svg>
       <span>ccshelf</span>
     </a>
-    <nav class="nav" aria-label="Site">
+    <button class="menu" type="button" id="menu-toggle" aria-expanded="false" aria-controls="site-nav" hidden>Menu</button>
+    <nav class="nav" id="site-nav" aria-label="Site">
       <ul>
         <li><a href="{r("index.html")}">Home</a></li>
         <li><a href="{r("docs/index.html")}" aria-current="true">Docs</a></li>
@@ -566,14 +596,16 @@ class Builder:
     </nav>
     <div class="dsearch" id="dsearch" role="search" data-root="{data_root}" hidden>
       <label class="sr" for="docs-q">Search the documentation</label>
-      <input id="docs-q" type="search" role="combobox" aria-autocomplete="list" aria-haspopup="true" autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="Search the docs" aria-keyshortcuts="/" aria-controls="docs-list" aria-expanded="false">
+      <input id="docs-q" type="search" autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="Search the docs" aria-keyshortcuts="/" aria-controls="docs-list">
       <kbd class="dkey" aria-hidden="true">/</kbd>
       <div class="dresults" id="docs-results" hidden>
-        <ul id="docs-list"></ul>
+        <p class="r-note" id="docs-note" hidden></p>
+        <ul id="docs-list" aria-label="Search results"></ul>
+        <button type="button" class="r-more" id="docs-more" hidden>Show more results</button>
       </div>
     </div>
     <p class="sr" id="docs-status" role="status"></p>
-    <button class="theme" type="button" id="theme-toggle" hidden>Theme: light</button>
+    <button class="theme" type="button" id="theme-toggle" hidden>Use dark theme</button>
   </div>
 </header>
 
@@ -624,7 +656,7 @@ class Builder:
         for p in self.pages:
             secs = [[a, h, x] for a, h, x in p.sections if a or x]
             secs += p.rows
-            pages.append({"u": p.out, "t": p.title, "g": p.group, "s": secs})
+            pages.append({"u": p.out, "t": p.title, "k": KINDS.get(p.group, 0), "d": p.desc, "s": secs})
         data = {"v": 1, "pages": pages}
         return "window.CCSHELF_DOCS_INDEX = " + json.dumps(data, ensure_ascii=True, separators=(",", ":")) + ";\n"
 
@@ -640,6 +672,10 @@ class Builder:
                 f.write(self.page_html(p))
             written.append(dest)
         index = self.search_index()
+        # build-site.sh swaps the address of these two install commands in the pages, not in the index,
+        # so the index holds them without it
+        for cmd in ("curl -fsSL ", "irm "):
+            index = index.replace(cmd + self.repo_url, cmd)
         if self.repo_url in index:
             # build-site.sh swaps the repository address only inside HTML attributes, so the index must not carry it
             raise BuildError("the search index would contain the repository address %s: reword the page text that mentions it" % self.repo_url)
