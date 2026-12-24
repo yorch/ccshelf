@@ -11,7 +11,7 @@ Every command works with flags alone. ccshelf asks a question only when it runs 
 | 0 | Success |
 | 1 | Failure, or findings from `lint`, `doctor` or `compile --check` |
 | 2 | Usage error: a wrong flag, a missing value, or a confirmation that needs `--yes` |
-| 3 | Managed policy blocks something, and the profile has `on_blocked = "fail"` |
+| 3 | Managed policy blocks something, and the profile has `on_blocked = "fail"`. `doctor` gives this code for each policy block that it finds |
 | 4 | The profile needs trust |
 | 130 | Interrupted |
 
