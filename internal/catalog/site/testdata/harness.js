@@ -69,14 +69,15 @@ const window = {
   navigator: input.noClipboard ? {} : { clipboard: { writeText(t) { out.clipboard.push(t); return { then(ok) { ok(); } }; } } },
   getSelection: () => ({ removeAllRanges() {}, addRange(r) { out.selected.push(r.node.textContent); } }),
 };
-const out = { selects: {}, count: '', meta: '', anchors: [], headings: [], clusters: [], cards: [], clipboard: [], selected: [] };
+const out = { selects: {}, count: '', meta: '', anchors: [], headings: [], clusters: [], cards: [], clipboard: [], selected: [], pressed: [] };
 const sandbox = { document, window, URL, URLSearchParams, console };
 vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), sandbox, { timeout: 10000 });
 
 function collect() {
   out.count = byId('count').textContent;
-  out.anchors = []; out.headings = []; out.clusters = []; out.cards = [];
+  out.anchors = []; out.headings = []; out.clusters = []; out.cards = []; out.pressed = [];
   walk(byId('results'), (n) => {
+    if (n.attrs['aria-pressed']) { out.pressed.push(n.textContent + ' ' + n.attrs['aria-pressed']); }
     if (n.tagName === 'A') { out.anchors.push(n.attrs.href); }
     if (n.tagName === 'H2') { out.headings.push(n.textContent); }
     if (n.className === 'cluster') { out.clusters.push(n.children[0].textContent); }

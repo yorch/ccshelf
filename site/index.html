@@ -28,7 +28,7 @@
 <meta name="twitter:description" content="One shelf of plugins, a different loadout for every terminal. Unofficial, open source; stable releases are available.">
 <meta name="twitter:image" content="__SITE_URL__/assets/og.png">
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"ccshelf","url":"__SITE_URL__/","description":"Starts Claude Code with a named profile of plugins, skills and MCP servers, and lints and publishes an organization's plugin catalog. Unofficial and open source.","applicationCategory":"DeveloperApplication","operatingSystem":"macOS, Linux, Windows","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"image":"__SITE_URL__/assets/og.png"}</script>
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Is this an Anthropic product?","acceptedAnswer":{"@type":"Answer","text":"No. ccshelf is an independent open-source project, unofficial and not affiliated with Anthropic. It starts the claude you already have installed. It does not proxy or intercept the conversation, and it has no telemetry."}},{"@type":"Question","name":"Is a profile a security boundary?","acceptedAnswer":{"@type":"Answer","text":"No. A profile filters what loads. Profiles share your login, history and memory, and a repository's own settings still apply. Real enforcement of permissions and hooks comes only from Claude Code's managed settings. See the Claude Code documentation."}},{"@type":"Question","name":"What happens under managed policy?","acceptedAnswer":{"@type":"Answer","text":"ccshelf works within it and never bypasses it. If policy blocks a flag or a settings key, ccshelf skips the affected feature with a warning, or stops the launch. The profile's on_blocked setting decides which. Policy-enabled plugins stay on and are reported as such. Exit code 3 means a launch was blocked by policy."}},{"@type":"Question","name":"How do accounts fit in?","acceptedAnswer":{"@type":"Answer","text":"An account is a separate Claude Code identity and data directory (CLAUDE_CONFIG_DIR), a different axis from profiles. The account says who you are. The profile says what is active. ccshelf keeps a CLAUDE_CONFIG_DIR that you set and never unsets it. You can also name accounts: ccshelf account add work creates ~/.claude-work and prints the one-time login steps. Pick one with --account, the profile's account field or default_account. An explicit --account replaces a variable that is already set, with a warning. The other two never do. Each account has its own installed plugins and login. ccshelf never reads or copies credentials, and account rm never deletes the directory."}},{"@type":"Question","name":"How do I update ccshelf?","acceptedAnswer":{"@type":"Answer","text":"Run ccshelf update. It downloads the latest release over HTTPS. It checks the archive against the release's checksums.txt (and, when cosign is installed, the signature of that file). It runs the new binary once to confirm its version."}},{"@type":"Question","name":"Does it change my Claude Code config?","acceptedAnswer":{"@type":"Answer","text":"Only if you ask it to install plugins. ccshelf itself writes only its own files, such as generated, content-addressed files in its own cache, and does not write your settings.json, ~/.claude.json or the plugin cache. The one exception is the opt-in run --install-missing flag. It asks you first (--yes skips the question), then has Claude Code install the missing plugins, which changes your Claude Code settings and plugin cache."}},{"@type":"Question","name":"Does a smaller set make Claude pick better skills?","acceptedAnswer":{"@type":"Answer","text":"Not shown yet. The routing evaluation that would show it is still open, and the one measurement so far covers token savings from hiding MCP servers and connectors only. The project's own kill criteria say what happens if the evidence does not support the launcher."}},{"@type":"Question","name":"Where can I get the latest release?","acceptedAnswer":{"@type":"Answer","text":"Install with the platform-specific commands above, or choose an archive from the latest GitHub release. Releases include signed checksums and build provenance for macOS, Linux and Windows on amd64 and arm64."}}]}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Is this an Anthropic product?","acceptedAnswer":{"@type":"Answer","text":"No. ccshelf is an independent open-source project, unofficial and not affiliated with Anthropic. It starts the claude you already have installed. It does not proxy or intercept the conversation, and it has no telemetry."}},{"@type":"Question","name":"How is ccshelf different from /plugin?","acceptedAnswer":{"@type":"Answer","text":"/plugin installs plugins and turns them on or off in your settings, so the choice also applies to your next sessions. ccshelf picks a different set of the installed plugins for each terminal and does not change those settings. It does not replace /plugin: you still install plugins with it. If you want all your plugins in every session, you do not need ccshelf. See ccshelf and /plugin."}},{"@type":"Question","name":"Is a profile a security boundary?","acceptedAnswer":{"@type":"Answer","text":"No. A profile filters what loads. Profiles share your login, history and memory, and a repository's own settings still apply. Real enforcement of permissions and hooks comes only from Claude Code's managed settings. See the Claude Code documentation."}},{"@type":"Question","name":"What happens under managed policy?","acceptedAnswer":{"@type":"Answer","text":"ccshelf works within it and never bypasses it. If policy blocks a flag or a settings key, ccshelf skips the affected feature with a warning, or stops the launch. The profile's on_blocked setting decides which. Policy-enabled plugins stay on and are reported as such. Exit code 3 means a launch was blocked by policy."}},{"@type":"Question","name":"How do accounts fit in?","acceptedAnswer":{"@type":"Answer","text":"An account is a separate Claude Code identity and data directory (CLAUDE_CONFIG_DIR), a different axis from profiles. The account says who you are. The profile says what is active. ccshelf keeps a CLAUDE_CONFIG_DIR that you set and never unsets it. You can also name accounts: ccshelf account add work creates ~/.claude-work and prints the one-time login steps. Pick one with --account, the profile's account field or default_account. An explicit --account replaces a variable that is already set, with a warning. The other two never do. Each account has its own installed plugins and login. ccshelf never reads or copies credentials, and account rm never deletes the directory."}},{"@type":"Question","name":"How do I update ccshelf?","acceptedAnswer":{"@type":"Answer","text":"Run ccshelf update. It downloads the latest release over HTTPS. It checks the archive against the release's checksums.txt (and, when cosign is installed, the signature of that file). It runs the new binary once to confirm its version. Then it replaces the old binary and keeps it as ccshelf.old for ccshelf update --rollback. ccshelf update --check only reports. ccshelf leaves a copy installed by Homebrew, Scoop, WinGet or go install to that tool, and prints the command to run. Nothing checks for updates by itself unless you opt in with [update] mode = \"notify\" (one line when a release exists) or \"install\" (a newer stable release of the same major version, or for 0.x, the same minor). Both act only in an interactive terminal, never in scripts or pipelines (use ccshelf update --yes there). CCSHELF_NO_UPDATE_CHECK=1 turns them off, and CI is never touched. If the latest release is older than yours, --force does not downgrade. --allow-downgrade does."}},{"@type":"Question","name":"Does it change my Claude Code config?","acceptedAnswer":{"@type":"Answer","text":"Only if you ask it to install plugins. ccshelf itself writes only its own files, such as generated, content-addressed files in its own cache, and does not write your settings.json, ~/.claude.json or the plugin cache. The one exception is the opt-in run --install-missing flag. It asks you first (--yes skips the question), then has Claude Code install the missing plugins, which changes your Claude Code settings and plugin cache."}},{"@type":"Question","name":"Does a smaller set make Claude pick better skills?","acceptedAnswer":{"@type":"Answer","text":"Not shown yet. The routing evaluation that would show it is still open, and the one measurement so far covers token savings from hiding MCP servers and connectors only. The project's own kill criteria say what happens if the evidence does not support the launcher."}},{"@type":"Question","name":"Where can I get the latest release?","acceptedAnswer":{"@type":"Answer","text":"Install with the platform-specific commands above, or choose an archive from the latest GitHub release. Releases include signed checksums and build provenance for macOS, Linux and Windows on amd64 and arm64."}}]}</script>
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="assets/favicon.ico" sizes="32x32">
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
@@ -45,19 +45,20 @@
       <svg class="mark-ico" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" focusable="false"><rect class="m-a" x="3" y="9" width="5" height="11" rx="1"/><rect class="m-b" x="10" y="4" width="5" height="16" rx="1"/><rect class="m-a" x="17" y="9" width="5" height="11" rx="1"/><rect class="m-board" x="1" y="21.5" width="26" height="3" rx="1"/></svg>
       <span>ccshelf</span>
     </a>
-    <nav class="nav" aria-label="Sections">
+    <button class="menu" type="button" id="menu-toggle" aria-expanded="false" aria-controls="site-nav" hidden>Menu</button>
+    <nav class="nav" id="site-nav" aria-label="Sections">
       <ul>
-        <li class="opt2"><a href="#how">How it works</a></li>
-        <li class="opt2"><a href="#catalog">Catalog</a></li>
-        <li class="opt"><a href="#trust">Security</a></li>
-        <li class="opt3"><a href="docs/getting-started.html">Get started</a></li>
-        <li class="opt3"><a href="#install">Install</a></li>
-        <li class="opt"><a href="#commands">Commands</a></li>
-        <li class="opt"><a href="#faq">FAQ</a></li>
+        <li><a href="#how">How it works</a></li>
+        <li><a href="#catalog">Catalog</a></li>
+        <li><a href="#trust">Security</a></li>
+        <li><a href="docs/getting-started.html">Get started</a></li>
+        <li><a href="#install">Install</a></li>
+        <li><a href="#commands">Commands</a></li>
+        <li><a href="#faq">FAQ</a></li>
         <li><a href="docs/index.html">Docs</a></li>
       </ul>
     </nav>
-    <button class="theme" type="button" id="theme-toggle" hidden>Theme: light</button>
+    <button class="theme" type="button" id="theme-toggle" hidden>Use dark theme</button>
   </div>
 </header>
 
@@ -70,6 +71,7 @@
     <div class="hero-aside">
       <p class="lede">ccshelf starts Claude Code with only the plugins, skills and MCP servers that a named profile asks for. Run <code>ccshelf run sre</code> in one terminal and <code>ccshelf run frontend</code> in another, at the same time.</p>
       <p class="hero-links"><a class="btn" href="docs/getting-started.html">Get started</a> <a href="#install">Install ccshelf</a> <a href="#how">See what a profile turns off</a></p>
+      <p class="hero-join">Joining an organization that uses ccshelf? <a href="docs/guides/join-organization.html">Start with the git URL that you got</a>.</p>
     </div>
   </div>
 
@@ -122,7 +124,7 @@
         </div>
         <div class="term-col term-col2">
           <div class="term-bar term-bar2"><span>the settings file it names</span><span class="term-sub" id="term-file">settings-57f62177…json</span></div>
-          <pre class="term-body term-json" id="term-json" tabindex="0" aria-label="The generated settings file, scrolls sideways">{
+          <pre class="term-body term-json" id="term-json" tabindex="0" role="group" aria-label="The generated settings file, scrolls sideways">{
   "disableClaudeAiConnectors": true,
   "enabledPlugins": {
     "design-kit@acme": true,
@@ -297,7 +299,7 @@
       <div id="sr5"><dt>Hardened CI and releases <span class="badge c-ok">signed release available</span></dt>
         <dd>The Action is pinned by full commit SHA and embeds the expected checksum of the binary it downloads. cosign signs the release checksums. Archives have GitHub build provenance and an SBOM. Workflows use <code>permissions: {}</code> and least privilege. <span class="protects">Protects against a tampered binary or a compromised action in your pipeline.</span></dd></div>
     </dl>
-    <p class="more"><a href="docs/design/security.html">Read the full security design</a> and the <a href="https://github.com/yorch/ccshelf/blob/main/SECURITY.md">security policy</a>.</p>
+    <p class="more">Do you approve tools for a team? Read <a href="docs/guides/security-review.html">Is ccshelf safe? For security reviewers</a>. There is also <a href="docs/design/security.html">the full security design</a> and the <a href="https://github.com/yorch/ccshelf/blob/main/SECURITY.md">security policy</a>.</p>
   </div>
 </section>
 
@@ -335,21 +337,21 @@
 <!-- INSTALL -->
 <section class="sec wrap" id="install" aria-labelledby="h-install">
   <div class="sec-head"><h2 id="h-install">Install and quick start</h2>
-    <p>Install the latest release with the script for your platform. It verifies the download before installing. You can also build from source. New here? Follow the <a href="docs/getting-started.html">getting started guide</a>.</p></div>
+    <p>Install the latest release with the script for your platform. It verifies the download before installing. You can also build from source. New here? Follow the <a href="docs/getting-started.html">getting started guide</a>. Did a colleague send you a git URL? <a href="docs/guides/join-organization.html">Join an organization</a>.</p></div>
   <div class="sec-body">
     <h3 class="sub">Linux and macOS</h3>
     <div class="cmd">
       <pre id="c-install-sh"><code>curl -fsSL https://github.com/yorch/ccshelf/releases/latest/download/install.sh | sh</code></pre>
-      <button class="copy" type="button" data-copy="c-install-sh" hidden>Copy command</button>
+      <button class="copy" type="button" data-copy="c-install-sh" hidden>Copy the install command for Linux and macOS</button>
     </div>
-    <p class="fine">Supports amd64 and arm64. WSL uses the Linux installer. Installs into <code>~/.local/bin</code>, without sudo, and needs <code>curl</code>. To pin a version and require cosign signature verification, run <code>curl -fsSL https://github.com/yorch/ccshelf/releases/latest/download/install.sh | sh -s -- --version vX.Y.Z --require-signature</code>. SHA-256 verification against that release's <code>checksums.txt</code> is always required. The installer checks the signature when cosign is installed.</p>
+    <p class="fine">Supports amd64 and arm64. CI also tests arm64 Linux, but <a href="#platforms">a failure there does not block a change</a>. WSL uses the Linux installer. Installs into <code>~/.local/bin</code>, without sudo, and needs <code>curl</code>. To pin a version and require cosign signature verification, run <code>curl -fsSL https://github.com/yorch/ccshelf/releases/latest/download/install.sh | sh -s -- --version vX.Y.Z --require-signature</code>. SHA-256 verification against that release's <code>checksums.txt</code> is always required. The installer checks the signature when cosign is installed.</p>
 
     <h3 class="sub">Windows</h3>
     <div class="cmd">
       <pre id="c-install-ps"><code>irm https://github.com/yorch/ccshelf/releases/latest/download/install.ps1 | iex</code></pre>
-      <button class="copy" type="button" data-copy="c-install-ps" hidden>Copy command</button>
+      <button class="copy" type="button" data-copy="c-install-ps" hidden>Copy the install command for Windows</button>
     </div>
-    <p class="fine">Supports amd64 and arm64 in Windows PowerShell 5.1 or PowerShell 7. Installs into <code>%LOCALAPPDATA%\Programs\ccshelf</code>. Add <code>-AddToPath</code> to update your user PATH. To pin a version and require cosign, run <code>&amp; ([scriptblock]::Create((irm https://github.com/yorch/ccshelf/releases/latest/download/install.ps1))) -Version vX.Y.Z -RequireSignature</code>. The binaries are not notarized or Authenticode-signed yet. ccshelf is unofficial and not affiliated with Anthropic. See the <a href="https://github.com/yorch/ccshelf#install">README</a> for all options, manual verification and uninstall instructions.</p>
+    <p class="fine">Supports amd64 and arm64 in Windows PowerShell 5.1 or PowerShell 7. CI also tests arm64 Windows, but <a href="#platforms">a failure there does not block a change</a>. Installs into <code>%LOCALAPPDATA%\Programs\ccshelf</code>. Add <code>-AddToPath</code> to update your user PATH. To pin a version and require cosign, run <code>&amp; ([scriptblock]::Create((irm https://github.com/yorch/ccshelf/releases/latest/download/install.ps1))) -Version vX.Y.Z -RequireSignature</code>. The binaries are not notarized or Authenticode-signed yet. ccshelf is unofficial and not affiliated with Anthropic. See the <a href="https://github.com/yorch/ccshelf#install">README</a> for all options, manual verification and uninstall instructions.</p>
 
     <h3 class="sub">Build from source</h3>
     <div class="cmd">
@@ -357,7 +359,7 @@
 cd ccshelf
 go build -o ccshelf ./cmd/ccshelf
 ./ccshelf version</code></pre>
-      <button class="copy" type="button" data-copy="c-install" hidden>Copy commands</button>
+      <button class="copy" type="button" data-copy="c-install" hidden>Copy the commands that build from source</button>
     </div>
     <p class="fine">Needs the Go version in <code>go.mod</code> or newer. Put the binary on your <code>PATH</code>, or run <code>go install ./cmd/ccshelf</code> from the checkout to install into <code>$(go env GOPATH)/bin</code>. <code>ccshelf update</code> leaves a <code>go install</code> copy to Go and prints the command to run.</p>
 
@@ -369,7 +371,7 @@ ccshelf show sre-night
 ccshelf dry-run sre-night
 ccshelf run sre-night
 ccshelf run sre-night --resume</code></pre>
-      <button class="copy" type="button" data-copy="c-use" hidden>Copy commands</button>
+      <button class="copy" type="button" data-copy="c-use" hidden>Copy the commands to try ccshelf</button>
     </div>
     <p>Create a personal profile, list profiles from every source, see the resolved plugins and trust closure, print the exact <code>claude</code> command without running it, then run it. <code>sre-kit@acme</code> is fictional, so use a plugin of yours. <code>claude plugin list</code> shows the ids. The last line shows the argument order: ccshelf flags go before the profile name, and everything after the name goes to <code>claude</code>.</p>
     <p>Every command works with flags alone. On a terminal, ccshelf asks for missing values and prints the equivalent command line, so you can script it later.</p>
@@ -379,7 +381,7 @@ ccshelf run sre-night --resume</code></pre>
       <pre id="c-missing"><code>ccshelf run --install-missing sre-night
 ccshelf run --install-missing --yes sre-night
 ccshelf run --install-missing=sre-kit@acme --yes sre-night</code></pre>
-      <button class="copy" type="button" data-copy="c-missing" hidden>Copy commands</button>
+      <button class="copy" type="button" data-copy="c-missing" hidden>Copy the commands that install missing plugins</button>
     </div>
     <p>A profile chooses plugins. It does not install them. When a plugin of the profile is not installed, <code>ccshelf run</code> warns and prints the <code>/plugin install</code> command. With <code>--install-missing</code>, ccshelf prints <code>claude plugin install --scope user</code> for each missing plugin, asks you to confirm, and installs them. <code>--yes</code> skips the question. <code>--install-missing=id,id</code> installs only the plugins that you name, and each one must be in the profile.</p>
     <p class="fine">It installs only from a marketplace that you already added, and it never adds one. It runs after the trust check and not for a profile from a project source. Managed policy applies, because Claude Code does the install. With <code>--yes</code>, plugins install without a question, so use it only for profiles that you trust. <code>dry-run</code> never installs. See <a href="docs/decisions.html">decision D-65</a>.</p>
@@ -389,7 +391,7 @@ ccshelf run --install-missing=sre-kit@acme --yes sre-night</code></pre>
       <pre id="c-org"><code>ccshelf lint
 ccshelf compile --check
 ccshelf catalog build</code></pre>
-      <button class="copy" type="button" data-copy="c-org" hidden>Copy commands</button>
+      <button class="copy" type="button" data-copy="c-org" hidden>Copy the commands for an organization</button>
     </div>
     <p>Run these in your org data repository, or through the reusable GitHub Action, which installs a checksum-verified release and runs one command. Start from the fictional template in <a href="https://github.com/yorch/ccshelf/tree/main/examples/org-data-repo">examples/org-data-repo</a> and read <a href="https://github.com/yorch/ccshelf/blob/main/action/README.md">the Action guide</a>.</p>
   </div>
@@ -453,6 +455,10 @@ ccshelf catalog build</code></pre>
     <details>
       <summary>Is this an Anthropic product?</summary>
       <p>No. ccshelf is an independent open-source project, unofficial and not affiliated with Anthropic. It starts the <code>claude</code> you already have installed. It does not proxy or intercept the conversation, and it has no telemetry.</p>
+    </details>
+    <details>
+      <summary>How is ccshelf different from /plugin?</summary>
+      <p><code>/plugin</code> installs plugins and turns them on or off in your settings, so the choice also applies to your next sessions. ccshelf picks a different set of the installed plugins for each terminal and does not change those settings. It does not replace <code>/plugin</code>: you still install plugins with it. If you want all your plugins in every session, you do not need ccshelf. See <a href="docs/guides/ccshelf-and-plugin.html">ccshelf and /plugin</a>.</p>
     </details>
     <details>
       <summary>Is a profile a security boundary?</summary>

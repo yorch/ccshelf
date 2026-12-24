@@ -2,8 +2,7 @@
    the "On this page" list stay open and every link works. No dependencies, no network, no inline handlers.
    - On narrow screens the sidebar collapses behind a "Documentation menu" button and the table of
      contents of the page folds into its summary.
-   - Code blocks that scroll sideways become keyboard focusable, named regions, so they can be
-     scrolled with the arrow keys and a screen reader says what they are. */
+   The header menu, the copy buttons and the keyboard access to wide code blocks are in site.js. */
 (function () {
   'use strict';
 
@@ -60,27 +59,5 @@
       if (mqToc.addEventListener) mqToc.addEventListener('change', fold);
       fold();
     }
-
-    /* ---- Scrollable regions are reachable from the keyboard ---- */
-    var regions = document.querySelectorAll('.doc .cmd pre');
-    var mark = function () {
-      for (var i = 0; i < regions.length; i++) {
-        var r = regions[i];
-        if (r.scrollWidth > r.clientWidth + 1) {
-          r.setAttribute('tabindex', '0');
-          r.setAttribute('role', 'region');
-          r.setAttribute('aria-label', 'Code');
-        } else {
-          r.removeAttribute('tabindex');
-          r.removeAttribute('role');
-          r.removeAttribute('aria-label');
-        }
-      }
-    };
-    if (regions.length) {
-      mark();
-      window.addEventListener('resize', mark);
-    }
-
   });
 })();

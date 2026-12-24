@@ -21,6 +21,7 @@
   }
   var saved = readTheme();
   if (saved) root.setAttribute('data-theme', saved);
+  root.classList.add('js'); /* the stylesheet folds the header links behind the Menu button only with it */
 
   function ready(fn) {
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fn); else fn();
@@ -29,13 +30,11 @@
   ready(function () {
     var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    /* ---- Theme toggle: the label states the current theme, and says what a press does. ---- */
+    /* ---- Theme toggle: the label says what a press does. ---- */
     var toggle = document.getElementById('theme-toggle');
     if (toggle) {
       var paint = function () {
-        var dark = currentIsDark();
-        toggle.textContent = 'Theme: ' + (dark ? 'dark' : 'light');
-        toggle.setAttribute('aria-label', 'Theme: ' + (dark ? 'dark' : 'light') + '. Switch to ' + (dark ? 'light' : 'dark') + '.');
+        toggle.textContent = currentIsDark() ? 'Use light theme' : 'Use dark theme';
       };
       toggle.hidden = false;
       paint();
@@ -50,6 +49,27 @@
         var onChange = function () { if (!root.getAttribute('data-theme')) paint(); };
         if (mq.addEventListener) mq.addEventListener('change', onChange);
       }
+    }
+
+    /* ---- Menu button: on narrow screens it shows and hides the links of the header. ---- */
+    var menu = document.getElementById('menu-toggle');
+    var links = document.getElementById('site-nav');
+    if (menu && links) {
+      var openMenu = function (open) {
+        menu.setAttribute('aria-expanded', open ? 'true' : 'false');
+        links.classList.toggle('is-open', open);
+      };
+      menu.hidden = false;
+      openMenu(false);
+      menu.addEventListener('click', function () { openMenu(menu.getAttribute('aria-expanded') !== 'true'); });
+      links.addEventListener('click', function (ev) { if (ev.target.closest('a')) openMenu(false); });
+      var onEscape = function (ev) {
+        if (ev.key !== 'Escape' || menu.getAttribute('aria-expanded') !== 'true') return;
+        openMenu(false);
+        menu.focus();
+      };
+      menu.addEventListener('keydown', onEscape);
+      links.addEventListener('keydown', onEscape);
     }
 
     /* ---- Loadout demo. The data is real ccshelf output captured by scripts/regen-site-demo.sh
@@ -253,6 +273,29 @@
           }
         });
       })(buttons[b]);
+    }
+
+    /* ---- Code that scrolls sideways can be reached and scrolled with the keyboard, and has a name.
+            This runs last: the copy buttons take part of the width. ---- */
+    var blocks = document.querySelectorAll('.cmd pre');
+    var markBlocks = function () {
+      for (var i = 0; i < blocks.length; i++) {
+        var pre = blocks[i];
+        if (pre.scrollWidth > pre.clientWidth + 1) {
+          var line = pre.textContent.trim().split('\n')[0];
+          pre.setAttribute('tabindex', '0');
+          pre.setAttribute('role', 'group');
+          pre.setAttribute('aria-label', 'Code, scrolls sideways: ' + (line.length > 60 ? line.slice(0, 60) + '\u2026' : line));
+        } else {
+          pre.removeAttribute('tabindex');
+          pre.removeAttribute('role');
+          pre.removeAttribute('aria-label');
+        }
+      }
+    };
+    if (blocks.length) {
+      markBlocks();
+      window.addEventListener('resize', markBlocks);
     }
   });
 })();

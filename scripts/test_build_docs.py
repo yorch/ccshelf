@@ -188,8 +188,16 @@ class Rendering(Tree):
         self.assertIn('<input type="checkbox" disabled aria-label="not done">', self.alpha)
 
     def test_code_blocks_have_copy_buttons_and_escape(self):
-        self.assertIn('<button type="button" class="copy" data-copy="code-1" hidden>Copy</button>', self.alpha)
+        self.assertIn('<button type="button" class="copy" data-copy="code-1" hidden>Copy: echo "a &lt; b"</button>', self.alpha)
         self.assertIn("echo \"a &lt; b\"", self.alpha)
+
+    def test_copy_buttons_have_distinct_names(self):
+        b = bd.Builder(docs_dir=self.docs, repo_root=self.d, pages=[], repo_url="https://example.test/o/r")
+        p = bd.Page("G", "L", "x.md", "x.html", "")
+        self.assertEqual(b.copy_label("\n  ccshelf ls\nmore", p), "Copy: ccshelf ls")
+        self.assertEqual(b.copy_label("ccshelf ls", p), "Copy: ccshelf ls (2)")
+        self.assertEqual(b.copy_label("", p), "Copy: code")
+        self.assertLess(len(b.copy_label("word " * 40, p)), 72)
 
     def test_tables_scroll_in_a_wrapper_and_rows_get_ids(self):
         self.assertIn('<div class="tablewrap" role="region"', self.alpha)
@@ -250,6 +258,15 @@ class Rendering(Tree):
         alpha = [p for p in data["pages"] if p["u"] == "design/alpha.html"][0]
         self.assertIn(["d-01", "D-01: Do it", "2026-10-06"], alpha["s"])
         self.assertTrue(any(s[0] == "first-part" for s in alpha["s"]))
+        self.assertNotIn("Copy", json.dumps(alpha["s"]))  # the copy buttons are controls, not text
+
+    def test_search_index_has_the_kind_of_each_page(self):
+        def kind(group):
+            b = bd.Builder(docs_dir=self.docs, repo_root=self.d, pages=[(group, "L", "x.md", "x.html", "About x.")], repo_url="https://example.test/o/r")
+            return json.loads(b.search_index()[len(bd.cs.SEARCH_INDEX_PREFIX): -2])["pages"][0]["k"]
+        import json
+        self.assertEqual([kind(g) for g in ("Guide", "A new group", "Reference", "Design", "Decisions", "Research")], [0, 0, 1, 2, 3, 3])
+        self.assertLessEqual(set(bd.KINDS), {p[0] for p in bd.PAGES})  # no stale group name
 
 
 HOSTILE = """# Hostile `title` {V}
