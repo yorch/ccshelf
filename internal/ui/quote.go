@@ -17,10 +17,8 @@ func checkQuotable(s string) error {
 	if !utf8.ValidString(s) {
 		return fmt.Errorf("%w: invalid UTF-8", ErrUnquotable)
 	}
-	for _, r := range s {
-		if needsSanitizing(r) || r == '\n' || r == '\t' {
-			return fmt.Errorf("%w: contains control character %U", ErrUnquotable, r)
-		}
+	if r, found := firstUnsafe(s, true); found {
+		return fmt.Errorf("%w: contains control character %U", ErrUnquotable, r)
 	}
 	return nil
 }
