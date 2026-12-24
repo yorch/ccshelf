@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"flag"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -655,6 +656,29 @@ func TestProfilePluginLists(t *testing.T) {
 	for _, want := range []string{"| `a@m`, `z@m` |", "| none |", "| not known |", "`/plugin marketplace add`", "`sre-kit@acme-tools`"} {
 		if !strings.Contains(md, want) {
 			t.Errorf("CATALOG.md lacks %q", want)
+		}
+	}
+}
+
+func TestProfileBaseAndLongPluginList(t *testing.T) {
+	many := make([]string, 600)
+	for i := range many {
+		many[i] = fmt.Sprintf("p%03d@m", i)
+	}
+	c := buildFixture(t, catalogtest.FixtureDir(t), Options{Profiles: []ProfileInfo{
+		{Name: "base", Plugins: []string{}, AddsNothing: true},
+		{Name: "big", Extends: []string{"base"}, Plugins: many},
+		{Name: "lonely", Plugins: []string{}, AddsNothing: true},
+		{Name: "mcp", Plugins: []string{}},
+		{Name: "mcp-child", Extends: []string{"mcp"}, Plugins: []string{}},
+	}})
+	if got := len(c.Profiles[1].Plugins); got != len(many) {
+		t.Errorf("plugins = %d, want %d", got, len(many))
+	}
+	md := string(Markdown(c))
+	for name, cell := range map[string]string{"base": "none (a base for other profiles)", "lonely": "none", "mcp": "none"} {
+		if !strings.Contains(md, "| `"+name+"` |  |  |  |  | "+cell+" |\n") {
+			t.Errorf("row of %s lacks %q:\n%s", name, cell, md[strings.Index(md, "## Profiles"):][:400])
 		}
 	}
 }

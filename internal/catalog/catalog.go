@@ -26,7 +26,6 @@ const (
 	maxDesc     = 1000
 	maxListLen  = 50
 	maxURL      = 2048
-	maxPlugins  = 500
 	defaultName = "Plugin catalog"
 )
 
@@ -109,6 +108,10 @@ type ProfileInfo struct {
 	// extends. It is nil when the catalog does not know them, and empty when
 	// the profile selects no plugins.
 	Plugins []string `json:"plugins,omitzero"`
+	// AddsNothing is true when the profile is known to add no plugins, skills,
+	// MCP servers, prompt, instructions, model, output style or environment
+	// variables. Such a profile that others extend is only a base.
+	AddsNothing bool `json:"adds_nothing,omitempty"`
 }
 
 // Catalog is the whole catalog, the content of catalog.json.
@@ -210,7 +213,7 @@ func BuildContext(ctx context.Context, root string, cfg *orgconfig.Config, opt O
 		c.Profiles = append(c.Profiles, ProfileInfo{
 			Name: Text(p.Name, maxName), Description: Text(p.Description, maxDesc), Owner: Text(p.Owner, maxShort),
 			Status: Text(p.Status, 32), WhenToUse: textList(p.WhenToUse, maxShort),
-			Extends: textList(p.Extends, maxName), Plugins: idList(p.Plugins),
+			Extends: textList(p.Extends, maxName), Plugins: idList(p.Plugins), AddsNothing: p.AddsNothing,
 		})
 	}
 	sort.SliceStable(c.Profiles, func(i, j int) bool { return c.Profiles[i].Name < c.Profiles[j].Name })
@@ -370,7 +373,7 @@ func idList(in []string) []string {
 	}
 	out := make([]string, 0, len(in))
 	for _, s := range in {
-		if t := Text(s, 2*maxName+1); t != "" && len(out) < maxPlugins {
+		if t := Text(s, 2*maxName+1); t != "" {
 			out = append(out, t)
 		}
 	}

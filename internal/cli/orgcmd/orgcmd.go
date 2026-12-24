@@ -256,10 +256,22 @@ func (r *repo) catalogProfiles(resolved []*profile.Resolved) ([]catalog.ProfileI
 			if len(ids) > 0 || res.Merged.Plugins.Mode != profile.ModeAdditive {
 				info.Plugins = append([]string{}, ids...)
 			}
+			info.AddsNothing = addsNothing(res)
 		}
 		out = append(out, info)
 	}
 	return out, nil
+}
+
+// addsNothing reports that the resolved profile selects no plugins, skills or
+// MCP servers and has no prompt, instructions, model, output style or
+// environment variables. Effort, connector and policy settings do not count.
+func addsNothing(res *profile.Resolved) bool {
+	m := res.Merged
+	return len(m.Plugins.Include) == 0 && len(m.Plugins.Exclude) == 0 &&
+		len(m.Skills.Off) == 0 && len(m.Skills.NameOnly) == 0 && len(m.MCP.Servers) == 0 &&
+		len(res.Prompt) == 0 && len(res.Instructions) == 0 &&
+		m.Session.Model == "" && m.Session.OutputStyle == "" && len(m.Session.Env) == 0
 }
 
 // profileProblemFindings turns profile problems into lint findings (PRF001),

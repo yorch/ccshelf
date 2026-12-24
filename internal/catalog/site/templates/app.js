@@ -156,7 +156,8 @@
       name: str(p.name), description: str(p.description), owner: str(p.owner), status: str(p.status), whenToUse: list(p.when_to_use),
       extends: list(p.extends), children: [],
       // null means that the catalog does not know the plugins.
-      plugins: Array.isArray(p.plugins) ? list(p.plugins) : null
+      plugins: Array.isArray(p.plugins) ? list(p.plugins) : null,
+      addsNothing: p.adds_nothing === true
     };
   });
   var profilesByName = new Map();
@@ -278,7 +279,7 @@
       var sel = window.getSelection();
       sel.removeAllRanges();
       sel.addRange(range);
-      done('Selected, press Ctrl+C');
+      done('Selected. Copy the selected text.');
     }
     if (window.navigator && window.navigator.clipboard && window.navigator.clipboard.writeText) {
       window.navigator.clipboard.writeText(text).then(function () { done('Copied'); }, select);
@@ -349,6 +350,9 @@
 
     if (p.id) {
       card.appendChild(command('/plugin install ' + p.id));
+      if (p.status === 'deprecated') {
+        card.appendChild(el('p', { cls: 'note', text: 'Deprecated: install it only if you still need it.' }));
+      }
       card.appendChild(el('p', { cls: 'note', text: 'Type it inside Claude Code, after you add the marketplace ' + p.marketplace + '.' }));
     }
 
@@ -512,10 +516,15 @@
         })));
       }
       if (dl.firstChild) { card.appendChild(dl); }
-      if (p.plugins && !p.plugins.length) {
-        card.appendChild(el('p', { cls: 'note', text: p.children.length ? 'This profile selects no plugins. It is a base for other profiles:' : 'This profile selects no plugins.' }));
-        if (p.children.length) { card.appendChild(profileRefs(p.children)); }
-      } else if (PROFILE_NAME.test(p.name)) {
+      // A profile that only other profiles build on gets no run command.
+      var base = p.addsNothing && p.children.length > 0;
+      if (base) {
+        card.appendChild(el('p', { cls: 'note', text: 'This profile adds no plugins, skills, MCP servers or prompts. It is a base for other profiles:' }));
+        card.appendChild(profileRefs(p.children));
+      } else if (p.plugins && !p.plugins.length) {
+        card.appendChild(el('p', { cls: 'note', text: 'This profile selects no plugins.' }));
+      }
+      if (!base && PROFILE_NAME.test(p.name)) {
         card.appendChild(command('ccshelf run ' + p.name));
         card.appendChild(el('p', { cls: 'note', text: 'Before the first run, run ccshelf init and then ccshelf trust ' + p.name + '.' }));
       }

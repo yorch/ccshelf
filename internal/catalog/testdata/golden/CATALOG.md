@@ -54,7 +54,7 @@ These plugins ship code that runs on developers' machines.
 
 ## Profiles
 
-Before the first `ccshelf run PROFILE`, run `ccshelf init` and `ccshelf trust PROFILE`.
+Before the first `ccshelf run PROFILE`, run `ccshelf init` and `ccshelf trust PROFILE`. Do not run a base profile. It adds nothing itself.
 
 | Profile | Description | Owner | Status | When to use | Plugins |
 |---|---|---|---|---|---|

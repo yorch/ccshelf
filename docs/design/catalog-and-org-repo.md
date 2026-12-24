@@ -334,7 +334,9 @@ The templates live in `internal/scaffold/templates/` and are embedded into the b
 - **Next step in the catalog:**
   - Each plugin card shows `/plugin install name@marketplace` and the profiles that include the plugin. The catalog does not record the marketplace address, so it shows no `marketplace add` command for a specific source.
   - Each profile card lists the plugins that the profile selects after `extends`. `catalog.json` holds them in `profiles[].plugins`.
-  - A profile card shows `ccshelf run <name>` unless the profile selects no plugins.
+  - A profile card shows `ccshelf run <name>`, except for a base. A base has `profiles[].adds_nothing` and another profile extends it.
+  - `adds_nothing` means no plugins, skills, MCP servers, prompt, instructions, model, output style or environment variables.
+  - A deprecated plugin card labels its install command as deprecated.
   - The page puts a name into a command only when the name matches the patterns in `internal/names`.
 
 ## Variants

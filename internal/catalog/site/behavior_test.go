@@ -283,7 +283,13 @@ func linkedCatalog() map[string]any {
 		plugin("old", map[string]any{"marketplace": "acme", "status": "deprecated"}),
 		plugin("x; rm -rf", map[string]any{"marketplace": "acme"}),
 	}, "profiles": []any{
-		map[string]any{"name": "base", "plugins": []string{}},
+		map[string]any{"name": "base", "plugins": []string{}, "adds_nothing": true},
+		// No plugins, but MCP servers or instructions: still worth a run.
+		map[string]any{"name": "mcp-only", "plugins": []string{}},
+		map[string]any{"name": "mcp-parent", "plugins": []string{}},
+		map[string]any{"name": "mcp-child", "extends": []string{"mcp-parent"}, "plugins": []string{}},
+		// Adds nothing, but nothing extends it either.
+		map[string]any{"name": "lonely", "plugins": []string{}, "adds_nothing": true},
 		map[string]any{"name": "frontend", "extends": []string{"base"}, "plugins": []string{"design-kit@acme", "tool@other"}},
 		map[string]any{"name": "old-one", "plugins": []string{"old@acme"}},
 		map[string]any{"name": "bad$(id)", "plugins": []string{"design-kit@acme"}},
@@ -343,9 +349,42 @@ func TestAppProfileCards(t *testing.T) {
 	}
 	// A search for a plugin name finds the profiles that include it.
 	for _, q := range []string{"design-kit", "Design+Kit"} {
-		if o := runApp(t, linkedCatalog(), "view=profiles&q="+q); o.Count != "2 of 5 profiles" {
+		if o := runApp(t, linkedCatalog(), "view=profiles&q="+q); o.Count != "2 of 9 profiles" {
 			t.Errorf("q=%s: count = %q", q, o.Count)
 		}
+	}
+}
+
+func TestAppProfileWithoutPluginsCanRun(t *testing.T) {
+	out := runApp(t, linkedCatalog(), "view=profiles")
+	got := map[string]int{}
+	for _, c := range out.Cards {
+		got[c.Title] = len(c.Commands)
+	}
+	for _, n := range []string{"mcp-only", "mcp-parent", "mcp-child", "lonely"} {
+		if got[n] != 1 {
+			t.Errorf("%s: %d run commands, want 1", n, got[n])
+		}
+	}
+	if got["base"] != 0 {
+		t.Errorf("base: %d run commands, want none", got["base"])
+	}
+}
+
+func TestAppDeprecatedInstallIsLabelled(t *testing.T) {
+	const label = "Deprecated: install it only if you still need it."
+	if o := runApp(t, linkedCatalog(), "q=old"); !strings.Contains(o.Cards[0].Text, label) {
+		t.Errorf("deprecated card = %q", o.Cards[0].Text)
+	}
+	if o := runApp(t, linkedCatalog(), "q=design-kit"); strings.Contains(o.Cards[0].Text, label) {
+		t.Errorf("active card = %q", o.Cards[0].Text)
+	}
+}
+
+func TestAppCopyFallbackNamesNoKey(t *testing.T) {
+	js := fileMap(t, fixtureCatalog(t))["app.js"]
+	if strings.Contains(js, "Ctrl+C") || !strings.Contains(js, "Selected. Copy the selected text.") {
+		t.Error("the fallback message must not name a key of one platform")
 	}
 }
 

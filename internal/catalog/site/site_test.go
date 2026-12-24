@@ -28,7 +28,7 @@ func fixtureCatalog(t *testing.T) *catalog.Catalog {
 	c, _, err := catalog.Build(root, cfg, catalog.Options{Profiles: []catalog.ProfileInfo{
 		{Name: "frontend", Description: "Frontend engineering", Owner: "@acme/web", Status: "active", WhenToUse: []string{"building web UI"}, Plugins: []string{"design-kit@acme-tools"}},
 		{Name: "sre", Description: "Site reliability engineering", Owner: "@acme/sre", Status: "active", WhenToUse: []string{"on call"}, Extends: []string{"base"}, Plugins: []string{"sre-kit@acme-tools", "ops-helper@acme-tools"}},
-		{Name: "base", Description: "Shared defaults", Owner: "@acme/platform", Status: "active", Plugins: []string{}},
+		{Name: "base", Description: "Shared defaults", Owner: "@acme/platform", Status: "active", Plugins: []string{}, AddsNothing: true},
 	}})
 	if err != nil {
 		t.Fatal(err)

@@ -77,7 +77,8 @@
         "status": {"type": "string"},
         "when_to_use": {"$ref": "#/$defs/stringList"},
         "extends": {"$ref": "#/$defs/stringList", "description": "Profiles that this profile extends."},
-        "plugins": {"$ref": "#/$defs/stringList", "description": "Plugin ids (name@marketplace) that the profile selects after extends, sorted. Absent when the catalog does not know them. Empty when the profile selects no plugins."}
+        "plugins": {"$ref": "#/$defs/stringList", "description": "Plugin ids (name@marketplace) that the profile selects after extends, sorted. Absent when the catalog does not know them. Empty when the profile selects no plugins."},
+        "adds_nothing": {"type": "boolean", "description": "True when the profile adds no plugins, skills, MCP servers, prompt, instructions, model, output style or environment variables. Absent when it adds something or the catalog does not know."}
       }
     }
   }

@@ -121,8 +121,12 @@ func installID(e Entry) string {
 }
 
 // pluginCell is the Plugins cell of the profile table. A nil list means that
-// the catalog does not know the plugins.
-func pluginCell(ids []string) string {
+// the catalog does not know the plugins. base says that the profile is only a
+// base for others.
+func pluginCell(ids []string, base bool) string {
+	if base {
+		return "none (a base for other profiles)"
+	}
 	if ids == nil {
 		return "not known"
 	}
@@ -254,10 +258,16 @@ func Markdown(c *Catalog) []byte {
 	}
 
 	if len(c.Profiles) > 0 {
-		b.WriteString("## Profiles\n\nBefore the first `ccshelf run PROFILE`, run `ccshelf init` and `ccshelf trust PROFILE`.\n\n" +
+		b.WriteString("## Profiles\n\nBefore the first `ccshelf run PROFILE`, run `ccshelf init` and `ccshelf trust PROFILE`. Do not run a base profile. It adds nothing itself.\n\n" +
 			"| Profile | Description | Owner | Status | When to use | Plugins |\n|---|---|---|---|---|---|\n")
+		extended := map[string]bool{}
 		for _, p := range c.Profiles {
-			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s |\n", markdownCode(p.Name), MarkdownText(p.Description), markdownCode(p.Owner), MarkdownText(p.Status), joinText(p.WhenToUse, "; "), pluginCell(p.Plugins))
+			for _, n := range p.Extends {
+				extended[n] = true
+			}
+		}
+		for _, p := range c.Profiles {
+			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s |\n", markdownCode(p.Name), MarkdownText(p.Description), markdownCode(p.Owner), MarkdownText(p.Status), joinText(p.WhenToUse, "; "), pluginCell(p.Plugins, p.AddsNothing && extended[p.Name]))
 		}
 		b.WriteString("\n")
 	}
