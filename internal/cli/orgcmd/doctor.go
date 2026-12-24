@@ -324,7 +324,7 @@ func claudeCommand(c *clicore.Context) (bin string, env []string, choice config.
 	if err != nil {
 		return "", nil, choice, fmt.Errorf("--installed: %w", err)
 	}
-	return bin, claude.Env(c.Environ(), extra), choice, nil
+	return bin, c.AccountEnviron(choice, extra), choice, nil
 }
 
 // finishDoctor prints the report (and the capability matrix when there is one)

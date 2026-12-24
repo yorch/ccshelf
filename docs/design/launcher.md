@@ -105,6 +105,13 @@ An account switch isolates credentials, user settings, installed plugins and mar
 4. `default_account` in `config.toml`.
 5. None: Claude Code's default directory. ccshelf does not set the variable.
 
+**The name `claude-default` is reserved** for Claude Code's default directory, which holds the original login. It works for `--account` and for the `account` field of a profile, so that login stays reachable when `default_account` names another account. Its rules:
+- ccshelf never sets the variable for it, because Claude Code keeps the login and `.claude.json` in another place when the variable is set, also when it names `~/.claude`. When `--account claude-default` replaces an existing `CLAUDE_CONFIG_DIR`, ccshelf removes the variable from the environment of the child. `dry-run` prints `env -u CLAUDE_CONFIG_DIR` (`unset_env` in JSON).
+- It cannot be the value of `default_account`. Unset `default_account` instead.
+- An account that a configuration already has under this name wins, so an older configuration keeps its meaning. `account add` refuses the name for a new account.
+
+An empty `--account ""` is a usage error (exit 2). It never means "no account", because an unset shell variable would then choose a login without a word.
+
 `--account` is a global flag, so every command accepts it. The launcher commands that open the profile sources (`ls`, `show`, `diff`, `edit`, `new`, `trust`, `shell-init`, `dry-run` and `run`) resolve the account in this order. Their `claude plugin list` calls run under that account. `doctor --installed` also resolves the account in this order, without step 3, because no profile applies. It prints the same warnings and runs `claude plugin list` under that account. Before it reads the profile, `run` uses the flag, the environment or `default_account`. Then it applies the profile's `account` field. A `plugin` profile source is read before that step. If the profile then selects another account, `run` refuses with exit 2 and tells you to pass `--account` explicitly. An unknown account name is a usage error (exit 2) that lists the known names. `dry-run` puts the variable in the command that it prints. The equivalent command that ccshelf prints after a prompt keeps `--account`.
 
 ### Managing accounts
@@ -113,7 +120,7 @@ An account switch isolates credentials, user settings, installed plugins and mar
   2. It checks the directory (`--dir`, default `~/.claude-<name>`). The directory must be absolute after `~` and `$VAR` expansion. It must not be `~/.claude`, inside it or above it. It must not go through a symlink or belong to another account. If it exists, it must be empty or already this account's directory. For another directory with content (for example one that `account rm` kept), the error tells you to add `config_dir` under `[accounts.<name>]` with `ccshelf config edit`.
   3. It creates the directory with mode 0700 and saves the account in `config.toml`. `--default` also sets `default_account`.
   4. It prints the one-time steps that you run yourself: start `claude` with the variable set, `/login`, then the marketplace adds (`--marketplace`, repeatable) and plugin installs (`--plugin name@marketplace`, repeatable) inside the account.
-- **`ccshelf account ls`** lists the accounts and marks the default.
+- **`ccshelf account ls`** lists the accounts and marks the default. When there is at least one account, it also lists `claude-default` (`builtin` in JSON).
 - **`ccshelf account rm <name>`** removes the account from `config.toml`. When it was the default, `default_account` becomes unset. The directory, with its login, plugins and history, is never deleted.
 - **`ccshelf init --account-name <name>`** (with `--account-dir`) adds an account during setup. The `init` wizard also offers one.
 - **`ccshelf config set default_account <name>`** changes the default. You can change the accounts themselves only with `account add`, `account rm` or `config edit` (see [cli.md](cli.md)).

@@ -163,7 +163,12 @@ func (l *launcher) accountLsCmd() *cobra.Command {
 		Use:     "ls",
 		Aliases: []string{"list"},
 		Short:   "List the configured accounts",
-		Args:    cobra.NoArgs,
+		Long: `List the configured accounts. The row claude-default is the default directory
+of Claude Code, which holds your original login. "--account claude-default"
+selects it for one command, also when default_account names another account.
+If your configuration already has an account with that name, the name selects
+that account.`,
+		Args: cobra.NoArgs,
 	}
 	c.RunE = l.do(func(_ context.Context, cc *clicore.Context, _ *cobra.Command, _ []string) error {
 		cfg, _, err := loadConfig(cc)
@@ -176,16 +181,28 @@ func (l *launcher) accountLsCmd() *cobra.Command {
 				infos[i] = d
 			}
 		}
+		// The choice matters only when there is another account.
+		if len(infos) > 0 {
+			b, err := account.Builtin(cfg)
+			if err != nil {
+				return err
+			}
+			if b != nil {
+				infos = append(infos, *b)
+			}
+		}
 		if cc.Mode.JSON {
 			type row struct {
 				Name      string `json:"name"`
 				ConfigDir string `json:"config_dir"`
 				Default   bool   `json:"default"`
 				Exists    bool   `json:"exists"`
+				// Builtin marks the default directory of Claude Code.
+				Builtin bool `json:"builtin"`
 			}
 			rows := make([]row, 0, len(infos))
 			for _, i := range infos {
-				rows = append(rows, row{Name: i.Name, ConfigDir: i.ConfigDir, Default: i.IsDefault, Exists: i.Exists})
+				rows = append(rows, row{Name: i.Name, ConfigDir: i.ConfigDir, Default: i.IsDefault, Exists: i.Exists, Builtin: i.Builtin})
 			}
 			return ui.WriteJSON(cc.Streams.Out, "accounts", rows)
 		}

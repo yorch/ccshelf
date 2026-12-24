@@ -151,3 +151,13 @@ func TestJSONErrorHoldsWarnings(t *testing.T) {
 		t.Errorf("ls: exit %d, stdout %q, stderr %q", code, out, errOut)
 	}
 }
+
+// TestEmptyAccountIsAnError: an empty --account selected default_account
+// without a word.
+func TestEmptyAccountIsAnError(t *testing.T) {
+	isolated(t)
+	code, _, stderr := execute(t, "--account", "", "ls")
+	if code != ui.ExitUsage || !strings.Contains(stderr, "--account has an empty value") || !strings.Contains(stderr, "--account claude-default") {
+		t.Errorf("exit %d %s", code, stderr)
+	}
+}

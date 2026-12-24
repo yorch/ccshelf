@@ -114,7 +114,8 @@ superseded_by = ""            # Only when deprecated: the name of the replacemen
 # ---- Account (optional; see launcher.md) ----
 account = ""                  # Default account (separate CLAUDE_CONFIG_DIR) for this profile. Precedence:
                               # --account flag, then this field, then config default_account, then
-                              # Claude Code's default dir. Empty = the default dir.
+                              # Claude Code's default dir. Empty = no choice here. "claude-default" =
+                              # Claude Code's default dir, also when default_account is set.
 
 # ---- Composition ----
 extends = ["base"]            # Parent profiles, applied in order. Lists are unioned; an `exclude` or

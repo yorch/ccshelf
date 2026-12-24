@@ -39,6 +39,8 @@ type launch struct {
 	Args []string
 	// EnvAdd are the environment variables added or replaced for the child.
 	EnvAdd map[string]string
+	// EnvUnset are the environment variables removed for the child.
+	EnvUnset []string
 	// Env is the complete child environment.
 	Env []string
 
@@ -278,13 +280,13 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 	if err != nil {
 		return nil, err
 	}
-	if s.hasPluginSource && (choice.Name != s.choice.Name || choice.SetEnv != s.choice.SetEnv) {
+	if s.hasPluginSource && (choice.Account.ConfigDir != s.choice.Account.ConfigDir || choice.SetEnv != s.choice.SetEnv) {
 		return nil, ui.Usage(withHint(
 			fmt.Errorf("profile %q selects account %q, but a plugin profile source was already read under another account", r.Name, choice.Name),
 			"pass --account %s explicitly", choice.Name))
 	}
 	s.choice = choice
-	s.env = claude.Env(cc.Environ(), extra)
+	s.env = cc.AccountEnviron(choice, extra)
 	cc.PrintAccountNotes(choice)
 
 	// What was raised while the sources were prepared (an unavailable source,
@@ -551,6 +553,9 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 	}
 
 	ln := &launch{Bin: bin, Settings: settingsPath, Resolved: r, Account: s.choice.Name, EnvAdd: extra}
+	if s.choice.UnsetEnv {
+		ln.EnvUnset = []string{config.EnvConfigDir}
+	}
 	// --mcp-config and --add-dir are variadic in claude: each one takes every
 	// argument up to the next option. A prompt that the user passes through
 	// must never follow them, so they come first, and --settings (exactly one
@@ -702,6 +707,7 @@ func printDryRun(cc *clicore.Context, ln *launch) error {
 			Account    string            `json:"account,omitempty"`
 			Command    []string          `json:"command"`
 			Env        map[string]string `json:"env,omitempty"`
+			UnsetEnv   []string          `json:"unset_env,omitempty"`
 			Settings   string            `json:"settings"`
 			MCPConfig  string            `json:"mcp_config,omitempty"`
 			PromptFile string            `json:"prompt_file,omitempty"`
@@ -715,8 +721,8 @@ func printDryRun(cc *clicore.Context, ln *launch) error {
 		}
 		return ui.WriteJSON(cc.Streams.Out, "dry-run", out{
 			Profile: ln.Resolved.Name, Account: ln.Account,
-			Command:  append([]string{ln.Bin}, ln.redactedArgs()...),
-			Env:      emptyToNil(env),
+			Command: append([]string{ln.Bin}, ln.redactedArgs()...),
+			Env:     emptyToNil(env), UnsetEnv: ln.EnvUnset,
 			Settings: ln.Settings, MCPConfig: ln.MCPConfig, PromptFile: ln.PromptFile, InstructionsDir: ln.InstructionsDir, Warnings: w,
 		})
 	}
@@ -727,6 +733,13 @@ func printDryRun(cc *clicore.Context, ln *launch) error {
 		return ui.Failure(fmt.Errorf("printing the command: %w", err))
 	}
 	var prefix string
+	for _, k := range ln.EnvUnset {
+		if sh == ui.ShellPowerShell {
+			prefix += fmt.Sprintf("Remove-Item Env:%s; ", k)
+		} else {
+			prefix += fmt.Sprintf("env -u %s ", k)
+		}
+	}
 	names := make([]string, 0, len(ln.EnvAdd))
 	for k := range ln.EnvAdd {
 		names = append(names, k)

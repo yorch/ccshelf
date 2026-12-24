@@ -145,7 +145,7 @@ func TestCompleteNames(t *testing.T) {
 		{[]string{"edit", ""}, "mine"},
 		{[]string{"new", "--from", ""}, "mine team"},
 		{[]string{"shell-init", "--profile", ""}, "mine team"},
-		{[]string{"run", "--account", ""}, "work"},
+		{[]string{"run", "--account", ""}, "claude-default work"},
 		{[]string{"account", "rm", ""}, "work"},
 		{[]string{"show", "mine", ""}, ""},
 	} {

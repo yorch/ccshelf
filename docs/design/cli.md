@@ -66,7 +66,7 @@ A command that fails writes one document of kind `error` on stderr. The exit cod
 | `profiles` | `ls` | a list of `name`, `description?`, `owner?`, `status?`, `kind`, `source`, `tracks?`, `shadows`, `conflict`, `error?`, `update?` |
 | `profile` | `show` | the resolved profile, with `closure_hash`, `closure`, `trust` and `warnings` |
 | `diff` | `diff` | `a`, `b`, `identical`, `lists`, `scalars` |
-| `dry-run` | `dry-run` | `profile`, `account?`, `command`, `env?`, `settings`, `mcp_config?`, `prompt_file?`, `instructions_dir?`, `warnings` |
+| `dry-run` | `dry-run` | `profile`, `account?`, `command`, `env?`, `unset_env?`, `settings`, `mcp_config?`, `prompt_file?`, `instructions_dir?`, `warnings` |
 | `new` | `new` | `name`, `scope` (`user` or `project`), `path`, `created` |
 | `edit-path` | `edit --path` | `profile`, `path` |
 | `trust` | `trust`, `trust --accept` | `profile`, `closure_hash`, `already_trusted`, `review?` |
@@ -77,7 +77,7 @@ A command that fails writes one document of kind `error` on stderr. The exit cod
 | `config` | `config show` | `path`, `exists`, `sources`, `trust`, `update`, `catalog`, `accounts`, `default_account?`, `claude`, `ui` |
 | `config-sources` | `config source ls` | a list of `number`, `type`, `name?`, `url?`, `ref?`, `branch?`, `trusted_commit?`, `path?`, `plugin?`, `marketplace?` |
 | `config-change` | `config source add`, `pin` and `rm`, `config set` and `unset` | `path`, `changed`, `backup?`, `weakening`, `comments_dropped`, `nothing_fetched_or_trusted` |
-| `accounts` | `account ls` | a list of `name`, `config_dir`, `default`, `exists` |
+| `accounts` | `account ls` | a list of `name`, `config_dir`, `default`, `exists`, `builtin` (true for `claude-default`) |
 | `account-add` | `account add` | `name`, `dir`, `created`, `persisted`, `default`, `steps`, `comments_dropped` |
 | `account-rm` | `account rm` | `name`, `config_dir`, `was_default`, `directory_deleted`, `comments_dropped` |
 | `lint` | `lint` | `summary`, `findings` |
