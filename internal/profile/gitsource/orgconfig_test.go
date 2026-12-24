@@ -430,3 +430,27 @@ func TestReadOnlySourceWritesNothing(t *testing.T) {
 		t.Error("the checkout was repaired")
 	}
 }
+
+// TestReadOnlySourceChecksTheCacheDirectory: the read-only mode refuses the
+// same cache directory as a run (SR4).
+func TestReadOnlySourceChecksTheCacheDirectory(t *testing.T) {
+	f := newFixture(t)
+	sha := f.seed()
+	f.git("tag", "v1")
+	ctx := context.Background()
+	if err := f.source("v1", "").Prepare(ctx); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(f.cache, link); err != nil {
+		t.Skipf("no symlinks here: %v", err)
+	}
+	s := f.source("v1", "")
+	s.opts.ReadOnly, s.opts.CacheDir = true, link
+	if err := s.PrepareCached(ctx, sha); err == nil || !strings.Contains(err.Error(), "is a symlink") {
+		t.Errorf("PrepareCached: %v", err)
+	}
+	if _, err := s.CachedCommits(); err == nil {
+		t.Error("CachedCommits used a linked cache")
+	}
+}

@@ -95,14 +95,41 @@ func Ensure(dir string) error {
 	if err != nil {
 		return fmt.Errorf("inspect cache directory: %w", err)
 	}
+	if err := checkPlainDir(dir, fi); err != nil {
+		return err
+	}
+	if err := secureDir(dir, fi); err != nil {
+		return fmt.Errorf("cache directory %s: %w", dir, err)
+	}
+	return nil
+}
+
+// Check applies the rules of [Ensure] to dir without a change to the disk: it
+// refuses a symlink, a path that is not a directory and (on Unix) a directory of
+// another user. A directory that does not exist is not an error.
+func Check(dir string) error {
+	fi, err := os.Lstat(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("inspect cache directory: %w", err)
+	}
+	if err := checkPlainDir(dir, fi); err != nil {
+		return err
+	}
+	if err := checkOwner(fi); err != nil {
+		return fmt.Errorf("cache directory %s: %w", dir, err)
+	}
+	return nil
+}
+
+func checkPlainDir(dir string, fi os.FileInfo) error {
 	if fi.Mode()&os.ModeSymlink != 0 {
 		return fmt.Errorf("cache directory %s is a symlink, so ccshelf refuses to use it", dir)
 	}
 	if !fi.IsDir() {
 		return fmt.Errorf("cache path %s is not a directory", dir)
-	}
-	if err := secureDir(dir, fi); err != nil {
-		return fmt.Errorf("cache directory %s: %w", dir, err)
 	}
 	return nil
 }

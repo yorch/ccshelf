@@ -357,7 +357,14 @@ func (s *Source) prepare(ctx context.Context, known string, fetchMissing bool) e
 func (s *Source) cacheBase() (string, error) {
 	if s.opts.ReadOnly && s.opts.CacheDir == "" {
 		d, err := cache.Path()
-		return filepath.Join(d, "git"), err
+		if err != nil {
+			return "", err
+		}
+		if err := cache.Check(d); err != nil {
+			return "", err
+		}
+		g := filepath.Join(d, "git")
+		return g, cache.Check(g)
 	}
 	if s.opts.CacheDir != "" {
 		abs, err := filepath.Abs(s.opts.CacheDir)
@@ -365,7 +372,7 @@ func (s *Source) cacheBase() (string, error) {
 			return "", fmt.Errorf("resolving cache directory: %w", err)
 		}
 		if s.opts.ReadOnly {
-			return abs, nil
+			return abs, cache.Check(abs)
 		}
 		if err := cache.Ensure(abs); err != nil {
 			return "", err
