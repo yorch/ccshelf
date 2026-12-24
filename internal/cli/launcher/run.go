@@ -337,6 +337,19 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 		return nil, fmt.Errorf("reading managed policy: %w", err)
 	}
 	matrix := policy.Evaluate(pol, installed)
+	// Only marketplace lists in managed policy need the sources, so other
+	// machines do not pay for the listing. It runs in the cache directory,
+	// because a project must not add or shadow a marketplace (SR3).
+	var markets []claude.Marketplace
+	var marketsErr error
+	listed := matrix.NeedsMarketplaces(m.Plugins.Include)
+	if listed {
+		markets, marketsErr = claude.ListMarketplaces(ctx, bin, cdir, s.env)
+		if cerr := ctx.Err(); cerr != nil {
+			return nil, fmt.Errorf("listing marketplaces: %w", cerr)
+		}
+		matrix.SetMarketplaces(markets, marketsErr)
+	}
 	strict := m.MCP.Strict != nil && *m.MCP.Strict
 	hide := m.MCP.ClaudeAIConnectors == profile.ConnectorsNone
 
@@ -354,15 +367,9 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 			strictWhy = "managed policy blocks it: " + f.Reason
 		}
 	}
-	needs := policy.Needs{
-		ExtraMCPServers:        strictFlag || len(r.MCP) > 0,
-		StrictMCPConfig:        strictFlag,
-		DropUserSettingSources: !m.InheritsUserSettings(),
-		AppendSystemPromptFile: len(r.Prompt) > 0,
-		HideConnectors:         hide,
-		DenyMCPServers:         denyRoute,
-		Plugins:                m.Plugins.Include,
-	}
+	needs := clicore.PolicyNeeds(r, cc.GOOS)
+	needs.StrictMCPConfig, needs.DenyMCPServers = strictFlag, denyRoute
+	needs.ExtraMCPServers = strictFlag || len(r.MCP) > 0
 	plan := func(matrix *policy.Matrix) (*policy.Applied, error) {
 		applied, err := matrix.Plan(needs, m.Policy.OnBlocked)
 		var be *policy.BlockedError
@@ -386,7 +393,7 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 		}
 		var missing []string
 		for _, id := range m.Plugins.Include {
-			if have[id] || slices.Contains(applied.BlockedPlugins, id) || (!s.install.All && !slices.Contains(s.install.IDs, id)) {
+			if have[id] || slices.Contains(applied.PluginsOff(), id) || (!s.install.All && !slices.Contains(s.install.IDs, id)) {
 				continue
 			}
 			missing = append(missing, id)
@@ -405,6 +412,9 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 				installed = fresh
 				// The fresh list can mark more plugins as required by the org.
 				matrix = policy.Evaluate(pol, installed)
+				if listed {
+					matrix.SetMarketplaces(markets, marketsErr)
+				}
 				if applied, err = plan(matrix); err != nil {
 					return nil, err
 				}
@@ -431,7 +441,7 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 		Exclude:        m.Plugins.Exclude,
 		Protected:      s.protectedPlugins,
 		PolicyLocked:   matrix.LockedPlugins(),
-		PolicyBlocked:  applied.BlockedPlugins,
+		PolicyBlocked:  applied.PluginsOff(),
 		ProtectedMCP:   s.protectedMCP,
 		OffSkills:      m.Skills.Off,
 		NameOnlySkills: m.Skills.NameOnly,

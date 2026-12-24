@@ -84,6 +84,11 @@ type Matrix struct {
 	// mcpFilters names the managed keys that filter MCP servers a profile
 	// adds (allowedMcpServers, allowManagedMcpServersOnly, deniedMcpServers).
 	mcpFilters []string
+	// pol is the evaluated policy. sources maps a marketplace name to its
+	// source, and sourceWhy says why a name is absent.
+	pol       *Policy
+	sources   map[string]MarketplaceSource
+	sourceWhy string
 	// forced and forcedOff are sorted plugin ids.
 	forced, forcedOff []string
 }
@@ -100,6 +105,8 @@ func Evaluate(p *Policy, installed []claude.Plugin) *Matrix {
 		Sources:  p.Sources, Unknown: p.Unknown, Warnings: append([]string(nil), p.Warnings...),
 
 		PartialVisibility: p.PartialVisibility, PartialReasons: p.PartialReasons,
+
+		pol: p, sourceWhy: "ccshelf does not know where this marketplace comes from",
 	}
 	if p.AllowedMcpServers != nil {
 		m.mcpFilters = append(m.mcpFilters, "allowedMcpServers")
@@ -253,6 +260,85 @@ func (m *Matrix) LockedPlugins() []string { return append([]string(nil), m.force
 // BlockedPlugins returns the plugin ids policy force-disables, sorted.
 func (m *Matrix) BlockedPlugins() []string { return append([]string(nil), m.forcedOff...) }
 
+// NeedsMarketplaces reports whether the verdict on one of the plugins depends
+// on where its marketplace comes from. The caller then lists the marketplaces
+// and passes them to SetMarketplaces.
+func (m *Matrix) NeedsMarketplaces(plugins []string) bool {
+	return slices.ContainsFunc(plugins, func(id string) bool {
+		_, mkt := claude.SplitID(id)
+		return m.pol.needsSource(mkt)
+	})
+}
+
+// SetMarketplaces gives the matrix the marketplaces that claude lists. When
+// err is not nil the sources stay unknown.
+func (m *Matrix) SetMarketplaces(list []claude.Marketplace, err error) {
+	m.sources = nil
+	if err != nil {
+		m.sourceWhy = "ccshelf could not list the marketplaces: " + err.Error()
+		return
+	}
+	m.sourceWhy = "claude does not list this marketplace exactly once, so its source is not known"
+	m.sources = map[string]MarketplaceSource{}
+	count := map[string]int{}
+	for _, x := range list {
+		count[x.Name]++
+		m.sources[x.Name] = listedSource(x)
+	}
+	for name, n := range count {
+		if n > 1 {
+			delete(m.sources, name)
+		}
+	}
+}
+
+// marketplaceVerdicts judges the marketplaces of the plugins, sorted by name.
+// The source that claude lists wins over the one that managed
+// extraKnownMarketplaces declares.
+func (m *Matrix) marketplaceVerdicts(plugins []string) (blocked, unknown []Verdict) {
+	byMarket := map[string][]string{}
+	var order []string
+	for _, id := range plugins {
+		_, mkt := claude.SplitID(id)
+		if byMarket[mkt] == nil {
+			order = append(order, mkt)
+		}
+		byMarket[mkt] = append(byMarket[mkt], id)
+	}
+	sort.Strings(order)
+	for _, name := range order {
+		var src *MarketplaceSource
+		if s, ok := m.sources[name]; ok {
+			src = &s
+		} else if s, ok := m.pol.ExtraKnownMarketplaces[name]; ok {
+			src = &s
+		}
+		state, why := m.pol.judgeMarketplace(name, src, m.sourceWhy)
+		v := Verdict{Name: name, Plugins: byMarket[name], Reason: why}
+		switch state {
+		case Blocked:
+			blocked = append(blocked, v)
+		case Unknown:
+			unknown = append(unknown, v)
+		}
+	}
+	return blocked, unknown
+}
+
+// serverVerdicts judges the MCP servers that a profile adds.
+func (m *Matrix) serverVerdicts(servers []MCPServer) (blocked, unknown []Verdict) {
+	for _, s := range servers {
+		state, why := m.pol.judgeServer(s)
+		switch state {
+		case Blocked:
+			blocked = append(blocked, Verdict{Name: s.Name, Reason: why})
+		case Unknown:
+			unknown = append(unknown, Verdict{Name: s.Name, Reason: why})
+		}
+	}
+	return blocked, unknown
+}
+
 // blockedOf returns the ids that policy force-disables, sorted. A plugin that
 // Claude Code reports as required by the org is not blocked.
 func (m *Matrix) blockedOf(ids []string) []string {
@@ -281,6 +367,31 @@ type Needs struct {
 	DenyMCPServers         bool
 	// Plugins lists the plugin ids the profile includes.
 	Plugins []string
+	// MCPServers lists the servers that --mcp-config adds.
+	MCPServers []MCPServer
+}
+
+// Verdict is one MCP server or marketplace that policy blocks or may block.
+type Verdict struct {
+	Name string
+	// Plugins lists the needed plugins of a marketplace.
+	Plugins []string
+	Reason  string
+}
+
+func (v Verdict) String() string {
+	if len(v.Plugins) > 0 {
+		return fmt.Sprintf("%s for %s (%s)", v.Name, strings.Join(v.Plugins, ", "), v.Reason)
+	}
+	return fmt.Sprintf("%s (%s)", v.Name, v.Reason)
+}
+
+func joinVerdicts(vs []Verdict) string {
+	out := make([]string, len(vs))
+	for i, v := range vs {
+		out[i] = v.String()
+	}
+	return strings.Join(out, "; ")
 }
 
 // Applied is what the launcher may do. A field is true only when the profile
@@ -303,22 +414,48 @@ type Applied struct {
 	Locked []string
 	// BlockedPlugins lists the needed plugins that policy turns off, sorted.
 	BlockedPlugins []string
+	// BlockedMarketplaces and BlockedServers list what policy keeps from
+	// loading. The Unknown lists hold what ccshelf cannot decide.
+	BlockedMarketplaces, UnknownMarketplaces []Verdict
+	BlockedServers, UnknownServers           []Verdict
+}
+
+// PluginsOff lists the needed plugins that policy keeps off, by id or by
+// marketplace.
+func (a *Applied) PluginsOff() []string {
+	out := slices.Clone(a.BlockedPlugins)
+	for _, v := range a.BlockedMarketplaces {
+		out = append(out, v.Plugins...)
+	}
+	return out
 }
 
 // BlockedError is returned by Plan when on_blocked is "fail" and a needed
-// feature or plugin is blocked. It maps to exit code 3.
+// feature, plugin, marketplace or MCP server is blocked. It maps to exit code 3.
 type BlockedError struct {
-	// Feature is the blocked feature, or "" when plugins are blocked.
+	// Feature is the blocked feature, or "" when something else is blocked.
 	Feature FeatureID
 	// Plugins are the blocked plugin ids.
 	Plugins []string
-	Reason  string
+	// Marketplaces and Servers are the blocked marketplaces and MCP servers.
+	Marketplaces, Servers []Verdict
+	Reason                string
 }
 
 // Error implements error.
 func (e *BlockedError) Error() string {
 	if len(e.Plugins) > 0 {
 		return fmt.Sprintf("managed policy blocks plugins of the profile: %s (%s)", strings.Join(e.Plugins, ", "), e.Reason)
+	}
+	var parts []string
+	if len(e.Marketplaces) > 0 {
+		parts = append(parts, "managed policy blocks marketplaces of the profile: "+joinVerdicts(e.Marketplaces))
+	}
+	if len(e.Servers) > 0 {
+		parts = append(parts, "managed policy blocks MCP servers of the profile: "+joinVerdicts(e.Servers))
+	}
+	if len(parts) > 0 {
+		return strings.Join(parts, ". ")
 	}
 	return fmt.Sprintf("feature %s is blocked by managed policy: %s", e.Feature, e.Reason)
 }
@@ -385,8 +522,25 @@ func (m *Matrix) Plan(need Needs, onBlocked string) (*Applied, error) {
 		}
 		a.Warnings = append(a.Warnings, fmt.Sprintf("managed policy blocks plugins of the profile, so they stay off: %s (%s)", strings.Join(a.BlockedPlugins, ", "), reason))
 	}
-	if a.ExtraMCPServers && len(m.mcpFilters) > 0 {
-		a.Warnings = append(a.Warnings, "managed "+strings.Join(m.mcpFilters, ", ")+" will filter the MCP servers this profile adds. Servers not admitted are not used")
+	a.BlockedMarketplaces, a.UnknownMarketplaces = m.marketplaceVerdicts(need.Plugins)
+	if a.ExtraMCPServers {
+		a.BlockedServers, a.UnknownServers = m.serverVerdicts(need.MCPServers)
+	}
+	if onBlocked == "fail" && len(a.BlockedMarketplaces)+len(a.BlockedServers) > 0 {
+		return nil, &BlockedError{Marketplaces: a.BlockedMarketplaces, Servers: a.BlockedServers}
+	}
+	for _, x := range []struct {
+		vs   []Verdict
+		text string
+	}{
+		{a.BlockedMarketplaces, "managed policy blocks marketplaces of the profile, so their plugins do not load: "},
+		{a.UnknownMarketplaces, "managed policy may block marketplaces of the profile (state unknown): "},
+		{a.BlockedServers, "managed policy blocks MCP servers of the profile, so they do not load: "},
+		{a.UnknownServers, "managed policy may block MCP servers of the profile (state unknown): "},
+	} {
+		if len(x.vs) > 0 {
+			a.Warnings = append(a.Warnings, x.text+joinVerdicts(x.vs))
+		}
 	}
 	if len(a.Locked) > 0 {
 		a.Warnings = append(a.Warnings, "always on by policy, cannot be masked: "+strings.Join(a.Locked, ", "))
