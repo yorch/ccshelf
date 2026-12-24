@@ -496,8 +496,15 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 			warn("%s", w)
 		}
 	}
+	for _, msg := range s.runSkillTypos(r) {
+		warn("%s", msg)
+	}
 	if len(res.Missing) > 0 {
-		advice, err := s.missingAdvice(ctx, bin, r, res.Missing)
+		ids := make([]string, 0, len(installed))
+		for _, p := range installed {
+			ids = append(ids, p.ID)
+		}
+		advice, err := s.missingAdvice(ctx, bin, r, ids, res.Missing)
 		if err != nil {
 			return nil, err
 		}
