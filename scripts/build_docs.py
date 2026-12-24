@@ -361,7 +361,8 @@ class Builder:
 
     def copy_label(self, code: str, cur: Page) -> str:
         """The name of a copy button: the first line of its code, and a number when the page has the name already."""
-        label = "Copy: " + clip(next((x.strip() for x in code.split("\n") if x.strip()), "code"), 60)
+        line = next((x.strip() for x in code.split("\n") if x.strip()), "code")
+        label = "Copy: " + (line if len(line) <= 60 else line[:60] + "...")
         cur.copy_labels[label] = n = cur.copy_labels.get(label, 0) + 1
         return label if n == 1 else "%s (%d)" % (label, n)
 

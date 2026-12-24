@@ -126,8 +126,10 @@
 }
 @media (max-width: 599px) {
   /* second row: the search box and the theme button share it, so the header is two rows, not three */
-  .docs-bar .dsearch { flex: 1 1 8rem; }
-  .dresults { left: 0; right: auto; width: 100%; }
+  .docs-bar .dsearch { flex: 1 1 8rem; position: static; } /* the results take the width of the header */
+  .docs-bar { position: relative; }
+  .dkey { display: none; }
+  .dresults { left: var(--gutter); right: var(--gutter); width: auto; }
 }
 @media (min-width: 900px) {
   .docs { display: grid; grid-template-columns: 14.5rem minmax(0, 1fr); column-gap: 40px; align-items: start; }
@@ -150,7 +152,7 @@
 /* A contrast theme shows transparent borders, so only the current page may have the marked one. */
 @media (forced-colors: active) {
   .docnav li a { border-left-color: Canvas; }
-  .docnav li a[aria-current="page"] { border-left-color: Highlight; border-left-width: 6px; }
+  .docnav li a[aria-current="page"] { border-left-color: CanvasText; border-left-width: 6px; }
 }
 @media print {
   .docnav, .toc, .pager, .navbtn, .anchor { display: none; }
