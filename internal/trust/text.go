@@ -3,7 +3,9 @@ package trust
 import (
 	"fmt"
 	"io"
+	"regexp"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/yorch/ccshelf/internal/ui"
@@ -11,10 +13,54 @@ import (
 
 // clean makes s safe to print on one line: control characters (including
 // ESC, CR, backspace and the C1 range), invisible and bidirectional formatting
-// characters, line separators and invalid UTF-8 become U+FFFD. It never
-// shortens the text: a long value is wrapped by the review, not cut, because
-// what is hidden cannot be reviewed.
-func clean(s string) string { return ui.SanitizeLine(s) }
+// characters, line separators and invalid UTF-8 become U+FFFD. So do the
+// characters that look like a plain space but are another character, because
+// they can hide a message. It never shortens the text: a long value is wrapped
+// by the review, not cut, because what is hidden cannot be reviewed.
+func clean(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r != ' ' && unicode.Is(unicode.Zs, r), r == '\u2800', r == '\U0001D159':
+			return '\ufffd'
+		}
+		return r
+	}, ui.SanitizeLine(s))
+}
+
+// visibleSpace stands for a space that the reader must be able to count.
+const visibleSpace = "\u2423"
+
+var spaceRun = regexp.MustCompile(` {2,}`)
+
+// showRuns makes each space of a run of spaces visible. Otherwise a value could
+// use a run to move its own words to the place of a line of ccshelf.
+func showRuns(s string) string {
+	return spaceRun.ReplaceAllStringFunc(s, func(m string) string { return strings.Repeat(visibleSpace, len(m)) })
+}
+
+// NameText formats a name or path that a source chose (a file, an output
+// style, a protected server). A name of ordinary characters stays as it is.
+// Another one is quoted, with each space visible, so that it cannot look like
+// several words of ccshelf.
+func NameText(s string) string {
+	s = clean(s)
+	if s != "" && !strings.ContainsFunc(s, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune(`._/@:+-~\`, r)
+	}) {
+		return s
+	}
+	return `"` + strings.NewReplacer(`"`, `\"`, " ", visibleSpace).Replace(s) + `"`
+}
+
+// quoteText quotes free text of a source, so that the reader sees where it
+// ends. A value without a space or a quote stays as it is.
+func quoteText(s string) string {
+	s = clean(s)
+	if !strings.ContainsAny(s, ` "`) {
+		return s
+	}
+	return `"` + showRuns(strings.ReplaceAll(s, `"`, `\"`)) + `"`
+}
 
 // wrapWidth is the number of terminal columns the review uses at most.
 const wrapWidth = 78
@@ -38,6 +84,15 @@ func columnsOf(r rune) int {
 		return ui.DisplayWidth(string(r))
 	}
 	return 2
+}
+
+// columnsIn is the number of columns that s takes at most.
+func columnsIn(s string) int {
+	n := 0
+	for _, r := range s {
+		n += columnsOf(r)
+	}
+	return n
 }
 
 // wrapText splits s into lines of at most width columns, preferring spaces and
@@ -75,11 +130,25 @@ func wrapText(s string, width int) []string {
 
 // WriteItem writes one item for a terminal of the given number of columns (0
 // when unknown). The first line starts with first, and the others with the same
-// number of spaces, so untrusted text never starts a line. It sanitizes text.
+// number of spaces, so untrusted text never starts a line. It sanitizes text
+// and makes runs of spaces visible. When first leaves little room, it
+// is wrapped too, and the text starts on the next line.
 func WriteItem(w io.Writer, terminal int, first, text string) {
+	width := lineWidth(terminal)
 	lead := utf8.RuneCountInString(first)
+	if body := strings.TrimLeft(first, " "); width-lead < 24 && strings.TrimSpace(body) != "" {
+		indent := strings.Repeat(" ", lead-utf8.RuneCountInString(body))
+		for i, line := range wrapText(strings.TrimRight(body, " "), max(width-len(indent)-2, 10)) {
+			if i > 0 {
+				line = "  " + line
+			}
+			_, _ = fmt.Fprintf(w, "%s%s\n", indent, line)
+		}
+		first = indent + "  "
+		lead = len(first)
+	}
 	pad := strings.Repeat(" ", lead)
-	for i, line := range wrapText(clean(text), max(lineWidth(terminal)-lead, 10)) {
+	for i, line := range wrapText(showRuns(clean(text)), max(width-lead, 10)) {
 		lead := pad
 		if i == 0 {
 			lead = first

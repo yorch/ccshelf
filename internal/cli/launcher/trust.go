@@ -121,7 +121,7 @@ func (l *launcher) trustProfile(ctx context.Context, cc *clicore.Context, name, 
 			"project profiles need: ccshelf trust --project (then trust the profile)"))
 	}
 	fmt.Fprintf(cc.Streams.Out, "Profile %s needs trust (%s). Closure: %s\n", ui.Sanitize(r.Name), v.State, v.Hash)
-	s.review(ctx, cc.Streams.Out, v, full)
+	recap := s.review(ctx, cc.Streams.Out, v, full)
 	if accept != "" {
 		if err := store.Accept(r, accept); err != nil {
 			if errors.Is(err, trust.ErrHashMismatch) {
@@ -136,6 +136,7 @@ func (l *launcher) trustProfile(ctx context.Context, cc *clicore.Context, name, 
 	if !canPrompt(cc) {
 		return ui.Usage(ui.MissingFlags("review the closure above, then name what you accept", "--accept "+v.Hash))
 	}
+	recap()
 	ok, err := ui.ConfirmRisky(ctx, cc.Prompt, fmt.Sprintf("Trust profile %s as shown?", ui.Sanitize(name)))
 	if err != nil {
 		return err

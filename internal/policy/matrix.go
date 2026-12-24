@@ -292,6 +292,23 @@ func (m *Matrix) SetMarketplaces(list []claude.Marketplace, err error) {
 	}
 }
 
+// PluginState says whether managed policy lets an installed plugin load: Blocked
+// when policy turns it off or blocks its marketplace. SetMarketplaces must come
+// first when NeedsMarketplaces reports true for the plugin.
+func (m *Matrix) PluginState(id string) (state State, reason string) {
+	if len(m.blockedOf([]string{id})) > 0 {
+		return Blocked, "managed enabledPlugins turns it off"
+	}
+	blocked, unknown := m.marketplaceVerdicts([]string{id})
+	switch {
+	case len(blocked) > 0:
+		return Blocked, "marketplace " + blocked[0].Name + ": " + blocked[0].Reason
+	case len(unknown) > 0:
+		return Unknown, "marketplace " + unknown[0].Name + ": " + unknown[0].Reason
+	}
+	return Available, ""
+}
+
 // marketplaceVerdicts judges the marketplaces of the plugins, sorted by name.
 // The source that claude lists wins over the one that managed
 // extraKnownMarketplaces declares.

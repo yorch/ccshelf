@@ -76,6 +76,7 @@ func TestJudgeServer(t *testing.T) {
 		{"deny wins over allow", `{` + lock + `"allowedMcpServers":[{"serverName":"pager"}],"deniedMcpServers":[{"serverName":"pager"}]}`, remote, Blocked},
 		{"empty deny list", `{"deniedMcpServers":[]}`, remote, Available},
 		{"allow name", `{` + lock + `"allowedMcpServers":[{"serverName":"pager"}]}`, remote, Available},
+		{"allow name with a dot", `{` + lock + `"allowedMcpServers":[{"serverName":"pager.v2"}]}`, MCPServer{Name: "pager.v2", URL: remote.URL}, Unknown},
 		{"locked allow list without it", `{` + lock + `"allowedMcpServers":[{"serverName":"other"}]}`, remote, Blocked},
 		{"locked empty allow list", `{` + lock + `"allowedMcpServers":[]}`, remote, Blocked},
 		{"lock without a list blocks nothing", `{"allowManagedMcpServersOnly":true}`, remote, Available},

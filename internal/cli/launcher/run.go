@@ -342,9 +342,15 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 	// because a project must not add or shadow a marketplace (SR3).
 	var markets []claude.Marketplace
 	var marketsErr error
-	listed := matrix.NeedsMarketplaces(m.Plugins.Include)
+	judged := slices.Clone(m.Plugins.Include)
+	for _, p := range installed {
+		if slices.Contains(s.protectedPlugins, p.ID) {
+			judged = append(judged, p.ID)
+		}
+	}
+	listed := matrix.NeedsMarketplaces(judged)
 	if listed {
-		markets, marketsErr = claude.ListMarketplaces(ctx, bin, cdir, s.env)
+		markets, marketsErr = s.listMarketplaces(ctx, bin)
 		if cerr := ctx.Err(); cerr != nil {
 			return nil, fmt.Errorf("listing marketplaces: %w", cerr)
 		}
@@ -489,7 +495,14 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 		}
 	}
 	for _, id := range res.Protected {
-		warn("plugin %s is protected and stays enabled", id)
+		switch state, why := matrix.PluginState(id); state {
+		case policy.Blocked:
+			warn("plugin %s is protected, so the profile does not turn it off. But managed policy blocks it, so it does not load (%s)", id, why)
+		case policy.Unknown:
+			warn("plugin %s is protected, so the profile does not turn it off. Managed policy may block it (%s)", id, why)
+		default:
+			warn("plugin %s is protected and stays enabled", id)
+		}
 	}
 	if len(res.Locked) > 0 {
 		warn("plugins required by policy stay enabled and cannot be masked: %s", strings.Join(res.Locked, ", "))
@@ -639,7 +652,7 @@ func (s *session) settleTrust(ctx context.Context, r *profile.Resolved) error {
 		return ui.TrustRequired(withHint(needs, "%s", accept))
 	}
 	fmt.Fprintf(cc.Streams.Err, "Profile %s needs trust (closure %s):\n", ui.Sanitize(r.Name), v.Hash)
-	s.review(ctx, cc.Streams.Err, v, false)
+	s.review(ctx, cc.Streams.Err, v, false)()
 	ok, err := ui.ConfirmRisky(ctx, cc.Prompt, fmt.Sprintf("Trust profile %s as shown?", ui.Sanitize(r.Name)))
 	if err != nil {
 		return err

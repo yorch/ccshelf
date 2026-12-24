@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -9,9 +10,11 @@ import (
 // Sanitize makes text safe to print on a terminal: control characters
 // (including ESC, so ANSI escape sequences, and CR), invisible and
 // formatting characters (zero-width space and joiners, the Arabic letter mark,
-// BOM, word joiner, soft hyphen, bidirectional controls, the tag block
-// U+E0000 to U+E007F), line and paragraph separators and invalid UTF-8 are
-// replaced by U+FFFD, except newline and tab, which are kept. Text that
+// BOM, word joiner, soft hyphen, bidirectional controls, variation selectors,
+// Hangul fillers, the tag block and the other default-ignorable characters),
+// line and paragraph separators and invalid UTF-8 are replaced by U+FFFD,
+// except newline and tab, which are kept. One U+FE0F directly after an emoji
+// is kept too. Text that
 // comes from profiles, catalogs or other repositories must pass through
 // Sanitize (or SanitizeLine) before it reaches the terminal.
 //
@@ -29,40 +32,99 @@ func SanitizeLine(s string) string { return sanitize(s, true) }
 // invisible or formatting characters, or invalid UTF-8. Code that must refuse
 // such values instead of cleaning them (paths, executable names) uses it.
 func HasControl(s string) bool {
-	return !utf8.ValidString(s) || strings.ContainsFunc(s, func(r rune) bool {
-		return needsSanitizing(r) || r == '\n' || r == '\t'
+	_, found := firstUnsafe(s, true)
+	return found || !utf8.ValidString(s)
+}
+
+// EscapeLine is SanitizeLine for a reader who must see which character is
+// there: it writes each replaced character as \uXXXX or \UXXXXXXXX. A tab
+// becomes a space.
+func EscapeLine(s string) string {
+	return replaceUnsafe(s, true, func(r rune) string {
+		switch {
+		case r == '\t':
+			return " "
+		case r > 0xffff:
+			return fmt.Sprintf("\\U%08x", r)
+		}
+		return fmt.Sprintf("\\u%04x", r)
 	})
 }
 
 func sanitize(s string, oneLine bool) string {
-	needs := needsSanitizing
-	if oneLine {
-		needs = func(r rune) bool { return needsSanitizing(r) || r == '\n' || r == '\t' }
-	}
-	if !strings.ContainsFunc(s, needs) && utf8.ValidString(s) {
+	return replaceUnsafe(s, oneLine, func(r rune) string {
+		if r == '\t' {
+			return " "
+		}
+		return "\ufffd"
+	})
+}
+
+// replaceUnsafe replaces each unsafe character of s, and with oneLine also
+// newline and tab. Invalid UTF-8 becomes U+FFFD.
+func replaceUnsafe(s string, oneLine bool, with func(rune) string) string {
+	s = strings.ToValidUTF8(s, "\ufffd")
+	if _, found := firstUnsafe(s, oneLine); !found {
 		return s
 	}
 	var b strings.Builder
 	b.Grow(len(s))
-	for _, r := range strings.ToValidUTF8(s, "\ufffd") {
-		switch {
-		case oneLine && r == '\t':
-			b.WriteByte(' ')
-		case needs(r):
-			b.WriteRune('\ufffd')
-		default:
+	prev := rune(0)
+	for i, r := range s {
+		if unsafeAt(prev, r, s[i:], oneLine) {
+			b.WriteString(with(r))
+		} else {
 			b.WriteRune(r)
 		}
+		prev = r
 	}
 	return b.String()
 }
 
+func firstUnsafe(s string, oneLine bool) (rune, bool) {
+	prev := rune(0)
+	for i, r := range s {
+		if unsafeAt(prev, r, s[i:], oneLine) {
+			return r, true
+		}
+		prev = r
+	}
+	return 0, false
+}
+
+// unsafeAt judges r, which comes after prev and starts rest.
+func unsafeAt(prev, r rune, rest string, oneLine bool) bool {
+	if r == '\n' || r == '\t' {
+		return oneLine
+	}
+	if r == emojiStyle {
+		return !unicode.Is(emojiBase, prev) && !isKeycap(prev, rest)
+	}
+	return needsSanitizing(r)
+}
+
+// emojiStyle is the variation selector that asks for the color form of the
+// symbol before it. It is common in normal text, so it is kept, but only one
+// and only after such a symbol: anywhere else it can hide a message.
+const emojiStyle = '\uFE0F'
+
+// isKeycap reports whether U+FE0F at the start of rest is part of a keycap
+// emoji: a digit, "#" or "*", U+FE0F, U+20E3.
+func isKeycap(prev rune, rest string) bool {
+	return (prev >= '0' && prev <= '9' || prev == '#' || prev == '*') && strings.HasPrefix(rest, "\uFE0F\u20E3")
+}
+
+// needsSanitizing covers the control characters and every character that a
+// terminal does not show: the format characters, the variation selectors and
+// the rest of Default_Ignorable_Code_Point (Hangul fillers, the combining
+// grapheme joiner, reserved ranges). A model reads them, and a person does
+// not see them.
 func needsSanitizing(r rune) bool {
 	if r == '\n' || r == '\t' {
 		return false
 	}
-	return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == '\u2028' || r == '\u2029' ||
-		(r >= 0xE0000 && r <= 0xE007F)
+	return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' ||
+		unicode.In(r, unicode.Cf, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point)
 }
 
 // runeWidth returns the number of terminal columns r occupies: 0 for

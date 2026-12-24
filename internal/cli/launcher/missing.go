@@ -22,21 +22,22 @@ const rootMarketplaceFile = ".claude-plugin/marketplace.json"
 
 // listMarketplaces lists the marketplaces that the user added, once per
 // invocation. It runs in the cache directory, not the project, so a project
-// cannot add or shadow a marketplace (SR3).
+// cannot add or shadow a marketplace (SR3). It keeps a failure too, so that a
+// claude that hangs costs one timeout. Only a canceled command is not kept.
 func (s *session) listMarketplaces(ctx context.Context, bin string) ([]claude.Marketplace, error) {
 	if s.marketplacesListed {
-		return s.marketplaces, nil
+		return s.marketplaces, s.marketplacesErr
 	}
 	dir, err := cache.Dir()
 	if err != nil {
 		return nil, err
 	}
 	list, err := claude.ListMarketplaces(ctx, bin, dir, s.env)
-	if err != nil {
+	if ctx.Err() != nil {
 		return nil, err
 	}
-	s.marketplaces, s.marketplacesListed = list, true
-	return list, nil
+	s.marketplaces, s.marketplacesErr, s.marketplacesListed = list, err, true
+	return list, err
 }
 
 // missingAdvice returns one message per marketplace for the plugins of the

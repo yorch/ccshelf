@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/yorch/ccshelf/internal/ui"
 )
 
 func TestLsRefreshShowsAMovedRef(t *testing.T) {
@@ -20,6 +22,15 @@ func TestLsRefreshShowsAMovedRef(t *testing.T) {
 			t.Errorf("lacks %q:\n%s", want, h.errb)
 		}
 	}
+	h.mustRun("--config", h.configFile(), "ls", "--refresh")
+	word, err := ui.QuotePOSIX(h.configFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "ccshelf --config " + word + " trust <profile>"; !strings.Contains(h.errb.String(), want) {
+		t.Errorf("lacks %q:\n%s", want, h.errb)
+	}
+	h.g.ConfigPath = ""
 	h.mustRun("ls", "--refresh", "--json")
 	var doc struct {
 		Data []lsRow `json:"data"`

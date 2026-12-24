@@ -1,6 +1,7 @@
 package trust
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"runtime"
@@ -53,20 +54,10 @@ func (v Verdict) Describe(w io.Writer) { v.Review(w, ReviewOptions{}) }
 // secret values, and never cuts a text without saying so. All text from a
 // source is untrusted: it is sanitized, and file text is quoted line by line.
 func (v Verdict) Review(w io.Writer, o ReviewOptions) {
-	if o.GOOS == "" {
-		o.GOOS = runtime.GOOS
-	}
-	r := &review{w: w, o: o, v: v}
+	r := newReview(v, w, o)
 	r.header()
 	if v.State == Trusted {
 		return
-	}
-	for _, c := range v.Changes {
-		if c.TrustedAs != "" && !o.Full {
-			r.inherited = append(r.inherited, c)
-			continue
-		}
-		r.shown = append(r.shown, c)
 	}
 	r.trustedParents()
 	if len(r.shown) == 0 {
@@ -76,8 +67,121 @@ func (v Verdict) Review(w io.Writer, o ReviewOptions) {
 	r.details()
 	if r.cut {
 		r.p("")
-		r.p("Some text above is cut. Read the rest before you answer.")
+		r.item("", "Some text above is cut. Read the rest before you answer.")
 	}
+}
+
+func newReview(v Verdict, w io.Writer, o ReviewOptions) *review {
+	if o.GOOS == "" {
+		o.GOOS = runtime.GOOS
+	}
+	r := &review{w: w, o: o, v: v}
+	for _, c := range v.Changes {
+		if c.TrustedAs != "" && !o.Full {
+			r.inherited = append(r.inherited, c)
+			continue
+		}
+		r.shown = append(r.shown, c)
+	}
+	return r
+}
+
+// maxRecapRows is how many rows the recap uses at most for the programs.
+const maxRecapRows = 3
+
+// Recap writes a few lines for the place directly before the question, because
+// a long review moves its summary off the screen. It names each program that
+// runs on this machine, or only their number when they do not fit, and then
+// says that the review above lists them.
+func (v Verdict) Recap(w io.Writer, o ReviewOptions) {
+	r := newReview(v, w, o)
+	if v.State == Trusted || len(r.shown) == 0 {
+		return
+	}
+	run, connect := r.servers()
+	r.p("")
+	r.p("In short:")
+	var programs bytes.Buffer
+	list := *r
+	list.w = &programs
+	removed, known := 0, true
+	for _, c := range run {
+		if c.Kind == Removed {
+			removed++
+			continue
+		}
+		now, _ := r.server(c)
+		if now == nil {
+			known = false
+			continue
+		}
+		state := ""
+		if !r.fresh() {
+			state = " (" + string(c.Kind) + ")"
+		}
+		list.item("  Runs "+clean(c.Item.Name)+state+": ", serverHere(now, r.o.GOOS))
+	}
+	counts := ""
+	if len(run) == 0 || !known || bytes.Count(programs.Bytes(), []byte("\n")) > maxRecapRows {
+		listed := ""
+		if len(run) > 0 {
+			listed = " (listed above)"
+		}
+		r.item("  ", "Programs that run on this machine: "+r.count(run)+listed)
+	} else {
+		_, _ = w.Write(programs.Bytes())
+		if removed > 0 {
+			counts = fmt.Sprintf("Programs removed: %d. ", removed)
+		}
+	}
+	if len(connect) > 0 {
+		counts += "Remote MCP servers: " + r.count(connect) + ". "
+	}
+	set, read := r.environmentNames()
+	env := map[string]bool{}
+	for _, n := range append(set, read...) {
+		env[n] = true
+	}
+	variables := fmt.Sprint(len(env))
+	if len(env) == 0 {
+		variables = r.count(nil)
+	} else if !r.fresh() {
+		variables += " changed"
+	}
+	r.item("  ", counts+"Plugins: "+r.count(r.byKind(profile.ItemPlugin))+". Texts for the model: "+r.count(r.textChanges())+
+		". Environment variables: "+variables+".")
+	if m := r.modelText(); m != "" {
+		r.item("  ", m)
+	}
+}
+
+// modelText names the model and effort that the profile sets, or for an update
+// the ones that changed.
+func (r *review) modelText() string {
+	var out []string
+	add := func(label, value string) {
+		if text := label + ": " + value; value != "" && !slices.Contains(out, text) {
+			out = append(out, text)
+		}
+	}
+	if r.fresh() {
+		if r.v.now != nil {
+			add("Model", clean(r.v.now.Merged.Session.Model))
+			add("Effort", clean(r.v.now.Merged.Session.Effort))
+		}
+		return strings.Join(out, ". ")
+	}
+	for _, c := range r.byKind(profile.ItemProfileControls, profile.ItemProfile) {
+		for _, f := range r.fields(c) {
+			if v, ok := strings.CutPrefix(f, "session.model: "); ok {
+				add("Model", clean(v))
+			}
+			if v, ok := strings.CutPrefix(f, "session.effort: "); ok {
+				add("Effort", clean(v))
+			}
+		}
+	}
+	return strings.Join(out, ". ")
 }
 
 type review struct {
@@ -102,11 +206,11 @@ func (r *review) header() {
 	moved := false
 	switch v.State {
 	case Trusted:
-		r.p("Profile %q is trusted.", name)
+		r.item("", fmt.Sprintf("Profile %q is trusted.", name))
 	case New:
-		r.p("Profile %q has not been trusted yet.", name)
+		r.item("", fmt.Sprintf("Profile %q has not been trusted yet.", name))
 	case Changed:
-		r.p("Profile %q changed since you last trusted it.", name)
+		r.item("", fmt.Sprintf("Profile %q changed since you last trusted it.", name))
 	case TagMoved:
 		moved = true
 		to, from := clean(short(v.NewCommit)), clean(short(v.OldCommit))
@@ -118,7 +222,7 @@ func (r *review) header() {
 			r.item("", fmt.Sprintf("Profile %q: the ref %q now points to commit %s (you trusted %s).", name, clean(v.Ref), to, from))
 		}
 	case ProjectUntrusted:
-		r.p("Profile %q comes from a project folder that has not been trusted.", name)
+		r.item("", fmt.Sprintf("Profile %q comes from a project folder that has not been trusted.", name))
 	}
 	if moved {
 		r.item("Source: ", clean(v.MovedSource))
@@ -157,7 +261,7 @@ func (r *review) trustedParents() {
 	n := map[string][]string{}
 	for _, c := range r.inherited {
 		if !isHeader(c) {
-			n[c.Item.Kind] = append(n[c.Item.Kind], clean(c.Item.Name))
+			n[c.Item.Kind] = append(n[c.Item.Kind], c.name())
 		}
 	}
 	var parts []string
@@ -280,8 +384,9 @@ func serverHere(m *profile.MCPServer, goos string) string {
 
 const noOldServer = "not available. The lockfile does not store it, and the trusted version is not in the cache"
 
-func (r *review) programs() {
-	var run, connect []Change
+// servers splits the MCP server changes: those that run a program on this
+// machine, and those that connect to an address.
+func (r *review) servers() (run, connect []Change) {
 	for _, c := range r.byKind(profile.ItemRegistry) {
 		now, old := r.server(c)
 		if now == nil {
@@ -293,16 +398,50 @@ func (r *review) programs() {
 			connect = append(connect, c)
 		}
 	}
-	r.p("  Programs that run on this machine: %s", r.count(run))
+	return run, connect
+}
+
+func (r *review) programs() {
+	run, connect := r.servers()
+	r.item("  ", "Programs that run on this machine: "+r.count(run))
 	for _, c := range run {
 		r.serverSummary(c)
 	}
 	if len(connect) > 0 {
-		r.p("  Remote MCP servers that the session connects to: %s", r.count(connect))
+		r.item("  ", "Remote MCP servers that the session connects to: "+r.count(connect))
 		for _, c := range connect {
 			r.serverSummary(c)
 		}
 	}
+}
+
+// sameHere reports whether two definitions do the same on goos. It compares
+// every field, not the shown text: a server that reads another variable gets
+// another secret.
+func sameHere(a, b *profile.MCPServer, goos string) bool {
+	norm := func(m *profile.MCPServer) profile.MCPServer {
+		e := m.ForOS(goos)
+		e.EnvRefs = sortedRefs(m)
+		return e
+	}
+	x, y := norm(a), norm(b)
+	return x.Type == y.Type && x.Command == y.Command && x.URL == y.URL &&
+		slices.Equal(x.Args, y.Args) && slices.Equal(x.EnvRefs, y.EnvRefs)
+}
+
+func sortedRefs(m *profile.MCPServer) []string {
+	n := slices.Clone(m.EnvRefs)
+	sort.Strings(n)
+	return slices.Compact(n)
+}
+
+// newRefs returns the variables that now reads and old does not. An unknown
+// old definition counts as one that reads none.
+func newRefs(now, old *profile.MCPServer) []string {
+	if now == nil {
+		return nil
+	}
+	return slices.DeleteFunc(sortedRefs(now), func(n string) bool { return old != nil && slices.Contains(old.EnvRefs, n) })
 }
 
 func (r *review) serverSummary(c Change) {
@@ -313,23 +452,37 @@ func (r *review) serverSummary(c Change) {
 	case c.Kind == Removed && old != nil:
 		r.item("    "+name+" (removed): ", text(old))
 	case c.Kind == Removed:
-		r.p("    %s (removed)", name)
+		r.item("    ", name+" (removed)")
 	case now == nil:
-		r.p("    %s: the command is not known", name)
+		r.item("    ", name+": the command is not known")
 	case c.Kind == Added && r.fresh():
 		r.item("    "+name+": ", text(now))
 	case c.Kind == Added:
 		r.item("    "+name+" (added): ", text(now))
-	case old != nil && text(old) == text(now):
+	case old != nil && sameHere(old, now, r.o.GOOS):
 		r.item("    "+name+" (changed, same on this machine): ", text(now))
+	case old != nil && text(old) == text(now):
+		r.item("    "+name+" (changed): ", text(now))
+		if refs := newRefs(now, old); len(refs) > 0 {
+			r.item("      ", "now also reads environment variables: "+clean(strings.Join(refs, ", ")))
+		} else {
+			r.item("      ", "the command or address looks the same, but the definition is not (see the details)")
+		}
 	default:
-		r.p("    %s (changed)", name)
+		r.item("    ", name+" (changed)")
 		if old != nil {
 			r.item("      was: ", text(old))
 		} else {
 			r.item("      was: ", noOldServer)
 		}
 		r.item("      now: ", text(now))
+		if refs := newRefs(now, old); len(refs) > 0 {
+			what := "now also reads environment variables: "
+			if old == nil {
+				what = "now reads environment variables: "
+			}
+			r.item("      ", what+clean(strings.Join(refs, ", ")))
+		}
 	}
 }
 
@@ -392,7 +545,7 @@ func (r *review) texts() {
 		}
 		return
 	}
-	r.p("  Texts for the model (shown below): %s", r.count(cs))
+	r.item("  ", "Texts for the model (shown below): "+r.count(cs))
 	for _, c := range cs {
 		r.item("    ", r.textTitle(c))
 	}
@@ -403,9 +556,9 @@ func (r *review) textTitle(c Change) string {
 	if c.Kind == Added {
 		if old, ok := r.movedFrom(c); ok {
 			if old.Digest == c.New {
-				return fmt.Sprintf("instructions file %s moved from position %s, same text", clean(c.Item.Name), clean(old.Name[:2]))
+				return fmt.Sprintf("instructions file %s moved from position %s, same text", c.name(), clean(old.Name[:2]))
 			}
-			return fmt.Sprintf("instructions file %s changed and moved from position %s", clean(c.Item.Name), clean(old.Name[:2]))
+			return fmt.Sprintf("instructions file %s changed and moved from position %s", c.name(), clean(old.Name[:2]))
 		}
 		if r.fresh() {
 			what := "system prompt file "
@@ -413,7 +566,7 @@ func (r *review) textTitle(c Change) string {
 				what = "instructions file "
 			}
 			lines, _ := splitLines(r.newText(c))
-			return what + clean(c.Item.Name) + " (" + plural(len(lines), "line", "lines") + ")"
+			return what + c.name() + " (" + plural(len(lines), "line", "lines") + ")"
 		}
 	}
 	return c.describe()
@@ -433,34 +586,51 @@ func (r *review) movedFrom(c Change) (profile.ClosureItem, bool) {
 	return profile.ClosureItem{}, false
 }
 
-func (r *review) environment() {
-	seen := map[string]bool{}
-	var names []string
+// environmentNames returns the variables that the shown profiles set (for an
+// update, the ones that changed) and the ones that the shown MCP servers read
+// (for an update, only what is new).
+func (r *review) environmentNames() (set, read []string) {
 	for _, c := range r.byKind(profile.ItemProfileControls) {
 		oldEnv, _ := decodeControls(c.oldText)["session.env"].(map[string]any)
 		newEnv, _ := decodeControls(c.newText)["session.env"].(map[string]any)
 		for n, val := range newEnv {
 			if o, had := oldEnv[n]; !had || o != val {
-				seen[n] = true
+				set = append(set, clean(n))
 			}
 		}
 		for n := range oldEnv {
 			if _, has := newEnv[n]; !has {
-				seen[n] = true
+				set = append(set, clean(n))
 			}
 		}
 	}
-	for n := range seen {
-		names = append(names, clean(n))
+	for _, c := range r.byKind(profile.ItemRegistry) {
+		now, old := r.server(c)
+		for _, n := range newRefs(now, old) {
+			read = append(read, clean(n))
+		}
 	}
-	sort.Strings(names)
+	sort.Strings(set)
+	sort.Strings(read)
+	return slices.Compact(set), slices.Compact(read)
+}
+
+func (r *review) environment() {
+	set, read := r.environmentNames()
+	list := func(names []string) string { return fmt.Sprintf("%d (%s)", len(names), strings.Join(names, ", ")) }
 	switch {
-	case len(names) == 0 && r.fresh():
-		r.p("  Environment variables: %s", r.count(nil))
-	case len(names) > 0 && r.fresh():
-		r.item("  Environment variables: ", fmt.Sprintf("%d (%s)", len(names), strings.Join(names, ", ")))
-	case len(names) > 0:
-		r.item("  Environment variables changed: ", fmt.Sprintf("%d (%s)", len(names), strings.Join(names, ", ")))
+	case len(set) == 0 && r.fresh():
+		r.item("  ", "Environment variables that the profile sets: "+r.count(nil))
+	case len(set) > 0 && r.fresh():
+		r.item("  ", "Environment variables that the profile sets: "+list(set))
+	case len(set) > 0:
+		r.item("  ", "Environment variables of the profile that changed: "+list(set))
+	}
+	switch {
+	case len(read) > 0 && r.fresh():
+		r.item("  ", "Environment variables that MCP servers read: "+list(read))
+	case len(read) > 0:
+		r.item("  ", "Environment variables that MCP servers now read: "+list(read))
 	}
 }
 
@@ -478,7 +648,7 @@ func (r *review) settings() {
 		}
 		n += len(r.byKind(ItemProtectPlugin, ItemProtectMCP))
 		if n > 0 {
-			r.p("  Settings and descriptions: %s (see the details)", plural(n, "change", "changes"))
+			r.item("  ", "Settings and descriptions: "+plural(n, "change", "changes")+" (see the details)")
 		}
 		return
 	}
@@ -521,7 +691,7 @@ func settingLines(m profile.Manifest) []string {
 	add(m.MCP.Strict != nil && *m.MCP.Strict, "loads only the MCP servers of the profile")
 	add(m.MCP.ClaudeAIConnectors == profile.ConnectorsNone, "turns off the claude.ai connectors")
 	add(m.Account != "", "uses the account %s", m.Account)
-	add(m.Session.OutputStyle != "", "sets the output style %s, which can change how the model works", m.Session.OutputStyle)
+	add(m.Session.OutputStyle != "", "sets the output style %s, which can change how the model works", NameText(m.Session.OutputStyle))
 	add(m.Policy.OnBlocked == profile.OnBlockedFail, "does not start when policy blocks a part of the profile")
 	return out
 }
@@ -537,9 +707,7 @@ func detailRank(kind string) int {
 
 func (r *review) details() {
 	if r.fresh() {
-		r.p("")
-		r.p("Details:")
-		r.section(r.shown)
+		r.section("Details:", r.shown)
 		return
 	}
 	var risky, other []Change
@@ -550,19 +718,27 @@ func (r *review) details() {
 			other = append(other, c)
 		}
 	}
-	if len(risky) > 0 {
-		r.p("")
-		r.p("Needs your review (these run code or change what the model is told):")
-		r.section(risky)
-	}
-	if len(other) > 0 {
-		r.p("")
-		r.p("Other changes:")
-		r.section(other)
-	}
+	r.section("Needs your review (these run code or change what the model is told):", risky)
+	r.section("Other changes:", other)
 }
 
-func (r *review) section(cs []Change) {
+// section prints the details of cs below title, or nothing when there are none:
+// a title without items looks like a fault.
+func (r *review) section(title string, cs []Change) {
+	w := r.w
+	var body bytes.Buffer
+	r.w = &body
+	r.sectionItems(cs)
+	r.w = w
+	if body.Len() == 0 {
+		return
+	}
+	r.p("")
+	r.item("", title)
+	_, _ = w.Write(body.Bytes())
+}
+
+func (r *review) sectionItems(cs []Change) {
 	cs = slices.Clone(cs)
 	sort.SliceStable(cs, func(i, j int) bool { return detailRank(cs[i].Item.Kind) < detailRank(cs[j].Item.Kind) })
 	texts := r.textChanges()
@@ -571,7 +747,10 @@ func (r *review) section(cs []Change) {
 		case profile.ItemRegistry:
 			r.serverDetail(c)
 		case profile.ItemPlugin:
-			// The summary lists every plugin.
+			// The summary of a first review lists every plugin.
+			if !r.fresh() {
+				r.item("  - ", c.describe())
+			}
 		case profile.ItemPrompt, profile.ItemInstruction:
 			if isHeader(c) {
 				if c.Kind != Removed {
@@ -604,16 +783,16 @@ func (r *review) serverDetail(c Change) {
 		r.item("  - ", c.describe())
 		r.item("      * ", "the earlier definition is "+noOldServer)
 	case c.Kind == Altered:
-		r.p("  - MCP server %s changed", name)
+		r.item("  - ", "MCP server "+name+" changed")
 		lines := serverDiff(*old, *now)
 		if len(lines) == 0 {
-			r.p("      * the definition changed, but no shown value did")
+			r.item("      * ", "the definition changed, but no shown value did")
 		}
 		for _, l := range lines {
 			r.item("      "+l[0], clean(l[1]))
 		}
 	case now.Windows != nil || now.MacOS != nil || now.Linux != nil || len(now.EnvRefs) > 0:
-		r.p("  - MCP server %s", name)
+		r.item("  - ", "MCP server "+name)
 		for _, l := range serverDiff(profile.MCPServer{Type: now.Type, Command: now.Command, Args: now.Args, URL: now.URL}, *now) {
 			r.item("      "+strings.Replace(l[0], " now: ", ": ", 1), clean(l[1]))
 		}
@@ -653,11 +832,7 @@ func serverDiff(a, b profile.MCPServer) [][2]string {
 	pair("command on linux", over(a.Linux), over(b.Linux))
 	pair("command on macos", over(a.MacOS), over(b.MacOS))
 	pair("command on windows", over(a.Windows), over(b.Windows))
-	env := func(m profile.MCPServer) string {
-		n := slices.Clone(m.EnvRefs)
-		sort.Strings(n)
-		return strings.Join(n, ", ")
-	}
+	env := func(m profile.MCPServer) string { return strings.Join(sortedRefs(&m), ", ") }
 	pair("reads environment variables", env(a), env(b))
 	return out
 }
@@ -742,7 +917,7 @@ func (r *review) textDetail(c Change) {
 	}
 	if !r.quoted {
 		r.quoted = true
-		r.p(`  File text has "|" at the start of each line.`)
+		r.item("  ", `File text has "|" at the start of each line.`)
 	}
 	r.item("  - ", title+":")
 	text := r.newText(c)
@@ -808,7 +983,7 @@ func (r *review) showDiff(c Change, old, text []byte) {
 		}
 	}
 	if aClosed != bClosed {
-		r.p("      The line end at the end of the file changed.")
+		r.item("      ", "The line end at the end of the file changed.")
 	}
 }
 
@@ -820,8 +995,12 @@ func (r *review) cutNote(c Change, text string) {
 		r.item("      ", "To see all of it, run: "+clean(r.o.FullCommand))
 	}
 	if f := r.textFile(c); f != "" {
-		// Not wrapped, so that the path can be copied.
-		r.p("      Full text: %s", clean(f))
+		line := "      Full text: " + quoteText(f)
+		if r.o.Width > 0 && columnsIn(line) < r.o.Width {
+			r.p("%s", line) // on one line, so that the path can be copied
+			return
+		}
+		r.item("      Full text: ", NameText(f))
 	}
 }
 
@@ -846,7 +1025,7 @@ func (r *review) fields(c Change) []string {
 		case profile.ItemRegistry:
 			repeated["mcp.servers: "+n+how] = true
 		case profile.ItemInstruction:
-			repeated["instructions.files: "+instrPath(n)+how] = true
+			repeated["instructions.files: "+quoteText(instrPath(n))+how] = true
 		}
 	}
 	var out []string
@@ -943,7 +1122,7 @@ func (r *review) protectDetail(c Change) {
 	if c.Item.Kind == ItemProtectMCP {
 		what = "MCP server"
 	}
-	name := clean(c.Item.Name)
+	name := c.name()
 	if c.Kind == Removed {
 		r.item("  - ", fmt.Sprintf("%s %s is no longer protected: a profile can now turn it off", what, name))
 		return
@@ -967,7 +1146,7 @@ func (r *review) sourceDetail(c Change, all []Change) {
 			continue
 		}
 		if c.Kind == Added && o.Kind == Removed {
-			r.item("  - ", fmt.Sprintf("source %s: commit %s -> %s", clean(b), clean(short(oc)), clean(short(commit))))
+			r.item("  - ", fmt.Sprintf("source %s: commit %s -> %s", NameText(b), clean(short(oc)), clean(short(commit))))
 			return
 		}
 		if c.Kind == Removed && o.Kind == Added {
@@ -975,9 +1154,9 @@ func (r *review) sourceDetail(c Change, all []Change) {
 		}
 	}
 	if r.fresh() {
-		text := "source " + clean(c.Item.Name)
+		text := "source " + c.name()
 		if names.FullSHA.MatchString(commit) {
-			text = "source " + clean(b) + " at commit " + commit
+			text = "source " + NameText(b) + " at commit " + commit
 		}
 		r.item("  - ", text)
 		return
@@ -985,9 +1164,18 @@ func (r *review) sourceDetail(c Change, all []Change) {
 	r.item("  - ", c.describe())
 }
 
+// name is the name of the item for a line of the review. An instructions item
+// has its position before the path.
+func (c Change) name() string {
+	if pos, path, ok := strings.Cut(c.Item.Name, " "); ok && c.Item.Kind == profile.ItemInstruction {
+		return clean(pos) + " " + NameText(path)
+	}
+	return NameText(c.Item.Name)
+}
+
 // describe names a change in one line.
 func (c Change) describe() string {
-	name := clean(c.Item.Name)
+	name := c.name()
 	switch c.Item.Kind {
 	case profile.ItemRegistry:
 		switch c.Kind {

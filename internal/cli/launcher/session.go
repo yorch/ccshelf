@@ -152,6 +152,7 @@ type session struct {
 	lockErr error
 	// marketplaces is the memoized answer of listMarketplaces.
 	marketplaces       []claude.Marketplace
+	marketplacesErr    error
 	marketplacesListed bool
 }
 

@@ -11,7 +11,7 @@ Command set and the interactive and flag-based interaction model (R6).
 - `init` (create config, optionally from an org data repo URL, pinned with `--ref` or tracking `--branch`)
 - `new <p> [--scope user|project] [--from <p2>]`
 - `edit <p>`
-- `trust <p> [--full]`, `trust --project` (a summary, the details, then the question, see [security.md](security.md), SR2)
+- `trust <p> [--full]`, `trust --project` (a summary, the details, a short recap, then the question, see [security.md](security.md), SR2)
 - `account add <name> [--dir] [--default] [--marketplace] [--plugin]`, `account ls`, `account rm <name>` (named accounts, see [launcher.md](launcher.md), section 3). The global `--account <name>` picks one for any command.
 - `config [show|path|source ls|add|pin|rm|set|unset|edit]` (change the configuration after `init`, see below)
 - `shell-init <bash|zsh|fish|pwsh>`

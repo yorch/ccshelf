@@ -488,7 +488,7 @@ func valueText(v any) string {
 		if x == "" {
 			return "unset"
 		}
-		return x
+		return quoteText(x)
 	case bool:
 		return fmt.Sprint(x)
 	case []any:
