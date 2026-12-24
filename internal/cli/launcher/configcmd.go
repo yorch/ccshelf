@@ -13,8 +13,10 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/yorch/ccshelf/internal/claude"
 	"github.com/yorch/ccshelf/internal/cli/clicore"
 	"github.com/yorch/ccshelf/internal/config"
+	"github.com/yorch/ccshelf/internal/profile"
 	"github.com/yorch/ccshelf/internal/ui"
 )
 
@@ -117,41 +119,77 @@ type configSourceRow struct {
 	State string `json:"state,omitempty"`
 }
 
-// addSourceStates sets the state of each row. It reads local files only, and
-// it does not start claude, so the state of a plugin source is not known.
-func (l *launcher) addSourceStates(ctx context.Context, cc *clicore.Context, cfg *config.Config, rows []configSourceRow) error {
+// errClaudeNotAsked is why a plugin source is not read in a local session.
+var errClaudeNotAsked = errors.New("this command does not start claude")
+
+// localSession is a session with the sources that a run could use now without
+// a download. It uses no network, starts no claude, and writes and prints
+// nothing. A plugin source always fails in it.
+func (l *launcher) localSession(ctx context.Context, cc *clicore.Context, cfg *config.Config) (*session, error) {
 	cwd, err := cc.Getwd()
 	if err != nil {
-		return fmt.Errorf("working directory: %w", err)
+		return nil, fmt.Errorf("working directory: %w", err)
 	}
 	env := *cc.Env
 	env.Streams.Out, env.Streams.Err = io.Discard, io.Discard
 	quiet := *cc
 	quiet.Env = &env
-	local := *cfg
-	local.Sources = nil
-	var numbers []int
+	u := &setupRun{l: l, cc: &quiet, cfg: cfg, check: &setupCheck{
+		installed: map[string]answer[[]claude.Plugin]{}, markets: map[string]answer[[]claude.Marketplace]{}, silent: errClaudeNotAsked,
+	}}
+	s := u.session(cwd, config.AccountChoice{}, nil, nil)
+	err = s.buildSources(ctx, true)
+	return s, err
+}
+
+// addSourceStates sets the state of each row. The state of a plugin source is
+// not known, because only claude can locate the plugin.
+func (l *launcher) addSourceStates(ctx context.Context, cc *clicore.Context, cfg *config.Config, rows []configSourceRow) error {
+	s, err := l.localSession(ctx, cc, cfg)
+	if err != nil {
+		return err
+	}
 	for i, sc := range cfg.Sources {
 		if sc.Type == config.SourcePlugin {
 			rows[i].State = "unknown"
 			continue
 		}
-		local.Sources, numbers = append(local.Sources, sc), append(numbers, i)
-	}
-	u := &setupRun{l: l, cc: &quiet, cfg: &local, check: &setupCheck{}}
-	u.base = u.session(cwd, config.AccountChoice{}, nil, nil)
-	if err := u.base.buildSources(ctx, true); err != nil {
-		return err
-	}
-	for n, i := range numbers {
-		err := u.failedSource(n + 1)
-		if p, perr := local.Sources[n].ResolvedPath(); err == nil && perr == nil && local.Sources[n].Type == config.SourceDir {
+		err := s.failedSource(i + 1)
+		if p, perr := sc.ResolvedPath(); err == nil && perr == nil && sc.Type == config.SourceDir {
 			// An org config that is not valid stops every run.
-			_, _, err = orgConfigOf(u.base.orgDirSource(n, p))
+			_, _, err = orgConfigOf(s.orgDirSource(i, p))
 		}
 		rows[i].State = sourceState(err)
 	}
 	return nil
+}
+
+// lostParents lists the personal profiles that resolve with before and not
+// with after, as far as local files can tell.
+func (l *launcher) lostParents(ctx context.Context, cc *clicore.Context, before, after *config.Config) ([]string, error) {
+	old, oerr := l.localSession(ctx, cc, before)
+	next, nerr := l.localSession(ctx, cc, after)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if oerr != nil || nerr != nil {
+		return nil, nil
+	}
+	list, err := profile.List(old.sources[:1]) // the personal profiles
+	if err != nil {
+		return nil, nil //nolint:nilerr // only a warning depends on it
+	}
+	resolves := func(s *session, name string) bool {
+		_, err := profile.Resolve(name, s.sources, profile.ResolveOptions{AllowProject: s.proj.Allowed})
+		return err == nil
+	}
+	var out []string
+	for _, p := range list {
+		if resolves(old, p.Name) && !resolves(next, p.Name) {
+			out = append(out, ui.SanitizeLine(p.Name))
+		}
+	}
+	return out, nil
 }
 
 func sourceRows(cfg *config.Config) []configSourceRow {
@@ -842,6 +880,14 @@ func (l *launcher) sourceRm(ctx context.Context, cc *clicore.Context, args []str
 		rec.Bool("--yes")
 	}
 	cfg.Sources = append(cfg.Sources[:idx:idx], cfg.Sources[idx+1:]...)
+	lost, err := l.lostParents(ctx, cc, file.cfg, cfg)
+	if err != nil {
+		return err
+	}
+	if len(lost) > 0 {
+		warnf(cc, "without source %d, these personal profiles do not work, because they extend a profile of the source: %s. To change one, run: %s <profile>",
+			idx+1, strings.Join(lost, ", "), commandLine(cc, "edit"))
+	}
 	return l.commitConfig(ctx, cc, &writePlan{file: file, next: cfg, yes: yes, rec: rec})
 }
 

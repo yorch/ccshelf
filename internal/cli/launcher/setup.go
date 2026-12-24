@@ -378,8 +378,8 @@ func (u *setupRun) accounts() {
 }
 
 // failedSource returns the failure of the source with this number, or nil.
-func (u *setupRun) failedSource(number int) error {
-	for _, f := range u.base.failed {
+func (s *session) failedSource(number int) error {
+	for _, f := range s.failed {
 		if strings.HasPrefix(f.label, fmt.Sprintf("source %d (", number)) {
 			return f.err
 		}
@@ -428,7 +428,7 @@ func (u *setupRun) sources() {
 			row.Location = sc.Plugin
 			hint = "inside Claude Code, run: /plugin install " + sc.Plugin
 		}
-		err := u.failedSource(n)
+		err := s.failedSource(n)
 		row.State = sourceState(err)
 		switch {
 		case err == nil:
