@@ -108,7 +108,7 @@ ccshelf config source pin 1 --ref v2026.11.0
 ccshelf trust frontend
 ```
 
-`1` is the number of the source in `ccshelf config source ls`. ccshelf warns that it cannot yet check which plugins the new version protects, because this command downloads nothing. In a terminal it asks you to confirm. In a script, add `--yes`.
+`1` is the number of the source in `ccshelf config source ls`. ccshelf downloads the new version and checks it. If the version does not exist, nothing changes. If the new version protects fewer plugins, ccshelf names them and asks you to confirm.
 
 **With a branch** (`--branch`), `run` looks for a new commit at most once a day. In a terminal it shows what changed and asks. If you say no, your session starts with the version that you trusted before.
 
@@ -144,6 +144,7 @@ ccshelf trust my-frontend
 
 | What you see | What to do |
 |---|---|
+| You do not know what is wrong | Run `ccshelf doctor` outside the org data repo. It checks your setup, changes nothing and prints the next command for each problem |
 | `needs trust` and exit code 4 | Run `ccshelf trust <profile>` in a terminal |
 | `profile not found` | Run `ccshelf ls`. If the source has a warning, check the URL and your git access |
 | The source cannot be reached | Test with `git ls-remote <url>`. A profile that you trusted before still runs without a network |

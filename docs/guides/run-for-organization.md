@@ -127,7 +127,7 @@ The last line is important. The review protects people only when they know what 
 ## 10. Keep it healthy
 
 - `ccshelf doctor` in the repository finds stale reviews, missing owners and overlaps.
-- `ccshelf doctor --policy` on the machine of a member shows which managed settings block a feature.
+- `ccshelf doctor` on the machine of a member checks the setup of that machine, with the trust state, missing plugins and managed policy. It changes nothing and uses no network.
 - ccshelf has no telemetry, so it cannot tell you who uses which profile.
 
 ## Related pages

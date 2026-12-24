@@ -186,7 +186,7 @@ ccshelf new writing --plugin docs-writer@acme --mcp issues --mcp linear
 
 ## 8. More than one Claude account
 
-Each Claude Code account has its own configuration directory, so each account needs its own plugin installs. `ccshelf account add` creates an account and prints the one-time steps to log in. `ccshelf run --account <name>` starts a profile under that account. See the [launcher design](design/launcher.md) for the details.
+Each Claude Code account has its own configuration directory, so each account needs its own plugin installs. `ccshelf account add` creates an account and prints the one-time steps to log in. `ccshelf run --account <name>` starts a profile under that account. The name `claude-default` selects your original login. See the [launcher design](design/launcher.md) for the details.
 
 ## 9. Keep ccshelf up to date
 

@@ -113,29 +113,28 @@ Without it, such a command stops with an error and writes nothing. It never conf
 
 ## A setup script that can run twice
 
-`init` and `new` refuse to replace a file, so a second run fails. Check first. `account add` with the same name succeeds again.
+`init`, `new` and `config source add` refuse to replace something that exists, so a second run fails. With `--if-missing` (after v0.11.2), a request that already holds is a success. `account add` with the same name succeeds again.
 
 ```sh
 #!/bin/sh
 set -eu
-url=git@ghe.example.com:acme/claude-marketplace.git
-ref=v2026.10.1
-
-if [ ! -f "$(ccshelf config path)" ]; then
-  ccshelf init --git-url "$url" --ref "$ref"
-elif ! ccshelf config source ls --json |
-  jq -e --arg url "$url" 'any(.data[]; .url == $url)' >/dev/null; then
-  ccshelf config source add --git-url "$url" --ref "$ref"
-fi
-
+ccshelf init --git-url git@ghe.example.com:acme/claude-marketplace.git --ref v2026.10.1 --if-missing
 ccshelf ls >/dev/null
 ccshelf account add work
-if [ ! -f "$(ccshelf edit sre-night --path 2>/dev/null)" ]; then
-  ccshelf new sre-night --plugin sre-kit@acme
-fi
+ccshelf new sre-night --plugin sre-kit@acme --if-missing
 ```
 
-`ccshelf ls` downloads the source once, so that later commands know its protected plugins. To move the pin in a script, use `ccshelf config source pin 1 --ref v2026.11.0 --yes`.
+`ccshelf ls` downloads the source once, so that later commands know its protected plugins.
+
+`--if-missing` never changes something that differs. If the machine has another pin or another profile with that name, the command fails and names the difference. So a real problem stays visible.
+
+## Move a pin in a script
+
+```sh
+ccshelf config source pin 1 --ref v2026.11.0
+```
+
+The command downloads the new version and compares the protected plugins. It needs `--yes` only when protection is lost, or when it cannot compare. A version that does not exist is an error, also with `--yes`. Use `--offline` on a machine without a network. In v0.11.2 and earlier, the command does not download, so a source with protected plugins always needs `--yes`.
 
 ## Environment variables
 
@@ -155,7 +154,7 @@ ccshelf sets `CCSHELF_PROFILE` to the profile name in the session, so hooks and 
 
 **Which account wins**, from first to last:
 
-1. The flag `--account <name>`.
+1. The flag `--account <name>`. The name `claude-default` selects the default directory of Claude Code (after v0.11.2).
 2. `CLAUDE_CONFIG_DIR` in the environment.
 3. `account` in the profile.
 4. `default_account` in the configuration.
