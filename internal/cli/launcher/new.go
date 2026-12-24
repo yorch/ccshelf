@@ -20,6 +20,7 @@ import (
 	"github.com/yorch/ccshelf/internal/config"
 	"github.com/yorch/ccshelf/internal/names"
 	"github.com/yorch/ccshelf/internal/profile"
+	"github.com/yorch/ccshelf/internal/trust"
 	"github.com/yorch/ccshelf/internal/ui"
 )
 
@@ -219,7 +220,8 @@ func (l *launcher) newProfile(ctx context.Context, cc *clicore.Context, name str
 	if !replaced {
 		sources = append(sources, candidate)
 	}
-	if _, err := profile.Resolve(name, sources, profile.ResolveOptions{AllowProject: kind == profile.KindProject || s.proj.Allowed}); err != nil {
+	resolved, err := profile.Resolve(name, sources, profile.ResolveOptions{AllowProject: kind == profile.KindProject || s.proj.Allowed})
+	if err != nil {
 		return fmt.Errorf("the new profile does not resolve (nothing was kept): %w", hintMCP(err))
 	}
 	if m, err := profile.Parse(raw, name+".toml"); err == nil {
@@ -254,7 +256,11 @@ func (l *launcher) newProfile(ctx context.Context, cc *clicore.Context, name str
 		}
 	}
 	if kind == profile.KindPersonal {
-		printNext(cc, "start it", commandLine(cc, "run", name))
+		if s.needsTrust(resolved) {
+			printNext(cc, "review it before you start it", commandLine(cc, "trust", name))
+		} else {
+			printNext(cc, "start it", commandLine(cc, "run", name))
+		}
 	}
 	if asked {
 		rec := ui.NewRecorder("new", name)
@@ -265,6 +271,14 @@ func (l *launcher) newProfile(ctx context.Context, cc *clicore.Context, name str
 		printEquivalent(cc, rec)
 	}
 	return writeResult(cc, "new", newResult{Name: name, Scope: f.scope, Path: target, Created: true})
+}
+
+// needsTrust reports whether a run of r asks for trust first, for example
+// because r extends a shared profile.
+func (s *session) needsTrust(r *profile.Resolved) bool {
+	s.pinProtected(r)
+	store, err := openTrustStore()
+	return err == nil && store.CheckWithProject(r, s.proj.Allowed).State != trust.Trusted
 }
 
 // manifest returns the text of the profile that the flags describe.
