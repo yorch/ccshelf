@@ -99,3 +99,19 @@ func TestInitWizardForASoloUser(t *testing.T) {
 		t.Errorf("stderr %s", h.errb)
 	}
 }
+
+func TestClaudeFlagBeforeTheProfileName(t *testing.T) {
+	h := newHarness(t)
+	h.writeProfile("w", "name = \"w\"\n")
+	for _, tc := range [][]string{
+		{"run", "--model", "opus", "w"}, {"dry-run", "--model=opus", "w"}, {"run", "-p", "hi"},
+	} {
+		if code := h.run(tc...); code != ui.ExitUsage {
+			t.Errorf("%q: exit %d", tc, code)
+		}
+		flag, _, _ := strings.Cut(tc[1], "=")
+		if want := "hint: a flag of claude goes after the profile name: ccshelf " + tc[0] + " <profile> " + flag + ". "; !strings.Contains(h.errb.String(), want) {
+			t.Errorf("%q: %s", tc, h.errb)
+		}
+	}
+}

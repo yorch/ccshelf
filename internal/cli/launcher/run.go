@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/yorch/ccshelf/internal/cache"
 	"github.com/yorch/ccshelf/internal/claude"
@@ -101,6 +102,7 @@ reports it and goes on as it does without the flag.`,
 		DisableFlagsInUseLine: true,
 	}
 	c.Flags().SetInterspersed(false)
+	c.SetFlagErrorFunc(claudeFlagHint)
 	c.Flags().BoolVar(&yes, "yes", false, "answer yes to confirmations other than trust (trust is never auto-accepted)")
 	c.Flags().BoolVar(&refresh, "refresh", false, "check tracked branches for a new commit now, not only once per trust.branch_check_interval")
 	c.Flags().StringSliceVar(&installNames, "install-missing", nil, "install plugins of the profile that claude does not list. Without a value: all of them. With =id,id: only these. --yes skips the confirmation")
@@ -124,6 +126,20 @@ reports it and goes on as it does without the flag.`,
 	return c
 }
 
+// claudeFlagHint adds to the error for an unknown flag before the profile name
+// where the flags of claude go.
+func claudeFlagHint(c *cobra.Command, err error) error {
+	var unknown *pflag.NotExistError
+	if !errors.As(err, &unknown) {
+		return ui.Usage(err)
+	}
+	flag := "--" + unknown.GetSpecifiedName()
+	if unknown.GetSpecifiedShortnames() != "" {
+		flag = "-" + unknown.GetSpecifiedName()
+	}
+	return ui.Usage(withHint(err, "a flag of claude goes after the profile name: ccshelf %s <profile> %s. For the flags of ccshelf, run: ccshelf %s --help", c.Name(), flag, c.Name()))
+}
+
 func (l *launcher) dryRunCmd() *cobra.Command {
 	var refresh bool
 	c := &cobra.Command{
@@ -136,6 +152,7 @@ command is valid. It never prints environment values from profiles.`,
 		DisableFlagsInUseLine: true,
 	}
 	c.Flags().SetInterspersed(false)
+	c.SetFlagErrorFunc(claudeFlagHint)
 	c.Flags().BoolVar(&refresh, "refresh", false, "check tracked branches for a new commit now, not only once per trust.branch_check_interval")
 	c.RunE = l.do(func(ctx context.Context, cc *clicore.Context, cmd *cobra.Command, args []string) error {
 		name, pass, err := splitRunArgs(cmd, args)
