@@ -1,6 +1,7 @@
 package launcher
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -22,10 +23,10 @@ import (
 )
 
 type newFlags struct {
-	scope                                  string
-	scopeGiven, yes, contentGiven          bool
-	from, plugins, exclude, skillsOff, mcp []string
-	description, owner, model, effort      string
+	scope                                    string
+	scopeGiven, yes, contentGiven, ifMissing bool
+	from, plugins, exclude, skillsOff, mcp   []string
+	description, owner, model, effort        string
 }
 
 // given reports whether any content flag was set (name aside), so that the
@@ -71,7 +72,11 @@ func (l *launcher) newCmd() *cobra.Command {
 with --scope project in the Git root/.ccshelf/profiles (cwd outside Git).
 --from names a parent profile to extend (repeatable). With no content flags,
 a terminal offers a wizard and prints its equivalent flag command. Creation
-never enables or trusts project profiles. --yes confirms creation only.`,
+never enables or trusts project profiles. --yes confirms creation only.
+
+An existing profile is an error. With --if-missing it is a success when the
+profile has exactly the values of the content flags, or when you give no content
+flags. ccshelf then writes nothing.`,
 		Example: `  ccshelf new sre-night --plugin sre-kit@acme
   ccshelf new notes --description "Writing and notes" --skill-off legacy-helper
   ccshelf new sre-deep --from sre-night --plugin design-kit@acme`,
@@ -79,6 +84,7 @@ never enables or trusts project profiles. --yes confirms creation only.`,
 	}
 	c.Flags().StringVar(&f.scope, "scope", "user", "profile location: user or project")
 	c.Flags().BoolVar(&f.yes, "yes", false, "skip creation confirmation only (never accepts trust)")
+	c.Flags().BoolVar(&f.ifMissing, "if-missing", false, "succeed without a write when the profile already exists with the same values")
 	c.Flags().StringArrayVar(&f.from, "from", nil, "parent profile to extend (repeatable)")
 	c.Flags().StringArrayVar(&f.plugins, "plugin", nil, "plugin to include, name@marketplace (repeatable)")
 	c.Flags().StringArrayVar(&f.exclude, "exclude-plugin", nil, "plugin to always mask, name@marketplace (repeatable)")
@@ -155,6 +161,9 @@ func (l *launcher) newProfile(ctx context.Context, cc *clicore.Context, name str
 	}
 	target := filepath.Join(dir, name+".toml")
 	if _, err := os.Lstat(target); err == nil {
+		if f.ifMissing {
+			return existingProfile(cc, kind, name, target, f)
+		}
 		if kind == profile.KindPersonal {
 			return ui.Failure(withHint(fmt.Errorf("profile %q already exists: %s", name, target), "edit it with: ccshelf edit %s", name))
 		}
@@ -175,30 +184,9 @@ func (l *launcher) newProfile(ctx context.Context, cc *clicore.Context, name str
 		asked = true
 	}
 
-	for _, c := range []struct {
-		flag string
-		ids  []string
-	}{{"--plugin", f.plugins}, {"--exclude-plugin", f.exclude}} {
-		for _, id := range c.ids {
-			if !validPluginID(id) {
-				return ui.Usage(fmt.Errorf("%s: %q is not a plugin id of the form name@marketplace (letters, digits, '.', '_' and '-', not starting with '-')", c.flag, ui.SanitizeLine(id)))
-			}
-		}
-	}
-	m := profile.Manifest{
-		Name: name, Description: f.description, Owner: f.owner, Extends: f.from,
-		Plugins: profile.Plugins{Include: f.plugins, Exclude: f.exclude},
-		Skills:  profile.Skills{Off: f.skillsOff},
-		MCP:     profile.MCP{Servers: f.mcp},
-		Session: profile.Session{Model: f.model, Effort: f.effort},
-	}
-	raw, err := toml.Marshal(m)
+	raw, err := f.manifest(name)
 	if err != nil {
-		return ui.Failure(fmt.Errorf("encoding the profile: %w", err))
-	}
-	raw = append([]byte("# Created by ccshelf new. See docs for every key.\n"), raw...)
-	if _, err := profile.Parse(raw, name+".toml"); err != nil {
-		return ui.Usage(fmt.Errorf("the profile would be invalid: %w", err))
+		return err
 	}
 	// Resolve the candidate from memory using the normal origin/parent/MCP
 	// rules. AllowProject here validates only; it never grants runtime trust.
@@ -257,6 +245,65 @@ func (l *launcher) newProfile(ctx context.Context, cc *clicore.Context, name str
 		printEquivalent(cc, rec)
 	}
 	return writeResult(cc, "new", newResult{Name: name, Scope: f.scope, Path: target, Created: true})
+}
+
+// manifest returns the text of the profile that the flags describe.
+func (f *newFlags) manifest(name string) ([]byte, error) {
+	for _, c := range []struct {
+		flag string
+		ids  []string
+	}{{"--plugin", f.plugins}, {"--exclude-plugin", f.exclude}} {
+		for _, id := range c.ids {
+			if !validPluginID(id) {
+				return nil, ui.Usage(fmt.Errorf("%s: %q is not a plugin id of the form name@marketplace (letters, digits, '.', '_' and '-', not starting with '-')", c.flag, ui.SanitizeLine(id)))
+			}
+		}
+	}
+	m := profile.Manifest{
+		Name: name, Description: f.description, Owner: f.owner, Extends: f.from,
+		Plugins: profile.Plugins{Include: f.plugins, Exclude: f.exclude},
+		Skills:  profile.Skills{Off: f.skillsOff},
+		MCP:     profile.MCP{Servers: f.mcp},
+		Session: profile.Session{Model: f.model, Effort: f.effort},
+	}
+	raw, err := toml.Marshal(m)
+	if err != nil {
+		return nil, ui.Failure(fmt.Errorf("encoding the profile: %w", err))
+	}
+	raw = append([]byte("# Created by ccshelf new. See docs for every key.\n"), raw...)
+	if _, err := profile.Parse(raw, name+".toml"); err != nil {
+		return nil, ui.Usage(fmt.Errorf("the profile would be invalid: %w", err))
+	}
+	return raw, nil
+}
+
+// existingProfile is "new --if-missing" for a profile file that exists. It
+// compares the values, so comments and layout do not matter.
+func existingProfile(cc *clicore.Context, kind profile.Kind, name, target string, f *newFlags) error {
+	if f.given() {
+		raw, err := f.manifest(name)
+		if err != nil {
+			return err
+		}
+		have, err := profile.DirSource(kind, filepath.Dir(target)).Open(name)
+		if err != nil {
+			return ui.Failure(err)
+		}
+		want, err := profile.Parse(raw, name+".toml")
+		if err != nil {
+			return ui.Failure(err)
+		}
+		a, errA := toml.Marshal(have.Manifest)
+		b, errB := toml.Marshal(want)
+		if err := errors.Join(errA, errB); err != nil {
+			return ui.Failure(fmt.Errorf("comparing the profile: %w", err))
+		}
+		if !bytes.Equal(a, b) {
+			return ui.Failure(withHint(fmt.Errorf("profile %q already exists with other values: %s", name, target), "compare it with: ccshelf show %s. ccshelf new never changes an existing profile", name))
+		}
+	}
+	okf(cc, "%s already exists, so nothing is written", target)
+	return writeResult(cc, "new", newResult{Name: name, Scope: f.scope, Path: target})
 }
 
 // wizardNew asks for what is missing: a description, a parent, plugins, skills

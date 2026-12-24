@@ -144,6 +144,10 @@ In a terminal, bare `ccshelf config` is a menu (add a source, change a pin, remo
   - sources
   - `claude.path`
   - the update source (`update.base_url`, `update.cosign_identity_repo`, `update.asset_hosts`).
+- **Repeated setup (`--if-missing`).** `init`, `new` and `config source add` refuse something that already exists. With `--if-missing`, a request that already holds is a success (exit 0). The command says so and writes nothing, so a setup script can run again. When something exists but differs, the command still fails, changes nothing and names the difference.
+  - `init` compares only what its flags name: the sources, the account with its directory, and the update mode. `--if-missing` does not combine with `--force`.
+  - `new` compares the values of the whole profile with its content flags, not comments or layout. Without content flags, an existing file is enough.
+  - `config source add` needs the same ref, branch, folder and marketplace.
 - **Write confirmation.** Like the wizards above, a write shows the changed lines (before and after) and asks a default-no `Write this configuration?`. `--yes` answers only that question, and declining exits 1 with `configuration not written`. Without a terminal, the command writes a non-weakening change without asking. Nothing here fetches a source or records trust. No command in this group touches `lock.json` or `project-trust.json`. In a terminal the wizard path prints the equivalent flag command, ending in `--yes`.
 - **Weakening changes.** These need `--yes` when there is no terminal (exit 2 naming `--yes`) and always print a warning:
   - `trust.require_pin` turned off
