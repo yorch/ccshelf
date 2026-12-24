@@ -26,9 +26,10 @@ jobs:
       # Set the repository variable CCSHELF_SHA256_LINUX_AMD64 to the archive hash from the release's
       # checksums.txt to pin the binary too. Without it the action uses the hash in its own pins.txt
       # for the pinned commit, else verifies the cosign signature, which needs cosign on PATH.
+      # --format github shows each finding as an annotation on the pull request.
       - name: Lint profiles and ownership
         uses: yorch/ccshelf/action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v0.1.0
         with:
           version: v0.1.0
           sha256: ${{ vars.CCSHELF_SHA256_LINUX_AMD64 }}
-          args: lint
+          args: lint --format github

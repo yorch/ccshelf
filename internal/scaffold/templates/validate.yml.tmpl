@@ -42,12 +42,13 @@ jobs:[[if not .Pin.Pinned]]
       # Set the repository variable CCSHELF_SHA256_LINUX_AMD64 to the archive hash from the release's
       # checksums.txt to pin the binary too. Without it the action uses the hash in its own pins.txt
       # for the pinned commit, else verifies the cosign signature, which needs cosign on PATH.
+      # --format github shows each finding as an annotation on the pull request.
       - name: Lint [[if .ProfilesOnly]]profiles and ownership[[else]]metadata, profiles and ownership[[end]]
         uses: yorch/ccshelf/action@[[.Pin.SHA]] # [[.Comment]]
         with:
           version: [[.Pin.Version]]
           sha256: ${{ vars.CCSHELF_SHA256_LINUX_AMD64 }}
-          args: lint
+          args: lint --format github
 [[if not .ProfilesOnly]]
       - name: Check that committed bundles match the profiles
         uses: yorch/ccshelf/action@[[.Pin.SHA]] # [[.Comment]]
