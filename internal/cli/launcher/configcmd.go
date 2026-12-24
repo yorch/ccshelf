@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"sort"
@@ -110,6 +111,47 @@ type configSourceRow struct {
 	Path          string `json:"path,omitempty"`
 	Plugin        string `json:"plugin,omitempty"`
 	Marketplace   string `json:"marketplace,omitempty"`
+	// State says whether a run can use the source now, without a download:
+	// "ok", "not-cached" or "unavailable", as in the setup check, or
+	// "unknown" for a plugin source. Only "config source ls" sets it.
+	State string `json:"state,omitempty"`
+}
+
+// addSourceStates sets the state of each row. It reads local files only, and
+// it does not start claude, so the state of a plugin source is not known.
+func (l *launcher) addSourceStates(ctx context.Context, cc *clicore.Context, cfg *config.Config, rows []configSourceRow) error {
+	cwd, err := cc.Getwd()
+	if err != nil {
+		return fmt.Errorf("working directory: %w", err)
+	}
+	env := *cc.Env
+	env.Streams.Out, env.Streams.Err = io.Discard, io.Discard
+	quiet := *cc
+	quiet.Env = &env
+	local := *cfg
+	local.Sources = nil
+	var numbers []int
+	for i, sc := range cfg.Sources {
+		if sc.Type == config.SourcePlugin {
+			rows[i].State = "unknown"
+			continue
+		}
+		local.Sources, numbers = append(local.Sources, sc), append(numbers, i)
+	}
+	u := &setupRun{l: l, cc: &quiet, cfg: &local, check: &setupCheck{}}
+	u.base = u.session(cwd, config.AccountChoice{}, nil, nil)
+	if err := u.base.buildSources(ctx, true); err != nil {
+		return err
+	}
+	for n, i := range numbers {
+		err := u.failedSource(n + 1)
+		if p, perr := local.Sources[n].ResolvedPath(); err == nil && perr == nil && local.Sources[n].Type == config.SourceDir {
+			// An org config that is not valid stops every run.
+			_, _, err = orgConfigOf(u.base.orgDirSource(n, p))
+		}
+		rows[i].State = sourceState(err)
+	}
+	return nil
 }
 
 func sourceRows(cfg *config.Config) []configSourceRow {
@@ -374,16 +416,26 @@ func (l *launcher) configSourceLsCmd() *cobra.Command {
 		Use:     "ls",
 		Aliases: []string{"list"},
 		Short:   "List the configured profile sources",
-		Long:    "List the [[sources]] with the numbers that config source pin and rm take. ccshelf always searches your personal profiles directory, and the list does not show it.",
-		Args:    cobra.NoArgs,
+		Long: `List the [[sources]] with the numbers that config source pin and rm take. ccshelf
+always searches your personal profiles directory, and the list does not show it.
+
+With --json, each source has a state. The command uses no network to find it:
+  - ok: a run can use the source without a download
+  - not-cached: ccshelf did not download the commit of the git source yet
+  - unavailable: the source cannot be used now
+  - unknown: a plugin source, which ccshelf does not check here`,
+		Args: cobra.NoArgs,
 	}
-	c.RunE = l.do(func(_ context.Context, cc *clicore.Context, _ *cobra.Command, _ []string) error {
+	c.RunE = l.do(func(ctx context.Context, cc *clicore.Context, _ *cobra.Command, _ []string) error {
 		cfg, _, _, err := loadForShow(cc)
 		if err != nil {
 			return err
 		}
 		rows := sourceRows(cfg)
 		if cc.Mode.JSON {
+			if err := l.addSourceStates(ctx, cc, cfg, rows); err != nil {
+				return err
+			}
 			return ui.WriteJSON(cc.Streams.Out, "config-sources", rows)
 		}
 		if len(rows) == 0 {

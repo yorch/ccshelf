@@ -396,7 +396,7 @@ func (u *setupRun) sources() {
 	}
 	for i, sc := range u.cfg.Sources {
 		n := i + 1
-		row := doctor.SetupSource{Number: n, Type: sc.Type, Location: sc.Path, State: "ok"}
+		row := doctor.SetupSource{Number: n, Type: sc.Type, Location: sc.Path}
 		refresh := u.run("ls", "--refresh")
 		hint := u.run("config", "edit")
 		switch sc.Type {
@@ -428,18 +428,16 @@ func (u *setupRun) sources() {
 			hint = "inside Claude Code, run: /plugin install " + sc.Plugin
 		}
 		err := u.failedSource(n)
+		row.State = sourceState(err)
 		switch {
 		case err == nil:
 			usable++
 		case errors.Is(err, gitsource.ErrNotCached):
-			row.State = "not-cached"
 			u.add(doctor.SetupSourceNoCache, "", fmt.Sprintf("source %d (git %s, %s) is not in the cache, so its profiles were not checked", n, sc.URL, row.Follows), u.run("ls"))
 		case errors.Is(err, orgconfig.ErrInvalid):
-			row.State = "unavailable"
 			u.add(doctor.SetupOrgConfig, "", fmt.Sprintf("source %d (%s %s): %v. Every run stops until this file is correct", n, sc.Type, row.Location, err),
 				"ask the owner of the source to correct the file, or remove the source with: "+commandLine(u.cc, "config", "source", "rm", fmt.Sprint(n)))
 		default:
-			row.State = "unavailable"
 			u.add(doctor.SetupSourceFailed, "", fmt.Sprintf("source %d (%s %s) is not available: %v", n, sc.Type, row.Location, err), hint)
 		}
 		u.rep.Sources = append(u.rep.Sources, row)
@@ -462,6 +460,18 @@ func (u *setupRun) sources() {
 		detail += ". Read from the cache. To refresh: " + commandLine(u.cc, "ls", "--refresh")
 	}
 	u.rep.SetArea(doctor.AreaSources, detail, false)
+}
+
+// sourceState names the state of a source for scripts. err is why a run without
+// a download cannot use it, or nil.
+func sourceState(err error) string {
+	switch {
+	case err == nil:
+		return "ok"
+	case errors.Is(err, gitsource.ErrNotCached):
+		return "not-cached"
+	}
+	return "unavailable"
 }
 
 func followsOf(sc config.SourceConfig) string {
@@ -745,22 +755,12 @@ func (u *setupRun) needs(ctx context.Context, r *profile.Resolved, s *session, r
 	if runnable && lerr == nil {
 		u.missingPlugins(ctx, r, &own, installed, applied)
 	}
-	return refused
-}
-
-func (u *setupRun) listFailed(code string, env []string, err error) {
-	if _, lerr := u.base.locate(); lerr != nil {
-		return // reported as DOC101
-	}
-	key := code + "\x00" + accountKey(env)
-	if u.failedLists[key] {
-		return
 	if runnable && err == nil {
 		u.skills(r, &own)
 	}
-	}
-	u.failedLists[key] = true
-	what := "claude plugin list --json"
+	return refused
+}
+
 // skills reports the skills that a run would warn about. A skill in a parent
 // profile is reported once, not for each profile that extends the parent.
 func (u *setupRun) skills(r *profile.Resolved, s *session) {
@@ -778,6 +778,16 @@ func (u *setupRun) skills(r *profile.Resolved, s *session) {
 	}
 }
 
+func (u *setupRun) listFailed(code string, env []string, err error) {
+	if _, lerr := u.base.locate(); lerr != nil {
+		return // reported as DOC101
+	}
+	key := code + "\x00" + accountKey(env)
+	if u.failedLists[key] {
+		return
+	}
+	u.failedLists[key] = true
+	what := "claude plugin list --json"
 	if code == doctor.SetupMarketList {
 		what = "claude plugin marketplace list --json"
 	}

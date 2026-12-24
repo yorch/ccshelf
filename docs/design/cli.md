@@ -83,7 +83,7 @@ With `--json`, the kind stays `doctor`. The field `mode` is `org` or `setup`. In
 ### JSON output
 With `--json`, a command that succeeds writes one JSON document on stdout: `{"version": 1, "kind": "<kind>", "data": ...}`. Within a version, `data` can get new fields, but no field goes away or changes its type. Fields marked with `?` are absent when they are empty. A character that a terminal obeys or hides is written as a `\u` escape. `--json` never asks a question.
 
-A command that fails writes one document of kind `error` on stderr. The exit code is the same as without `--json`. `lint`, `compile --check`, `doctor` and `catalog build` can write their result on stdout and still fail because of what they found.
+A command that fails writes one document of kind `error` on stderr. The exit code is the same as without `--json`. `lint`, `compile --check`, `doctor`, `catalog build` and `ls --refresh` can write their result on stdout and still fail because of what they found.
 
 | Kind | Command | Fields of `data` |
 |---|---|---|
@@ -100,7 +100,7 @@ A command that fails writes one document of kind `error` on stderr. The exit cod
 | `init` | `init` | `path`, `created`, `changed`, `backup?`, `profiles_dir`, `sources`, `update_mode`, `account?` (`name`, `dir`, `created`, `steps`) |
 | `config-path` | `config path`, `config edit --path` | `path`, `exists` |
 | `config` | `config show` | `path`, `exists`, `sources`, `trust`, `update`, `catalog`, `accounts`, `default_account?`, `claude`, `ui` |
-| `config-sources` | `config source ls` | a list of `number`, `type`, `name?`, `url?`, `ref?`, `branch?`, `trusted_commit?`, `path?`, `plugin?`, `marketplace?` |
+| `config-sources` | `config source ls` | a list of `number`, `type`, `name?`, `url?`, `ref?`, `branch?`, `trusted_commit?`, `path?`, `plugin?`, `marketplace?`, `state` (`ok`, `not-cached`, `unavailable` or `unknown`) |
 | `config-change` | `config source add`, `pin` and `rm`, `config set` and `unset` | `path`, `changed`, `backup?`, `weakening`, `comments_dropped`, `nothing_fetched_or_trusted`, and for `pin` `checked_commit?`, `protection?` |
 | `accounts` | `account ls` | a list of `name`, `config_dir`, `default`, `exists`, `builtin` (true for `claude-default`) |
 | `account-add` | `account add` | `name`, `dir`, `created`, `persisted`, `default`, `steps`, `comments_dropped` |
@@ -116,6 +116,10 @@ A command that fails writes one document of kind `error` on stderr. The exit cod
 | `version` | `version` | `version`, `commit`, `date`, `goVersion`, `os`, `arch` |
 
 - **Warnings.** After a success, warnings and other notices are text on stderr, as without `--json`. After a failure, stderr holds only the `error` document. Its `warnings` list holds the text of each `warn:` line, and `notices` holds the other lines.
+- **Unavailable sources.** A source that ccshelf cannot download or read, and that is not in the cache, is a warning in `ls`, `show` and `dry-run`. They exit 0, and the protection of that source is not known. A script has two ways to find this:
+  - `ls --refresh` contacts the remotes. It writes the list and then exits 1 when it could not refresh or read a source, also when an older copy is in the cache.
+  - `config source ls --json` uses no network and does not start `claude`. Its `state` says whether a run can use the source now without a download: `ok`, `not-cached` (a git source that is not downloaded), `unavailable`, or `unknown` for a `plugin` source. Only this command gives the field.
+- **Interruption.** Ctrl+C while a command reads the sources exits 130. The command prints no list and no warning about the protection of a source.
 - **Trust without `--accept`.** `trust <profile>` exits 2 and writes nothing on stdout. In the `error` document, `data` holds `profile`, `closure_hash` and `review` (the text of the review). With `--project`, `data` holds `path`, `folder_hash` and `review`. A hash that does not match gives the same `data` and exits 4. To accept, give the hash to `--accept`.
 - **Exceptions.** `run` starts `claude` and writes no result of its own. `completion` and `shell-init` print a script. `--help` prints text, and so does a command group without a subcommand, except `config`, which gives an `error`.
 
@@ -262,7 +266,7 @@ Not in scope for the first release: a full-screen dashboard or persistent TUI ma
   - Labels, hints and errors are single-line sanitized, so a hostile profile cannot forge a prompt line.
   - The terminal's echo state is restored when a secret prompt is cancelled.
 
-  The `CI` variable set to any non-empty value (including `false`) disables prompts. `ccshelf` flags placed after the profile name (they would go to `claude`) exit 2 with a hint, `edit` needs a terminal, and `ls --refresh` re-resolves moved tags and tracked branches. It prints one line on stderr for each ref that now points to another commit than the trusted one, with the profiles that it changes. With `--json`, such a profile has an `update` object (`source`, `ref`, `trusted_commit`, `commit`). In the printed equivalent command, the CLI redacts secret-looking flags and the argument after one.
+  The `CI` variable set to any non-empty value (including `false`) disables prompts. `ccshelf` flags placed after the profile name (they would go to `claude`) exit 2 with a hint, `edit` needs a terminal, and `ls --refresh` re-resolves moved tags and tracked branches. It prints one line on stderr for each ref that now points to another commit than the trusted one, with the profiles that it changes. With `--json`, such a profile has an `update` object (`source`, `ref`, `trusted_commit`, `commit`). When `ls --refresh` cannot refresh or read a source, it exits 1 after the list. In the printed equivalent command, the CLI redacts secret-looking flags and the argument after one.
 
 ## `catalog init`: set up an org data repo
 `ccshelf catalog init [dir]` creates a new org data repo, or adds the missing pieces to an existing marketplace repo. It never changes an existing file silently (see [catalog-and-org-repo.md](catalog-and-org-repo.md), "Setting up the data repo"). It follows the interaction rules above:
