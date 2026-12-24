@@ -268,7 +268,7 @@ A new repo without plugins lints with no findings at all, also with `--strict`.
 ### The ccshelf pin in the workflows
 The workflows call `yorch/ccshelf/action` by full commit SHA (SR5). `--ccshelf-ref` takes the 40-character commit SHA, or a release tag `vX.Y.Z` (which sets only the `version:` input, because a tag can never be the pin). `--ccshelf-version` sets the tag when the ref is a SHA. The SHA is that of the `chore: pin checksums for vX.Y.Z` commit, not of the release commit, which does not have the checksums of its own release yet (`action/README.md`, "Which commit to pin"). The todo, the prompt and the generated README say so.
 
-The lint step runs `ccshelf lint --format github`, so each finding is an annotation on the pull request. The exit code is the same as with the text format.
+The lint step runs `ccshelf lint --format github`, so each finding is an annotation on the pull request. The paths of the annotations are relative to `GITHUB_WORKSPACE` when it contains the org data repo, so the repo can be a folder of a larger repository. Otherwise they are relative to the current directory when it contains the repo, and to the org data repo when it does not. The exit code is the same as with the text format.
 
 Without a complete pin the workflows contain:
 - the all-zero SHA
