@@ -1,9 +1,12 @@
 package orgcmd
 
 import (
+	"context"
 	"strings"
 	"testing"
 
+	"github.com/yorch/ccshelf/internal/catalog"
+	"github.com/yorch/ccshelf/internal/cli/clicore"
 	"github.com/yorch/ccshelf/internal/ui"
 )
 
@@ -108,5 +111,25 @@ func TestRecommendFindsAProfileByDescription(t *testing.T) {
 		if got := profiles(files); len(got) != 0 {
 			t.Errorf("%s: suggested %v", name, got)
 		}
+	}
+}
+
+// A published catalog.json lists the plugins of each profile, so they count
+// there as they do in a checkout.
+func TestRecommendUsesThePluginsOfAPublishedCatalog(t *testing.T) {
+	h := newHarness(t, "")
+	h.catalog = func(context.Context, *clicore.Context) (*clicore.CatalogData, error) {
+		return &clicore.CatalogData{Source: "https://example.com/catalog.json", Catalog: &catalog.Catalog{
+			Plugins:  []catalog.Entry{{Name: "ui-kit", Marketplace: "acme", Tags: []string{"react", "css"}}},
+			Profiles: []catalog.ProfileInfo{{Name: "team", Plugins: []string{"ui-kit@acme"}}, {Name: "other"}},
+		}}, nil
+	}
+	dir := t.TempDir()
+	write(t, dir, "package.json", `{"dependencies":{"react":"^18"}}`)
+	write(t, dir, "src/App.tsx", "x")
+	write(t, dir, "src/app.css", "x")
+	r := h.run("recommend", "--dir", dir)
+	if r.code != 0 || !strings.Contains(r.out, "the included plugin ui-kit@acme mentions") || strings.Contains(r.out, "other") {
+		t.Fatalf("%d\n%s\n%s", r.code, r.out, r.err)
 	}
 }

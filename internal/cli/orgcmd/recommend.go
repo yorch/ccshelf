@@ -76,9 +76,13 @@ rules from the org data repo.`,
 			}
 			if r.catalog != nil {
 				noteSource(c, cd)
+				terms := pluginTerms(r.catalog, nil)
 				profs := make([]recommend.ProfileInfo, 0, len(r.catalog.Profiles))
 				for _, m := range r.catalog.Profiles {
-					profs = append(profs, recommend.ProfileInfo{Name: m.Name, Description: m.Description, Status: m.Status, WhenToUse: m.WhenToUse})
+					profs = append(profs, recommend.ProfileInfo{
+						Name: m.Name, Description: m.Description, Status: m.Status, WhenToUse: m.WhenToUse,
+						Plugins: pluginInfos(m.Plugins, terms),
+					})
 				}
 				recs := recommend.ForCatalog(r.catalog, sig, profs)
 				if limit > 0 && len(recs) > limit {
@@ -165,8 +169,12 @@ func includedPlugins(r *repo, m *profile.Manifest, terms map[string][]string) []
 	if res, err := profile.Resolve(m.Name, []profile.Source{r.source()}, profile.ResolveOptions{}); err == nil {
 		include = res.Merged.Plugins.Include
 	}
-	out := make([]recommend.PluginInfo, 0, len(include))
-	for _, id := range include {
+	return pluginInfos(include, terms)
+}
+
+func pluginInfos(ids []string, terms map[string][]string) []recommend.PluginInfo {
+	out := make([]recommend.PluginInfo, 0, len(ids))
+	for _, id := range ids {
 		out = append(out, recommend.PluginInfo{ID: id, Terms: terms[id]})
 	}
 	return out
