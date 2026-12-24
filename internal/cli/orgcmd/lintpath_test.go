@@ -23,6 +23,8 @@ func TestLintGitHubPaths(t *testing.T) {
 		{"no workspace", root, "", top, "file=org/profiles/bad.toml"},
 		{"workspace elsewhere", root, t.TempDir(), top, "file=org/profiles/bad.toml"},
 		{"neither contains the root", root, "", filepath.Join(root, "mcp"), "file=profiles/bad.toml"},
+		// The base contains the file but not the root (S5).
+		{"working directory below the root", root, "", filepath.Join(root, "profiles"), "file=profiles/bad.toml"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t, tc.root)

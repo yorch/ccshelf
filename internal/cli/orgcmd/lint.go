@@ -119,7 +119,6 @@ func annotationPath(c *clicore.Context, root, file string) string {
 		}
 		return p
 	}
-	abs := filepath.Join(real(root), filepath.FromSlash(file))
 	wd, err := c.Getwd()
 	if err != nil {
 		wd = ""
@@ -128,8 +127,10 @@ func annotationPath(c *clicore.Context, root, file string) string {
 		if base == "" {
 			continue
 		}
-		if rel, err := filepath.Rel(real(base), abs); err == nil && filepath.IsLocal(rel) {
-			return filepath.ToSlash(rel)
+		// The base must contain root, not only this file. Otherwise the paths
+		// of one report have different bases.
+		if rel, err := filepath.Rel(real(base), real(root)); err == nil && filepath.IsLocal(rel) {
+			return filepath.ToSlash(filepath.Join(rel, filepath.FromSlash(file)))
 		}
 	}
 	return file
