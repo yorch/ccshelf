@@ -79,6 +79,23 @@ Put the flags of ccshelf before the profile name. Everything after the profile n
 ccshelf run sre-night --resume
 ```
 
+### Turn a skill off in one profile
+
+A **standalone skill** is a skill in `~/.claude/skills`, not one from a plugin. All of them stay on in a profile unless you turn them off. To disable a skill in a new profile, name it with `--skill-off`:
+
+```sh
+ccshelf new notes --plugin docs-writer@acme --skill-off legacy-helper
+```
+
+For a profile that exists, open it with `ccshelf edit sre-night` and add the name to the list:
+
+```toml
+[skills]
+off = ["legacy-helper"]
+```
+
+The skill is off only in sessions of that profile. ccshelf does not delete the skill, and plain `claude` and your other profiles keep it. You cannot turn off one skill of a plugin in this way. Leave the whole plugin out of the profile instead.
+
 ## 5. If a plugin is not installed
 
 When a profile names a plugin that Claude Code does not list, `ccshelf run` prints a warning with the install command:
@@ -186,7 +203,25 @@ ccshelf new writing --plugin docs-writer@acme --mcp issues --mcp linear
 
 ## 8. More than one Claude account
 
-Each Claude Code account has its own configuration directory, so each account needs its own plugin installs. `ccshelf account add` creates an account and prints the one-time steps to log in. `ccshelf run --account <name>` starts a profile under that account. The name `claude-default` selects your original login. See the [launcher design](design/launcher.md) for the details.
+You can use two accounts, for example one for work and one for yourself. Create the second account and follow the one-time steps that the command prints to log in:
+
+```sh
+ccshelf account add work
+ccshelf run --account work sre-night
+```
+
+Each account has its own configuration directory, so each account needs its own plugin installs.
+
+To use the new account in every run, make it the default with `ccshelf config set default_account work`.
+
+**To go back to your original login**, select `claude-default` for one run (after v0.11.2), or remove the default account:
+
+```sh
+ccshelf run --account claude-default sre-night
+ccshelf config unset default_account
+```
+
+Plain `claude` always uses your original login, unless you set `CLAUDE_CONFIG_DIR` yourself. See the [launcher design](design/launcher.md) for the details.
 
 ## 9. Keep ccshelf up to date
 
