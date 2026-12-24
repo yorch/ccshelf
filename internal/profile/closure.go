@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"sort"
 )
@@ -116,13 +115,9 @@ func sortedCopy(s []string) []string {
 
 // profileDigests returns the digests of the identity and controls items of m.
 func profileDigests(m *Manifest) (identity, controls string, err error) {
-	id, err := json.Marshal(profileIdentity{
-		Name: m.Name, Description: m.Description, Owner: m.Owner, Status: m.Status, SupersededBy: m.SupersededBy,
-		WhenToUse: append([]string{}, m.WhenToUse...), AvoidWhen: append([]string{}, m.AvoidWhen...),
-		Model: m.Session.Model, Effort: m.Session.Effort,
-	})
+	id, err := IdentityJSON(m)
 	if err != nil {
-		return "", "", fmt.Errorf("encoding profile %q: %w", m.Name, err)
+		return "", "", err
 	}
 	ctl, err := ControlsJSON(m)
 	if err != nil {

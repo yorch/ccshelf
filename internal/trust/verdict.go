@@ -4,12 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"reflect"
 	"sort"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/yorch/ccshelf/internal/config"
 	"github.com/yorch/ccshelf/internal/profile"
@@ -82,8 +80,15 @@ type Change struct {
 	// (environment variables added or removed, plugin includes and excludes,
 	// inherit_user_settings, account, ...), one plain-words line each.
 	Fields []string
+	// TrustedAs names the profile whose current trust record holds exactly this
+	// item (same content). It is set only for a personal profile that has no
+	// record yet and extends a trusted shared profile (see Verdict.TrustedAs).
+	TrustedAs string
 	// SetsEnv is true when the profile controls set environment variables.
 	SetsEnv bool
+	// oldText and newText are the canonical JSON of a profile or
+	// profile-controls item. oldText is "" when it is not known.
+	oldText, newText string
 }
 
 // Verdict is the result of Check.
@@ -107,6 +112,15 @@ type Verdict struct {
 	// lockfile holds it for this other profile. No head was read then, so
 	// Describe does not say that the branch moved.
 	AcceptedFor string
+	// TrustedAs lists the shared profiles that this personal profile extends
+	// and that the user trusts already, at the same commit and content.
+	TrustedAs []string
+	// Accepted is the trust record that Changes compares with. It is nil when
+	// there is none.
+	Accepted *Entry
+	// now is the resolved profile that Hash covers. The review shows its
+	// in-memory content and never reads a file again.
+	now *profile.Resolved
 	// Problem explains an inconsistent closure (never trusted).
 	Problem string
 }
@@ -144,15 +158,7 @@ func identify(r *profile.Resolved) identity {
 		if src.Kind() == profile.KindProject {
 			id.project = true
 		}
-		rec := SourceRecord{Commit: src.Commit()}
-		if l, ok := src.(locator); ok {
-			rec.Source, rec.Ref = l.Locator(), l.Ref()
-		} else {
-			rec.Source = profile.PortableSourceID(src)
-			if src.Kind() == profile.KindProject {
-				rec.Source = projectSource(src)
-			}
-		}
+		rec := recordOf(src)
 		if seen[rec.Source] {
 			continue
 		}
@@ -164,6 +170,75 @@ func identify(r *profile.Resolved) identity {
 		id.sources = append(id.sources, rec)
 	}
 	return id
+}
+
+// recordOf returns the lockfile identity and pin of a shared source.
+func recordOf(src profile.Source) SourceRecord {
+	rec := SourceRecord{Commit: src.Commit()}
+	if l, ok := src.(locator); ok {
+		rec.Source, rec.Ref = l.Locator(), l.Ref()
+		return rec
+	}
+	rec.Source = profile.PortableSourceID(src)
+	if src.Kind() == profile.KindProject {
+		rec.Source = projectSource(src)
+	}
+	return rec
+}
+
+// markTrustedParents finds the shared profiles that the personal profile r
+// extends and that have a trust record for the content and commit in use. It
+// marks each change whose item is in such a record. Only equal items (kind,
+// name, digest and risk) count, so everything that is marked was reviewed
+// before, byte for byte. It changes no trust decision.
+func (s *Store) markTrustedParents(v *Verdict, r *profile.Resolved) {
+	if r.Kind != profile.KindPersonal {
+		return
+	}
+	now := map[profile.ClosureItem]bool{}
+	for _, it := range r.Closure.Items {
+		now[it] = true
+	}
+	covered := map[profile.ClosureItem]string{}
+	s.mu.Lock()
+	for i := len(r.Chain) - 1; i >= 0; i-- {
+		f := r.Chain[i]
+		if f.Source.Kind() == profile.KindPersonal || f.Source.Kind() == profile.KindProject {
+			continue
+		}
+		e := s.find(f.Name, recordOf(f.Source).Source)
+		if e == nil || !sameProfiles(e, now) {
+			continue
+		}
+		adds := false
+		for _, it := range e.Items {
+			if now[it] && covered[it] == "" {
+				covered[it] = f.Name
+				adds = adds || it.Kind == profile.ItemProfileControls
+			}
+		}
+		if adds {
+			v.TrustedAs = append(v.TrustedAs, f.Name)
+		}
+	}
+	s.mu.Unlock()
+	for i := range v.Changes {
+		v.Changes[i].TrustedAs = covered[v.Changes[i].Item]
+	}
+}
+
+// sameProfiles reports whether every profile and source (with its commit) of
+// the record is in use now, unchanged.
+func sameProfiles(e *Entry, now map[profile.ClosureItem]bool) bool {
+	for _, it := range e.Items {
+		switch it.Kind {
+		case profile.ItemProfile, profile.ItemProfileControls, profile.ItemSource:
+			if !now[it] {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // legacyProjectSource was the lockfile source of every project profile before
@@ -203,12 +278,27 @@ func movedSource(old *Entry, now []SourceRecord) (was, is SourceRecord, ok bool)
 	return SourceRecord{}, SourceRecord{}, false
 }
 
-// closureHash returns the hash of r's items, failing when r.Closure.Hash does
-// not match them.
+// closureHash returns the hash of r's items. It fails when r.Closure.Hash does
+// not match them, or when a text or an MCP server of r is not the one that its
+// item covers: the review shows that content, so the hash must cover it.
 func closureHash(r *profile.Resolved) (string, error) {
 	h := profile.HashItems(r.Closure.Items)
 	if h != r.Closure.Hash {
 		return "", ErrInconsistentClosure
+	}
+	for _, it := range r.Closure.Items {
+		content := it.Digest
+		switch it.Kind {
+		case profile.ItemPrompt:
+			content = profile.DigestBytes(r.Prompt)
+		case profile.ItemRegistry:
+			content = r.MCP[it.Name].Digest()
+		case profile.ItemInstruction:
+			content = profile.DigestBytes(instructionText(r, it.Name))
+		}
+		if content != it.Digest {
+			return "", ErrInconsistentClosure
+		}
 	}
 	return h, nil
 }
@@ -233,7 +323,7 @@ func (s *Store) CheckWithProject(r *profile.Resolved, projectTrusted bool) Verdi
 	if err != nil {
 		return Verdict{State: Changed, Profile: r.Name, Risky: true, Problem: err.Error()}
 	}
-	v.Hash = hash
+	v.Hash, v.now = hash, r
 	id := identify(r)
 	if !id.needsEntry {
 		v.State = Trusted
@@ -256,8 +346,10 @@ func (s *Store) CheckWithProject(r *profile.Resolved, projectTrusted bool) Verdi
 		v.State = New
 		v.Changes = diff(nil, nil, r)
 		v.Risky = anyRisky(v.Changes)
+		s.markTrustedParents(&v, r)
 		return v
 	}
+	v.Accepted = old
 	v.Changes = diff(old.Items, old.Controls, r)
 	v.Risky = anyRisky(v.Changes)
 	if was, is, moved := movedSource(old, id.sources); moved {
@@ -302,6 +394,7 @@ func diff(old []profile.ClosureItem, oldControls map[string]string, r *profile.R
 			}
 		}
 	}
+	fresh := len(old) == 0
 	var out []Change
 	seen := map[itemKey]bool{}
 	for _, it := range r.Closure.Items {
@@ -326,8 +419,14 @@ func diff(old []profile.ClosureItem, oldControls map[string]string, r *profile.R
 			if had {
 				oldText = oldControls[it.Name]
 			}
-			c.Fields = controlLines(had, oldText, newControls[it.Name])
-			c.SetsEnv = setsEnv(newControls[it.Name])
+			c.oldText, c.newText = oldText, newControls[it.Name]
+			c.Fields = fieldLines(fresh, had, c.oldText, c.newText)
+			c.SetsEnv = setsEnv(c.newText)
+		case profile.ItemProfile:
+			c.newText = identityText(r, it.Name)
+			if !had {
+				c.Fields = fieldLines(fresh, false, "", c.newText)
+			}
 		}
 		out = append(out, c)
 	}
@@ -418,10 +517,12 @@ func stringSet(v any) (set map[string]bool, order []string) {
 	return set, order
 }
 
-// controlLines explains how a profile's controls differ: one line per field.
+// fieldLines explains how the canonical JSON of a profile item differs: one
+// line per field. With fresh there is no trust record at all, so the lines
+// give the values and do not call each one "added".
 // hadOld says whether an earlier version exists; when it does but its text was
 // not recorded (an older lockfile) the line says so instead of guessing.
-func controlLines(hadOld bool, oldText, newText string) []string {
+func fieldLines(fresh, hadOld bool, oldText, newText string) []string {
 	var lines []string
 	if hadOld && oldText == "" {
 		lines = append(lines, "what changed is unknown: the earlier version of these settings was not recorded. They are now:")
@@ -446,7 +547,12 @@ func controlLines(hadOld bool, oldText, newText string) []string {
 			continue
 		}
 		if nvm, ok := nv.(map[string]any); ok {
-			lines = append(lines, envLines(ov, nvm)...)
+			for _, l := range envLines(ov, nvm) {
+				if fresh {
+					l = strings.TrimSuffix(l, " added")
+				}
+				lines = append(lines, l)
+			}
 			continue
 		}
 		if ovm, ok := ov.(map[string]any); ok {
@@ -455,6 +561,10 @@ func controlLines(hadOld bool, oldText, newText string) []string {
 		}
 		_, isList := nv.([]any)
 		if _, oldList := ov.([]any); isList || oldList {
+			if fresh {
+				lines = append(lines, fmt.Sprintf("%s: %s", k, valueText(nv)))
+				continue
+			}
 			lines = append(lines, listLines(k, ov, nv)...)
 			continue
 		}
@@ -614,169 +724,6 @@ func secretLike(name string) bool {
 // isRefName reports whether an environment variable name is a *_REF: its
 // value points into a secret store and is never shown.
 func isRefName(name string) bool { return strings.HasSuffix(strings.ToUpper(name), "_REF") }
-
-// clean makes s safe to print on one line: control characters (including
-// ESC, CR, backspace and the C1 range), invisible and bidirectional formatting
-// characters, line separators and invalid UTF-8 become U+FFFD. It never
-// shortens the text: a long value is wrapped by Describe, not cut, because
-// what is hidden cannot be reviewed.
-func clean(s string) string { return ui.SanitizeLine(s) }
-
-// wrapWidth is the column Describe wraps long lines at.
-const wrapWidth = 100
-
-// wrapText splits s into lines of at most width runes, preferring spaces and
-// breaking inside a word only when it is longer than a line. No character is
-// dropped except the single space a line is broken at.
-func wrapText(s string, width int) []string {
-	var lines []string
-	for utf8.RuneCountInString(s) > width {
-		cut := 0
-		n := 0
-		for i, r := range s {
-			if n == width {
-				break
-			}
-			if r == ' ' && n > 0 {
-				cut = i
-			}
-			n++
-		}
-		if cut == 0 {
-			// no space in the first width runes: break inside the word
-			n = 0
-			for i := range s {
-				if n == width {
-					cut = i
-					break
-				}
-				n++
-			}
-			lines = append(lines, s[:cut])
-			s = s[cut:]
-			continue
-		}
-		lines = append(lines, s[:cut])
-		s = s[cut+1:]
-	}
-	return append(lines, s)
-}
-
-func (c Change) describe() string {
-	name := clean(c.Item.Name)
-	switch c.Item.Kind {
-	case profile.ItemRegistry:
-		switch c.Kind {
-		case Added:
-			return fmt.Sprintf("new MCP server %s %s", name, clean(c.Detail))
-		case Altered:
-			return fmt.Sprintf("MCP server %s changed and now %s", name, clean(c.Detail))
-		default:
-			return fmt.Sprintf("MCP server %s removed", name)
-		}
-	case profile.ItemPrompt:
-		switch c.Kind {
-		case Added:
-			return fmt.Sprintf("system prompt file %s added", name)
-		case Altered:
-			return fmt.Sprintf("prompt text changed (%s)", name)
-		default:
-			return fmt.Sprintf("system prompt file %s removed", name)
-		}
-	case profile.ItemInstruction:
-		switch c.Kind {
-		case Added:
-			return fmt.Sprintf("instructions file %s added", name)
-		case Altered:
-			return fmt.Sprintf("instructions file %s changed", name)
-		default:
-			return fmt.Sprintf("instructions file %s removed", name)
-		}
-	case profile.ItemPlugin:
-		return fmt.Sprintf("plugin %s %s", name, c.Kind)
-	case profile.ItemProfile:
-		return fmt.Sprintf("profile %s %s", name, c.Kind)
-	case profile.ItemProfileControls:
-		s := fmt.Sprintf("profile %s controls %s", name, c.Kind)
-		if c.SetsEnv {
-			s += " (sets environment variables)"
-		}
-		return s
-	case profile.ItemSource:
-		return fmt.Sprintf("source %s %s", name, c.Kind)
-	}
-	return fmt.Sprintf("%s %s %s", clean(c.Item.Kind), name, c.Kind)
-}
-
-// Describe writes a plain-words summary for a person: risky changes first,
-// then the others. It prints names and commands, never secret values.
-func (v Verdict) Describe(w io.Writer) {
-	p := func(format string, a ...any) { _, _ = fmt.Fprintf(w, format+"\n", a...) }
-	name := clean(v.Profile)
-	switch v.State {
-	case Trusted:
-		p("Profile %q is trusted.", name)
-		return
-	case New:
-		p("Profile %q has not been trusted yet.", name)
-	case Changed:
-		p("Profile %q changed since you last trusted it.", name)
-	case TagMoved:
-		if b, ok := strings.CutPrefix(v.Ref, config.BranchRefPrefix); ok && v.AcceptedFor != "" {
-			p("Profile %q: profile %q trusted commit %s of the branch %q of %s (you trusted %s). Treat this as an untrusted update.", name, clean(v.AcceptedFor), clean(short(v.NewCommit)), clean(b), clean(v.MovedSource), clean(short(v.OldCommit)))
-		} else if ok {
-			p("Profile %q: the branch %q of %s now points to commit %s (you trusted %s). Treat this as an untrusted update.", name, clean(b), clean(v.MovedSource), clean(short(v.NewCommit)), clean(short(v.OldCommit)))
-		} else {
-			p("Profile %q: the ref %q of %s now points to commit %s (you trusted %s). Treat this as an untrusted update.", name, clean(v.Ref), clean(v.MovedSource), clean(short(v.NewCommit)), clean(short(v.OldCommit)))
-		}
-	case ProjectUntrusted:
-		p("Profile %q comes from a project folder that has not been trusted.", name)
-	}
-	if v.Problem != "" {
-		item(w, "Problem: ", clean(v.Problem))
-	}
-	var risky, other []Change
-	for _, c := range v.Changes {
-		if c.Risky {
-			risky = append(risky, c)
-		} else {
-			other = append(other, c)
-		}
-	}
-	if len(risky) > 0 {
-		p("Needs your review (these run code or change what the model is told):")
-		for _, c := range risky {
-			describeChange(w, c)
-		}
-	}
-	if len(other) > 0 {
-		p("Other changes:")
-		for _, c := range other {
-			describeChange(w, c)
-		}
-	}
-}
-
-// item writes text wrapped to wrapWidth, the first line after first and the
-// others after the same number of spaces.
-func item(w io.Writer, first, text string) {
-	pad := strings.Repeat(" ", utf8.RuneCountInString(first))
-	for i, line := range wrapText(text, wrapWidth) {
-		lead := pad
-		if i == 0 {
-			lead = first
-		}
-		_, _ = fmt.Fprintf(w, "%s%s\n", lead, line)
-	}
-}
-
-// describeChange writes one change, then the fields of a controls change.
-func describeChange(w io.Writer, c Change) {
-	item(w, "  - ", c.describe())
-	for _, f := range c.Fields {
-		item(w, "      * ", clean(f))
-	}
-}
 
 func short(sha string) string {
 	if len(sha) > 12 {

@@ -17,13 +17,18 @@ import (
 
 func (l *launcher) trustCmd() *cobra.Command {
 	var accept string
-	var revoke, project bool
+	var revoke, project, full bool
 	c := &cobra.Command{
 		Use:   "trust [profile]",
 		Short: "Review and trust a shared profile (or a project folder)",
 		Long: `Show what a profile's closure runs (MCP servers, prompts, plugins, environment
-names) and record it as trusted. In a terminal, the command asks you to confirm
-what it shows. For scripts, name exactly what you accept:
+names) and record it as trusted. The review starts with a summary. It shows the
+text of each prompt and instructions file, or the difference from the text that
+you trusted before. It says where it cuts a long text. --full cuts nothing, and
+also lists what you trust already through another profile.
+
+In a terminal, the command asks you to confirm what it shows. For scripts, name
+exactly what you accept:
 
   ccshelf trust <profile> --accept <closure-hash>
 
@@ -32,8 +37,8 @@ You can give it with or without the "sha256:" prefix.
 --yes does not exist here: trust is never accepted by default.
 
 --project reviews the repository's .ccshelf folder (loaded only when
-trust.trust_project_profiles is true). With --project, --accept takes the
-folder hash.
+trust.trust_project_profiles is true). It lists the files and the profiles of
+the folder. With --project, --accept takes the folder hash.
 --revoke removes the records of a profile (or of the project folder). It reads
 no source and does not use the network.`,
 		Args: cobra.MaximumNArgs(1),
@@ -41,10 +46,14 @@ no source and does not use the network.`,
 	c.Flags().StringVar(&accept, "accept", "", "closure hash (or, with --project, folder hash) you accept, with or without the sha256: prefix")
 	c.Flags().BoolVar(&revoke, "revoke", false, "remove the trust records instead")
 	c.Flags().BoolVar(&project, "project", false, "act on the repository's .ccshelf folder")
+	c.Flags().BoolVar(&full, "full", false, "show every text in full, and also what you trust already through another profile")
 	c.RunE = l.do(func(ctx context.Context, cc *clicore.Context, _ *cobra.Command, args []string) error {
 		accept = bareHash(accept)
 		if revoke && accept != "" {
 			return ui.Usage(errors.New("give --accept or --revoke, not both"))
+		}
+		if full && (project || revoke) {
+			return ui.Usage(errors.New("--full applies only to the review of a profile"))
 		}
 		if project {
 			if len(args) > 0 {
@@ -56,7 +65,7 @@ no source and does not use the network.`,
 		if revoke {
 			return revokeProfile(ctx, cc, first(args))
 		}
-		return l.trustProfile(ctx, cc, first(args), accept)
+		return l.trustProfile(ctx, cc, first(args), accept, full)
 	})
 	return c
 }
@@ -73,7 +82,7 @@ func bareHash(s string) string {
 	return s
 }
 
-func (l *launcher) trustProfile(ctx context.Context, cc *clicore.Context, name, accept string) error {
+func (l *launcher) trustProfile(ctx context.Context, cc *clicore.Context, name, accept string, full bool) error {
 	// Reviewing re-resolves the git tags on the remote, so a tag that moved
 	// since the last acceptance is seen (a run uses the pinned commit).
 	s, err := l.openWith(ctx, cc, openOpts{prepare: true, refresh: true})
@@ -111,7 +120,7 @@ func (l *launcher) trustProfile(ctx context.Context, cc *clicore.Context, name, 
 			"project profiles need: ccshelf trust --project (then trust the profile)"))
 	}
 	fmt.Fprintf(cc.Streams.Out, "Profile %s needs trust (%s). Closure: %s\n", ui.Sanitize(r.Name), v.State, v.Hash)
-	v.Describe(cc.Streams.Out)
+	s.review(ctx, cc.Streams.Out, v, full)
 	if accept != "" {
 		if err := store.Accept(r, accept); err != nil {
 			if errors.Is(err, trust.ErrHashMismatch) {
@@ -227,14 +236,15 @@ func (l *launcher) trustProject(ctx context.Context, cc *clicore.Context, accept
 		okf(cc, "project trust removed")
 		return nil
 	}
-	hash, err := trust.HashProjectFolder(root)
+	hash, files, err := trust.ReadProjectFolder(root)
 	if err != nil {
 		return ui.Failure(fmt.Errorf("reading the .ccshelf folder: %w", err))
 	}
 	if !cfg.Trust.TrustProjectProfiles {
 		warnf(cc, "trust.trust_project_profiles is false: project profiles stay off even when the folder is trusted")
 	}
-	fmt.Fprintf(cc.Streams.Out, "Project folder %s (content hash %s)\n", ui.Sanitize(root), hash)
+	fmt.Fprintf(cc.Streams.Out, "Project folder %s (content hash %s)\n", ui.SanitizeLine(root), hash)
+	reviewProjectFiles(cc.Streams.Out, cc.Mode.Width, ps, root, hash, files)
 	if accept != "" {
 		if accept != hash {
 			return ui.TrustRequired(fmt.Errorf("the folder hash is %s, not the one you accepted", hash))
@@ -259,6 +269,7 @@ func (l *launcher) trustProject(ctx context.Context, cc *clicore.Context, accept
 		}
 		return ui.Failure(fmt.Errorf("recording project trust: %w", err))
 	}
+	saveProjectSnapshot(hash, files, cc.Now())
 	okf(cc, "trusted the project folder (hash %s)", hash)
 	if accept == "" {
 		rec := ui.NewRecorder("trust")

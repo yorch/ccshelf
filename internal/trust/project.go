@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/yorch/ccshelf/internal/config"
+	"github.com/yorch/ccshelf/internal/profile"
 )
 
 // ProjectFolder is the folder inside a repository that holds project profiles.
@@ -154,20 +155,38 @@ func realRoot(root string) (string, error) {
 // Symlinks and other special files are errors, and the folder is bounded in
 // size. HashProjectFolder uses root as given (callers pass the real path).
 func HashProjectFolder(root string) (string, error) {
+	hash, _, err := ReadProjectFolder(root)
+	return hash, err
+}
+
+// ProjectFile is one file of a project folder.
+type ProjectFile struct {
+	// Path is slash separated and relative to the .ccshelf folder.
+	Path string
+	// Size is the number of bytes.
+	Size int
+	// Digest is the hex SHA-256 of the content.
+	Digest string
+}
+
+// ReadProjectFolder is HashProjectFolder that also lists the files. The list
+// and the hash come from one read, so a review of the list describes exactly
+// what the hash covers.
+func ReadProjectFolder(root string) (hash string, files []ProjectFile, err error) {
 	dir := filepath.Join(root, ProjectFolder)
 	fi, err := os.Lstat(dir)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return "", ErrNoProjectFolder
+			return "", nil, ErrNoProjectFolder
 		}
-		return "", fmt.Errorf("inspecting %s: %w", dir, err)
+		return "", nil, fmt.Errorf("inspecting %s: %w", dir, err)
 	}
 	if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
-		return "", fmt.Errorf("%s must be a plain directory, not a symlink", dir)
+		return "", nil, fmt.Errorf("%s must be a plain directory, not a symlink", dir)
 	}
 	ents, err := readProjectTree(dir)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	h := sha256.New()
 	put := func(b []byte) {
@@ -185,8 +204,9 @@ func HashProjectFolder(root string) (string, error) {
 		put([]byte("f"))
 		put([]byte(e.rel))
 		put(e.data)
+		files = append(files, ProjectFile{Path: e.rel, Size: len(e.data), Digest: profile.DigestBytes(e.data)})
 	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	return hex.EncodeToString(h.Sum(nil)), files, nil
 }
 
 // projectEntry is one directory or file below <root>/.ccshelf.

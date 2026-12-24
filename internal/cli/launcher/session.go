@@ -143,6 +143,8 @@ type session struct {
 	// gitIDs holds the ids of the prepared git sources, which are the ones
 	// expected to carry a ccshelf.toml.
 	gitIDs map[string]bool
+	// gitConf holds the configuration of each prepared git source by its id.
+	gitConf map[string]config.SourceConfig
 	// lock caches the trust lockfile entries read for the cached commits.
 	lock       []trust.Entry
 	lockLoaded bool
@@ -337,7 +339,7 @@ func (l *launcher) openWith(ctx context.Context, cc *clicore.Context, o openOpts
 	}
 	s := &session{
 		l: l, cc: cc, cfg: cfg, cfgPath: cfgPath, choice: choice, cwd: cwd,
-		env: claude.Env(cc.Environ(), extra), refresh: o.refresh, refreshBranches: o.refreshBranches, gitIDs: map[string]bool{}, branchFresh: map[string]bool{}, pinned: o.pinned,
+		env: claude.Env(cc.Environ(), extra), refresh: o.refresh, refreshBranches: o.refreshBranches, gitIDs: map[string]bool{}, gitConf: map[string]config.SourceConfig{}, branchFresh: map[string]bool{}, pinned: o.pinned,
 	}
 	if o.needClaude {
 		if _, err := s.locate(); err != nil {
@@ -520,6 +522,7 @@ func (s *session) buildSources(ctx context.Context, prepare bool) error {
 			}
 			if s.addShared(label, g) {
 				s.gitIDs[g.ID()] = true
+				s.gitConf[g.ID()] = sc
 			}
 		case config.SourcePlugin:
 			s.hasPluginSource = true
@@ -969,8 +972,8 @@ func (s *session) collectProtected() error {
 // here: an edit of a list (a plugin or MCP server dropped from protection)
 // changes the closure hash and needs a review like any other risky change.
 const (
-	itemProtectPlugin = "protect-plugin"
-	itemProtectMCP    = "protect-mcp"
+	itemProtectPlugin = trust.ItemProtectPlugin
+	itemProtectMCP    = trust.ItemProtectMCP
 )
 
 // pinProtected adds the protected plugins and MCP labels to the closure of r

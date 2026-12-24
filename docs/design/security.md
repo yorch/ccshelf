@@ -19,7 +19,13 @@ As defense in depth, the env policy first applies a denylist of known-dangerous 
 - The lockfile (`~/.config/ccshelf/lock.json`) hashes the **fully resolved closure**: the profile, its `extends` parents, the MCP registry entries it references, the prompt file bytes and the source commit SHA. A change to `mcp/registry.toml` that alters what `figma` runs changes the hash.
 - The lockfile has one entry per profile and source. The source of a project profile includes a hash of the real path of its folder, so two repositories with a profile of the same name have separate entries. An entry from an older ccshelf without that hash never matches, and the profile needs trust once more.
 - For a closure that includes a non-personal (org or project) source, every change needs trust again: `ccshelf trust <profile>` shows a diff and asks. This includes identity-only edits such as `description`, `when_to_use`, `model` or `effort`. A personal-only closure is always trusted. A closure never trusted before still prompts on a terminal.
-- The diff lists risky items first and marks them:
+- The review starts with a summary in plain words. The programs that run on this machine come first, with the full command. Then come the plugins, the texts for the model, the environment variable names and the session settings. The details follow:
+  - The text of each prompt and instructions file, or a line diff from the trusted text. A text longer than 40 rows is cut, and the review says so and names the file. `ccshelf trust <profile> --full` cuts nothing.
+  - The old and the new value of each changed field. The lockfile stores digests of the texts, MCP entries and identity fields, not their values. ccshelf reads the old values from the cached checkout of the trusted commit (or a cached prompt), with no network. It uses an old value only when its digest is the one in the lockfile. Otherwise the review says that the old value is not available.
+  - For a new personal profile that extends a shared profile which the user trusts at the same commit and content, only what is new. `--full` shows everything. The profile still needs its own trust.
+- All text in the review is untrusted. ccshelf replaces control, bidirectional and invisible characters, starts each line of file text with `|`, and breaks long lines itself, so a text cannot look like a line of ccshelf. The review shows the in-memory content that the accepted hash covers. The trust check refuses a closure whose texts or MCP entries do not match its items.
+- `ccshelf trust --project` lists the files and profile names of the folder. The list and the hash come from one read. When a private cache file holds the earlier list, each file is marked new, changed, removed or unchanged. `project-trust.json` keeps its format.
+- The details of a change list risky items first and mark them:
   - every profile's controls (plugins, skills, MCP servers and controls, `extends`, account, `inherit_user_settings`, `session.env`, prompt file name, `on_blocked`)
   - registry entries
   - prompt text
@@ -93,7 +99,7 @@ The catalog site renders sidecar and marketplace text with `textContent` and a s
 The automatic `install` mode is limited to the same major version, stable releases and never a downgrade. See [update.md](update.md).
 
 **Smaller items to track:**
-- Trust fatigue (show a risk-only summary).
+- Trust fatigue (the review starts with a summary, but a long review can still tire the reader).
 - `ccshelf init --git-url <url>` must only write source entries and never trust anything.
 - An account must be a name, never a path.
 - Employer approval before the repo goes public.
