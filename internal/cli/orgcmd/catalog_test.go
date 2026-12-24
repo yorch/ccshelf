@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -235,5 +236,81 @@ func TestNoSiteKeepsFilesItDidNotGenerate(t *testing.T) {
 	}
 	if got := read(t, dest, "index.html"); got != own {
 		t.Errorf("index.html = %q", got)
+	}
+}
+
+func TestCatalogBuildListsProfilePlugins(t *testing.T) {
+	root := copyExample(t)
+	h := newHarness(t, root)
+	dest := filepath.Join(t.TempDir(), "site")
+	if r := h.run("catalog", "build", "--out", dest); r.code != 0 {
+		t.Fatalf("code %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	var cat struct {
+		Profiles []struct {
+			Name    string
+			Extends []string
+			Plugins []string
+		}
+	}
+	if err := json.Unmarshal([]byte(read(t, dest, "catalog.json")), &cat); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, p := range cat.Profiles {
+		if p.Plugins == nil {
+			t.Errorf("%s: no plugin list", p.Name)
+		}
+		got[p.Name] = strings.Join(p.Extends, ",") + " " + strings.Join(p.Plugins, ",")
+	}
+	want := map[string]string{
+		"base":     " ",
+		"frontend": "base design-kit@acme,docs-writer@acme",
+		"seo":      "base docs-writer@acme,seo-tools@acme",
+		"sre":      "base partner-linter@acme,sre-kit@acme",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("profiles = %q, want %q", got, want)
+	}
+}
+
+func TestCatalogBuildMarksOnlyEmptyProfiles(t *testing.T) {
+	root := copyExample(t)
+	for name, body := range map[string]string{
+		"mcp-only":   "[mcp]\nservers = [\"figma\"]\n",
+		"skill-only": "[skills]\noff = [\"x\"]\n",
+		"prompted":   "[session]\nappend_system_prompt_file = \"prompts/frontend.md\"\n",
+		"instructed": "[instructions]\nfiles = [\"prompts/frontend.md\"]\n",
+		"modeled":    "[session]\nmodel = \"opus\"\n",
+	} {
+		data := "name = \"" + name + "\"\ndescription = \"d\"\n" + body
+		if err := os.WriteFile(filepath.Join(root, "profiles", name+".toml"), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := newHarness(t, root)
+	dest := filepath.Join(t.TempDir(), "site")
+	// The added profiles may raise lint findings. The output is written anyway.
+	r := h.run("catalog", "build", "--out", dest)
+	var cat struct {
+		Profiles []struct {
+			Name        string
+			AddsNothing bool `json:"adds_nothing"`
+			Plugins     []string
+		}
+	}
+	if err := json.Unmarshal([]byte(read(t, dest, "catalog.json")), &cat); err != nil {
+		t.Fatalf("%v\n%s", err, r.err)
+	}
+	for _, p := range cat.Profiles {
+		if p.Plugins == nil {
+			t.Errorf("%s did not resolve: %s", p.Name, r.err)
+		}
+		if p.AddsNothing != (p.Name == "base") {
+			t.Errorf("%s: adds_nothing = %v", p.Name, p.AddsNothing)
+		}
+	}
+	if len(cat.Profiles) != 9 {
+		t.Errorf("profiles = %d", len(cat.Profiles))
 	}
 }

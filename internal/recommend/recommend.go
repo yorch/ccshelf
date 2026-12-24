@@ -31,6 +31,16 @@ const (
 	// directory; avoidWeight is subtracted per avoid_when keyword.
 	keywordWeight = 1.0
 	avoidWeight   = 1.5
+	// nameWeight, descriptionWeight and pluginWeight are the scores of one
+	// technology found in the profile name, in its description, and in the
+	// name, tags or keywords of a plugin that the profile includes. A plugin
+	// says less about the profile, so one word of a plugin is not enough.
+	nameWeight        = 1.0
+	descriptionWeight = 1.0
+	pluginWeight      = 0.5
+	// incidentalWeight is the score of an incidental technology (see
+	// incidentalWords) in a description: one alone is not enough.
+	incidentalWeight = 0.5
 	// minProfileScore is the least score a profile needs to be listed.
 	minProfileScore = 1.0
 
@@ -40,12 +50,23 @@ const (
 
 // ProfileInfo describes a profile to the recommender.
 type ProfileInfo struct {
-	Name      string
-	Status    string // "", active, experimental or deprecated
-	WhenToUse []string
-	AvoidWhen []string
+	Name        string
+	Description string
+	Status      string // "", active, experimental or deprecated
+	WhenToUse   []string
+	AvoidWhen   []string
 	// SupersededBy names the profile that replaces a deprecated one.
 	SupersededBy string
+	// Plugins are the plugins that the profile includes.
+	Plugins []PluginInfo
+}
+
+// PluginInfo describes a plugin that a profile includes.
+type PluginInfo struct {
+	// ID is name@marketplace.
+	ID string
+	// Terms are the tags, the category and the keywords of the plugin.
+	Terms []string
 }
 
 // Recommendation is one suggested plugin or profile.

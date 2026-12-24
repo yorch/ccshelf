@@ -356,3 +356,44 @@ func TestRelevanceOf(t *testing.T) {
 		t.Errorf("RelevanceOf = %v", r)
 	}
 }
+
+func TestProfileMatchesNameDescriptionAndPlugins(t *testing.T) {
+	react := &Signals{Cwd: "/w/x", Files: []string{"src/App.tsx", "src/a.css"}, ManifestFiles: map[string][]byte{"package.json": []byte(`{"dependencies":{"react":"1"}}`)}}
+	goDocs := &Signals{Cwd: "/w/web-apps/frontend", Files: []string{"main.go", "docs/a.css", "docs/a.html", "Makefile"}, CLIs: []string{"go", "make"}, Hosts: []string{"github.com"}}
+	k8s := &Signals{Cwd: "/w/x", Files: []string{"kustomization.yaml"}}
+	kit := PluginInfo{ID: "ui-kit@acme", Terms: []string{"react", "css"}}
+	tests := []struct {
+		name string
+		sig  *Signals
+		p    ProfileInfo
+		want float64 // 0: not listed
+		why  string
+	}{
+		{"name", react, ProfileInfo{Name: "frontend"}, 1, `the profile name mentions "frontend"`},
+		{"description", react, ProfileInfo{Name: "ui", Description: "React components"}, 1, `the description mentions "react"`},
+		{"description, two words", react, ProfileInfo{Name: "ui", Description: "React and CSS"}, 1.5, `the description mentions "css"`},
+		{"plugin tags", react, ProfileInfo{Name: "ui", Plugins: []PluginInfo{kit}}, 1, `the included plugin ui-kit@acme mentions "react"`},
+		{"plugin name", k8s, ProfileInfo{Name: "ops", Description: "Runs Kubernetes", Plugins: []PluginInfo{{ID: "kubernetes-kit@acme"}}}, 1, "the description mentions"},
+		{"a word counts once", react, ProfileInfo{Name: "ui", WhenToUse: []string{"react apps"}, Description: "React", Plugins: []PluginInfo{{ID: "react@acme"}}}, 1, "when_to_use"},
+		{"one plugin word is not enough", k8s, ProfileInfo{Name: "ops", Plugins: []PluginInfo{{ID: "kubernetes-kit@acme"}}}, 0, ""},
+		{"an incidental word is not enough", react, ProfileInfo{Name: "mail", Description: "CSS for mail templates"}, 0, ""},
+		{"the verb react", react, ProfileInfo{Name: "oncall", Description: "React quickly to incidents"}, 0, ""},
+		{"generic words", goDocs, ProfileInfo{Name: "docs", Description: "Make web apps from html data, any github file and the next shell"}, 0, ""},
+		{"a directory name is not a technology", goDocs, ProfileInfo{Name: "frontend", Description: "React, CSS and accessibility work on the web apps"}, 0, ""},
+		{"avoid_when still lowers", react, ProfileInfo{Name: "frontend", AvoidWhen: []string{"typescript"}}, 0, ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			recs := profileRecs(tc.sig, []ProfileInfo{tc.p})
+			if tc.want == 0 {
+				if len(recs) != 0 {
+					t.Fatalf("recs = %+v, want none", recs)
+				}
+				return
+			}
+			if len(recs) != 1 || recs[0].Score != tc.want || !strings.Contains(strings.Join(recs[0].Why, "|"), tc.why) {
+				t.Fatalf("recs = %+v, want score %v and %q", recs, tc.want, tc.why)
+			}
+		})
+	}
+}

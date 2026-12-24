@@ -102,6 +102,16 @@ type ProfileInfo struct {
 	Owner       string   `json:"owner,omitempty"`
 	Status      string   `json:"status,omitempty"`
 	WhenToUse   []string `json:"when_to_use"`
+	// Extends names the profiles that this profile extends.
+	Extends []string `json:"extends,omitempty"`
+	// Plugins lists the ids (name@marketplace) that the profile selects after
+	// extends. It is nil when the catalog does not know them, and empty when
+	// the profile selects no plugins.
+	Plugins []string `json:"plugins,omitzero"`
+	// AddsNothing is true when the profile is known to add no plugins, skills,
+	// MCP servers, prompt, instructions, model, output style or environment
+	// variables. Such a profile that others extend is only a base.
+	AddsNothing bool `json:"adds_nothing,omitempty"`
 }
 
 // Catalog is the whole catalog, the content of catalog.json.
@@ -203,6 +213,7 @@ func BuildContext(ctx context.Context, root string, cfg *orgconfig.Config, opt O
 		c.Profiles = append(c.Profiles, ProfileInfo{
 			Name: Text(p.Name, maxName), Description: Text(p.Description, maxDesc), Owner: Text(p.Owner, maxShort),
 			Status: Text(p.Status, 32), WhenToUse: textList(p.WhenToUse, maxShort),
+			Extends: textList(p.Extends, maxName), Plugins: idList(p.Plugins), AddsNothing: p.AddsNothing,
 		})
 	}
 	sort.SliceStable(c.Profiles, func(i, j int) bool { return c.Profiles[i].Name < c.Profiles[j].Name })
@@ -351,6 +362,22 @@ func textList(in []string, max int) []string {
 			break
 		}
 	}
+	return out
+}
+
+// idList cleans a list of plugin ids and sorts it. It keeps the difference
+// between nil (not known) and an empty list (no plugins).
+func idList(in []string) []string {
+	if in == nil {
+		return nil
+	}
+	out := make([]string, 0, len(in))
+	for _, s := range in {
+		if t := Text(s, 2*maxName+1); t != "" {
+			out = append(out, t)
+		}
+	}
+	sort.Strings(out)
 	return out
 }
 

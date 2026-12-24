@@ -1,6 +1,7 @@
 package lint
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -115,8 +116,14 @@ func (c *checker) entry(ref *PluginRef) {
 		c.add(Warning, "CAT006", fmt.Sprintf("plugin %s: description has %d characters, the minimum is %d",
 			q(p.Name), utf8.RuneCountInString(desc), c.cfg.Lint.MinDescriptionLength), ref, "", 0, "")
 	}
-	if p.Author.IsZero() {
-		c.add(Warning, "CAT007", fmt.Sprintf("plugin %s has no author", q(p.Name)), ref, "", 0, "")
+	// Claude Code shows the author of plugin.json when the entry has none. Before
+	// the install it can read plugin.json only for a relative-path source {V}.
+	if p.Author.IsZero() && (ref.Info == nil || ref.Info.Author.IsZero()) {
+		hint := "add \"author\" to the .claude-plugin/plugin.json of the plugin or to its marketplace entry"
+		if !p.Source.IsLocal() {
+			hint = "add \"author\" to the marketplace entry: lint cannot read the plugin.json of an external source"
+		}
+		c.add(Warning, "CAT007", fmt.Sprintf("plugin %s has no author", q(p.Name)), ref, "", 0, hint)
 	}
 }
 
@@ -821,6 +828,35 @@ func sortedKeys[V any](m map[string]V) []string {
 	return out
 }
 
+// bundleEntry is the marketplace entry for the bundle of a profile, as one line
+// of JSON that passes the lint. The author is the owner of the marketplace.
+func (c *checker) bundleEntry(profile string) string {
+	type author struct {
+		Name string `json:"name"`
+	}
+	e := struct {
+		Name        string `json:"name"`
+		Source      string `json:"source"`
+		Description string `json:"description"`
+		Category    string `json:"category"`
+		Author      author `json:"author"`
+	}{
+		Name: BundlePrefix + profile, Source: "./bundles/" + BundlePrefix + profile,
+		Description: "Installs the plugins of the " + profile + " profile.",
+		Category:    "profile", Author: author{"platform team"},
+	}
+	if ms := c.d.Marketplaces; len(ms) > 0 && ms[0] != nil && strings.TrimSpace(ms[0].Owner.Name) != "" {
+		e.Author.Name = strings.TrimSpace(ms[0].Owner.Name)
+	}
+	var b strings.Builder
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(e); err != nil {
+		return BundlePrefix + profile // not reachable: the struct holds only strings
+	}
+	return strings.TrimSpace(b.String())
+}
+
 // profiles checks the profile manifest and bundle entry correspondence using
 // file names only (plus whether a profile resolves to any plugins).
 func (c *checker) profiles() {
@@ -847,7 +883,7 @@ func (c *checker) profiles() {
 			c.out = append(c.out, Finding{
 				Severity: Error, Code: "CAT050", Plugin: BundlePrefix + n, File: file,
 				Message: fmt.Sprintf("profile %s has no bundle entry %s in the marketplace", q(n), q(BundlePrefix+n)),
-				Hint:    `add {"name": "` + BundlePrefix + n + `", "source": "./bundles/` + BundlePrefix + n + `", "category": "profile"} to marketplace.json`,
+				Hint:    "add " + c.bundleEntry(n) + " to marketplace.json",
 			})
 		}
 	}

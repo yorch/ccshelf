@@ -19,7 +19,14 @@ As defense in depth, the env policy first applies a denylist of known-dangerous 
 - The lockfile (`~/.config/ccshelf/lock.json`) hashes the **fully resolved closure**: the profile, its `extends` parents, the MCP registry entries it references, the prompt file bytes and the source commit SHA. A change to `mcp/registry.toml` that alters what `figma` runs changes the hash.
 - The lockfile has one entry per profile and source. The source of a project profile includes a hash of the real path of its folder, so two repositories with a profile of the same name have separate entries. An entry from an older ccshelf without that hash never matches, and the profile needs trust once more.
 - For a closure that includes a non-personal (org or project) source, every change needs trust again: `ccshelf trust <profile>` shows a diff and asks. This includes identity-only edits such as `description`, `when_to_use`, `model` or `effort`. A personal-only closure is always trusted. A closure never trusted before still prompts on a terminal.
-- The diff lists risky items first and marks them:
+- The review starts with a summary in plain words. The programs that run on this machine come first, with the full command. Then come the plugins, the texts for the model, the names of the environment variables that the profile sets and that MCP servers read, and the session settings. An MCP server counts as unchanged on this machine only when each field that applies there is the same. The details follow:
+  - The text of each prompt and instructions file, or a line diff from the trusted text. A text longer than 40 rows is cut, and the review says so and names the file. `ccshelf trust <profile> --full` cuts nothing.
+  - The old and the new value of each changed field. The lockfile stores digests of the texts, MCP entries and identity fields, not their values. ccshelf reads the old values from the cached checkout of the trusted commit (or a cached prompt), with no network. It uses an old value only when its digest is the one in the lockfile. Otherwise the review says that the old value is not available.
+  - For a new personal profile that extends a shared profile which the user trusts at the same commit and content, only what is new. `--full` shows everything. The profile still needs its own trust.
+- All text in the review is untrusted. ccshelf replaces control, bidirectional and invisible characters, starts each line of file text with `|`, and breaks long lines itself, so a text cannot look like a line of ccshelf. Invisible characters include variation selectors and the other default-ignorable characters of Unicode. Only one U+FE0F directly after an emoji stays. A name that is not plain (a path, an output style, a protected server) is quoted, and each space in it is visible. Runs of spaces are visible in every value. The review shows the in-memory content that the accepted hash covers. The trust check refuses a closure whose texts or MCP entries do not match its items.
+- Directly before the question, ccshelf repeats the most important points in a few lines, because a long review moves its summary off the screen: the programs that run on this machine (or their number and "listed above" when they do not fit), the numbers of plugins, texts and environment variables, and a set or changed model and effort.
+- `ccshelf trust --project` lists the files and profile names of the folder. The list and the hash come from one read. When a private cache file holds the earlier list, each file is marked new, changed, removed or unchanged. `project-trust.json` keeps its format.
+- The details of a change list risky items first and mark them:
   - every profile's controls (plugins, skills, MCP servers and controls, `extends`, account, `inherit_user_settings`, `session.env`, prompt file name, `on_blocked`)
   - registry entries
   - prompt text
@@ -37,6 +44,7 @@ As defense in depth, the env policy first applies a denylist of known-dangerous 
   - `run --refresh`, `ccshelf trust` and `ccshelf ls --refresh` check the head now. Then `on_change = "fail"` exits 4, as for a moved tag.
   - Recommend branch protection with required reviews on the tracked branch. Whoever can push to it can change what the next review shows.
   - Adding a branch source, or switching a source to a branch, is a weakening change in `ccshelf config`.
+- `search` and `recommend` may read the catalog of a configured git source before anything from it is trusted. They prefer a trusted commit. Otherwise they prepare the source as `ls` does, print a note that nothing is trusted at that commit, and set `untrusted` in `--json`. A catalog read runs nothing, records no trust and does not change what `run` accepts. Its text is untrusted and is sanitized for the terminal.
 - Compile from the same in-memory bytes that were hashed (no re-read), to close the gap between accepting and running.
 - Non-interactive and CI runs fail closed (exit 4). `--yes` never accepts trust (R6).
 - The launcher never bypasses org policy.
@@ -93,7 +101,7 @@ The catalog site renders sidecar and marketplace text with `textContent` and a s
 The automatic `install` mode is limited to the same major version, stable releases and never a downgrade. See [update.md](update.md).
 
 **Smaller items to track:**
-- Trust fatigue (show a risk-only summary).
+- Trust fatigue (the review starts with a summary, but a long review can still tire the reader).
 - `ccshelf init --git-url <url>` must only write source entries and never trust anything.
 - An account must be a name, never a path.
 - Employer approval before the repo goes public.
@@ -116,5 +124,17 @@ Decided 2026-10-06. The user's org **does enforce managed settings** (exact keys
 
 - Each profile feature maps to a required capability, and `[policy] on_blocked` (`warn` or `fail`) decides what happens.
 - **Detection:** read managed-settings sources per OS as best-effort: files, and the Windows registry policy location documented for Claude Code. Also read the "required by your org" marker that `claude plugin list --json` reports for force-enabled plugins. Detecting a blocked flag by its exit code is **not feasible**. The launcher runs `claude` with inherited stdio and cannot read its error, exit 1 is ambiguous, and a `-p` probe costs roughly 22-28k tokens. Where a probe is unavoidable, cache the result per Claude Code version. The core path needs no sideload flags, so most of the matrix never has to be probed. `ccshelf doctor --policy` prints the capability matrix (available / blocked / unknown). "Unknown" is a valid state, since server-managed settings can't be read reliably.
+- **MCP servers and marketplaces of a profile.** `run` and `doctor --policy` use one evaluation (`internal/policy/match.go`), so they agree. Each server that the profile adds and each marketplace of its plugins is blocked, allowed or unknown. A blocked one is named in the warning, and `on_blocked = "fail"` stops the launch with exit code 3. `doctor` reports it as POL005 (server) or POL006 (marketplace). An unknown one is always a warning only (POL007 in `doctor`). The rules, read in the official docs on 2026-12-24:
+  - The deny list wins: a server that matches `deniedMcpServers` "stays blocked even if it's on the allowlist" {V}.
+  - `serverName` is an "exact match only; wildcards are not expanded". `serverCommand` compares "every argument, in order". `serverUrl` accepts `*`, and a host without `*` and without a port matches the default port only {V}.
+  - In `allowedMcpServers`, a `serverName` match counts for a remote server "only when the allowlist contains no `serverUrl` entries". The same holds for a stdio server and `serverCommand` {V}.
+  - An `allowedMcpServers` entry whose `serverName` has characters other than letters, digits, `-` and `_` is not a documented form, so a match of it is unknown {U}.
+  - "Allowlist entries from every settings scope combine" unless `allowManagedMcpServersOnly` is on {V}. ccshelf does not read the other settings files. Thus a server that is missing from the managed allowlist is blocked with the lock and unknown without it.
+  - `strictKnownMarketplaces` matches the source exactly, with `ref` and `path`. `blockedMarketplaces` is checked first and also matches other spellings of a github.com repository. `owner/*`, `hostPattern` and `pathPattern` entries work in both {V}.
+  - When a list blocks the marketplace of a protected plugin, `run` says that policy blocks the plugin. It does not say that the plugin stays enabled.
+  - The lists also cover plugins that are already installed: "At session start: Claude Code checks installed marketplace plugins again" and a list can stop one from loading {V}. We did not test this with the real `claude`.
+  - ccshelf gets the source of a marketplace from `claude plugin marketplace list --json`, and only when a managed list needs it. `doctor` does this only with `--installed`. Without that listing it uses managed `extraKnownMarketplaces`. A marketplace with no known source is unknown.
+  - These stay unknown, because the docs or the visible data do not decide them {U}: a `${VAR}` reference that differs from the text of the other side, a `serverUrl` pattern without a scheme, a regular expression that Go cannot compile, a blocklist entry that names another spelling on a host other than github.com, an entry with a `path`, and a source type that ccshelf does not know.
+  - Not covered: MCP servers that plugins bring, and `deniedMcpServers` in the user's own settings.
 - **Never bypass policy.** This holds in every mode, including open-source use.
 - **Cases to test:** no policy, permissive policy (e.g. only `strictKnownMarketplaces`), sideload blocked, force-enabled plugins, and both. Each needs a fixture (a fake managed-settings file plus the fake `claude` that mimics the exit-1 behavior).

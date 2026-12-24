@@ -54,7 +54,7 @@ Personal profiles live outside the repo and can `extends` org profiles. A child 
 4. They run `ccshelf run backend`. If a listed plugin isn't installed, the launcher says which one and prints the install command. It doesn't install anything silently:
    ```
    $ ccshelf run backend
-   missing: audit-kit@acme  ->  /plugin install audit-kit@acme
+   missing: audit-kit@acme  ->  ccshelf run --install-missing backend
    ```
 
 ## 5. "What should I use for X?"
@@ -66,7 +66,7 @@ $ ccshelf recommend            # rule-based: cwd, files, relevance signals; no L
 In ./infra (terraform files found): sre, platform
 ```
 
-`search` and `recommend` read the org data repo in the current directory (or `--root`). Otherwise they read, offline, the commit of the configured org git source that the trust lockfile pins (or the newest verified cached checkout), and say so. `doctor --policy` works without an org data repo and then checks only the policy.
+`search` and `recommend` read the org data repo in the current directory (or `--root`). Otherwise they read, offline, the commit of the configured org git source that the trust lockfile pins, and say so. Before any trust, they fetch the source as `ls` does, read only the catalog and print a note that nothing is trusted yet. `recommend` matches a profile on `when_to_use`, its name, its description and the plugins that it includes. `doctor --policy` works without an org data repo and then checks only the policy.
 The catalog page shows the same data:
 - facets by category/tag/team/status
 - an overlap view built from `overlaps_with`

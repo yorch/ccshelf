@@ -66,8 +66,10 @@ ccshelf run sre-night --resume
 When a profile names a plugin that Claude Code does not list, `ccshelf run` prints a warning with the install command:
 
 ```text
-warn: plugin sre-kit@acme is in the profile but not installed. Install it inside Claude Code with: /plugin install sre-kit@acme
+warn: plugin sre-kit@acme is in the profile but not installed. To install it, run: ccshelf run --install-missing sre-night. Or install it inside Claude Code with: /plugin install sre-kit@acme
 ```
+
+When the marketplace is not added, the warning first gives the `/plugin marketplace add` command.
 
 In a terminal, it then asks whether to start anyway. You have two ways to fix this.
 
@@ -124,7 +126,7 @@ ccshelf trust sre
 ccshelf run sre
 ```
 
-`ccshelf trust sre` shows what the profile runs and asks you to confirm. In a script, you name exactly what you accept with `ccshelf trust sre --accept <closure-hash>`. `--yes` never accepts trust.
+`ccshelf trust sre` shows what the profile runs, with the text of its prompts, and asks you to confirm. In a script, you name exactly what you accept with `ccshelf trust sre --accept <closure-hash>`. `--yes` never accepts trust.
 
 If your organization publishes a bundle for the profile, one command installs all of its plugins. Inside Claude Code, run `/plugin install profile-sre@acme`. A **profile bundle** is a generated plugin whose only content is the list of plugins of the profile. It does not activate anything. You still start the session with `ccshelf run sre`.
 

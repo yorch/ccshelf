@@ -108,7 +108,7 @@ func apply(fsys FS, plan *Plan, opt ApplyOptions, res *Result, create func(strin
 			if string(cur) != string(e.Old) {
 				return fmt.Errorf("%s changed after ccshelf made the plan, so ccshelf did not replace it (run the command again)", e.Path)
 			}
-			if err := fsys.WriteNew(e.Path+BackupSuffix, e.Old, e.OldMode); err != nil {
+			if err := writeBackup(fsys, e); err != nil {
 				return fmt.Errorf("saving the backup of %s: %w", e.Path, err)
 			}
 			res.Backups = append(res.Backups, e.Path+BackupSuffix)
@@ -126,6 +126,23 @@ func apply(fsys FS, plan *Plan, opt ApplyOptions, res *Result, create func(strin
 		}
 	}
 	return nil
+}
+
+// writeBackup saves the old bytes of e as <file>.bak. It replaces an existing
+// backup only when the plan allows it and the backup did not change since.
+func writeBackup(fsys FS, e Entry) error {
+	bp := e.Path + BackupSuffix
+	if e.OldBackup == nil {
+		return fsys.WriteNew(bp, e.Old, e.OldMode)
+	}
+	cur, err := fsys.ReadFile(bp, maxReadSize)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(cur, e.OldBackup) {
+		return errors.New("it changed after ccshelf made the plan (run the command again)")
+	}
+	return fsys.Replace(bp, e.Old, e.OldMode)
 }
 
 // writeSuggestion writes <file>.ccshelf-suggested. An existing one is

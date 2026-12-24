@@ -494,10 +494,14 @@ func (l *launcher) sourceAdd(ctx context.Context, cc *clicore.Context, cmd *cobr
 	}
 	cfg.Sources = append(cfg.Sources, src)
 	warnDirSource(cc, len(cfg.Sources), src)
-	return l.commitConfig(ctx, cc, &writePlan{
+	if err := l.commitConfig(ctx, cc, &writePlan{
 		file: file, next: cfg, yes: f.yes, rec: rec,
 		note: "Nothing is fetched or trusted here. ccshelf fetches profiles from a shared source when you first use them, and they need your trust then.",
-	})
+	}); err != nil {
+		return err
+	}
+	printNextSource(cc)
+	return nil
 }
 
 // checkSource checks source number n with the rules of the configuration file.

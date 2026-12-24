@@ -142,7 +142,8 @@ func TestProjectProfilesOfTwoRepositoriesHaveTheirOwnEntries(t *testing.T) {
 		t.Errorf("another repository with the same content: %s", v.State)
 	}
 	for _, e := range s.List() {
-		if strings.Contains(e.Source, filepath.Base(rootA)) {
+		// The last part of a test folder is only "002", which a hash can hold.
+		if strings.Contains(e.Source, rootA) || strings.Contains(e.Source, filepath.Base(filepath.Dir(rootA))) {
 			t.Errorf("the source %q holds a path", e.Source)
 		}
 	}

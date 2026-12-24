@@ -57,6 +57,16 @@ func (m Marketplace) Origin() (string, error) {
 	return strings.TrimSpace(v), nil
 }
 
+// Ref returns the branch, tag or commit that the marketplace is pinned to, or
+// "". Claude Code lists the key only for a pinned github or git source {V}.
+func (m Marketplace) Ref() string {
+	var ref string
+	if json.Unmarshal(m.Extra["ref"], &ref) != nil {
+		return ""
+	}
+	return ref
+}
+
 // UnmarshalJSON decodes one marketplace object. Known keys with the wrong type
 // are errors. Unknown keys land in Extra.
 func (m *Marketplace) UnmarshalJSON(data []byte) error {

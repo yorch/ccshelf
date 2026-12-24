@@ -2,7 +2,6 @@ package orgcmd
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -32,6 +31,34 @@ func TestCatalogInitRepinFlow(t *testing.T) {
 	r = h.run(pinned...)
 	if r.code != 0 || strings.Contains(read(t, dir, ".github/workflows/validate.yml"), "Refuse to run") {
 		t.Errorf("re-pin: %d\n%s\n%s", r.code, r.out, r.err)
+	}
+}
+
+func TestCatalogInitMovesAPin(t *testing.T) {
+	h := newHarness(t, "")
+	dir := filepath.Join(h.cwd, "org")
+	pin := func(sha, version string) result {
+		return h.run("catalog", "init", dir, "--marketplace-name", "acme", "--platform-owners", "@acme/platform", "--yes", "--ccshelf-ref", sha, "--ccshelf-version", version)
+	}
+	pin(testSHA, "v0.1.0")
+	next := strings.Repeat("d", 40)
+	r := pin(next, "v0.2.0")
+	wf := read(t, dir, ".github/workflows/validate.yml")
+	if r.code != 0 || strings.Contains(r.out, "nothing to do") || !strings.Contains(wf, next) {
+		t.Fatalf("%d\n%s\n%s", r.code, r.out, r.err)
+	}
+	for _, f := range []string{"validate", "catalog"} {
+		p := filepath.Join(dir, ".github", "workflows", f+".yml")
+		if err := os.WriteFile(p, []byte(read(t, dir, ".github/workflows/"+f+".yml")+"# mine\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r = pin(testSHA, "v0.3.0")
+	if r.code != 0 || strings.Contains(r.out, "nothing to do") || !strings.Contains(r.out, "the ccshelf pin was NOT changed in .github/workflows/validate.yml and .github/workflows/catalog.yml") {
+		t.Errorf("%d\n%s\n%s", r.code, r.out, r.err)
+	}
+	if r = pin(next, "v0.2.0"); !strings.Contains(r.out, "nothing to do") {
+		t.Errorf("the requested pin is there already:\n%s", r.out)
 	}
 }
 
@@ -75,13 +102,20 @@ func TestCatalogInitNotesASubdirectory(t *testing.T) {
 }
 
 func TestSearchNamesTheUntrustedSource(t *testing.T) {
+	org := copyExample(t)
 	h := newHarness(t, "")
 	h.catalog = func(context.Context, *clicore.Context) (*clicore.CatalogData, error) {
-		return nil, fmt.Errorf("%w: a git source has no accepted commit yet (run `ccshelf ls --refresh`, then `ccshelf trust`)", clicore.ErrNoCatalog)
+		return &clicore.CatalogData{Root: org, Source: "git https://example.com/acme/data.git at 1a2b3c4d5e6f", Untrusted: true}, nil
 	}
-	r := h.run("search", "kit")
-	if r.code != 1 || !strings.Contains(r.err, "no accepted commit yet") || !strings.Contains(r.err, "ccshelf trust <profile>") {
-		t.Errorf("%d %s", r.code, r.err)
+	for _, args := range [][]string{{"search", "kit"}, {"recommend", "--dir", project(t)}} {
+		r := h.run(args...)
+		if r.code != 0 || !strings.Contains(r.err, "you trust nothing from this source") || !strings.Contains(r.err, "ccshelf trust <profile>") {
+			t.Errorf("%v: %d %s", args, r.code, r.err)
+		}
+		j := h.run(append([]string{"--json"}, args...)...)
+		if _, data := decode(t, j.out); data["untrusted"] != true || strings.Contains(j.err, "note:") {
+			t.Errorf("%v --json: %v\n%s", args, data, j.err)
+		}
 	}
 }
 

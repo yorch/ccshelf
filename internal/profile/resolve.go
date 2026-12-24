@@ -33,6 +33,9 @@ type Resolved struct {
 	Merged Manifest
 	MCP    map[string]MCPServer
 	Prompt []byte // CRLF normalized to LF
+	// PromptFile is the path of the prompt file on this machine, or "". It is
+	// for messages only and is not part of the closure.
+	PromptFile string
 	// Instructions lists the effective instructions files in the order the
 	// launcher joins them. InstructionsText is the joined text (LF line ends),
 	// or nil when there is none.
@@ -495,6 +498,7 @@ func (r *resolver) merge(res *Resolved, req *File) error {
 			return fmt.Errorf("session.append_system_prompt_file of %s: %w", promptFrom.Name, err)
 		}
 		res.Prompt = normalizeNewlines(b)
+		res.PromptFile = filepath.Join(root, filepath.FromSlash(p))
 	}
 	res.InstructionsCutBy = cutBy
 	return r.readInstructions(res, dedupeInstr(instr))
@@ -571,7 +575,7 @@ func (r *resolver) readInstructions(res *Resolved, refs []instrRef) error {
 		}
 		res.Instructions = append(res.Instructions, InstructionFile{
 			Profile: f.Name, Source: PortableSourceID(f.Source), Path: p,
-			Bytes: len(b), Digest: digest(b), content: b,
+			Bytes: len(b), Digest: digest(b), content: b, file: filepath.Join(root, filepath.FromSlash(p)),
 		})
 		parts = append(parts, b)
 	}

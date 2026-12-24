@@ -11,7 +11,7 @@ Command set and the interactive and flag-based interaction model (R6).
 - `init` (create config, optionally from an org data repo URL, pinned with `--ref` or tracking `--branch`)
 - `new <p> [--scope user|project] [--from <p2>]`
 - `edit <p>`
-- `trust <p>`
+- `trust <p> [--full]`, `trust --project` (a summary, the details, a short recap, then the question, see [security.md](security.md), SR2)
 - `account add <name> [--dir] [--default] [--marketplace] [--plugin]`, `account ls`, `account rm <name>` (named accounts, see [launcher.md](launcher.md), section 3). The global `--account <name>` picks one for any command.
 - `config [show|path|source ls|add|pin|rm|set|unset|edit]` (change the configuration after `init`, see below)
 - `shell-init <bash|zsh|fish|pwsh>`
@@ -183,7 +183,7 @@ Not in scope for the first release: a full-screen dashboard or persistent TUI ma
   - Labels, hints and errors are single-line sanitized, so a hostile profile cannot forge a prompt line.
   - The terminal's echo state is restored when a secret prompt is cancelled.
 
-  The `CI` variable set to any non-empty value (including `false`) disables prompts. `ccshelf` flags placed after the profile name (they would go to `claude`) exit 2 with a hint, `edit` needs a terminal, and `ls --refresh` re-resolves moved tags and tracked branches. In the printed equivalent command, the CLI redacts secret-looking flags and the argument after one.
+  The `CI` variable set to any non-empty value (including `false`) disables prompts. `ccshelf` flags placed after the profile name (they would go to `claude`) exit 2 with a hint, `edit` needs a terminal, and `ls --refresh` re-resolves moved tags and tracked branches. It prints one line on stderr for each ref that now points to another commit than the trusted one, with the profiles that it changes. With `--json`, such a profile has an `update` object (`source`, `ref`, `trusted_commit`, `commit`). In the printed equivalent command, the CLI redacts secret-looking flags and the argument after one.
 
 ## `catalog init`: set up an org data repo
 `ccshelf catalog init [dir]` creates a new org data repo, or adds the missing pieces to an existing marketplace repo. It never changes an existing file silently (see [catalog-and-org-repo.md](catalog-and-org-repo.md), "Setting up the data repo"). It follows the interaction rules above:

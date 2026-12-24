@@ -52,8 +52,6 @@ type repo struct {
 	root    string
 	cfg     *orgconfig.Config
 	catalog *catalog.Catalog
-	// noCatalogWhy says why the configured sources gave no catalog data, or "".
-	noCatalogWhy string
 }
 
 // openRepo finds the root (--root or the working directory) and loads
@@ -106,41 +104,47 @@ func (r *repo) isOrgRepo() bool {
 // catalog or org source is used (see clicore.CatalogProvider). When there is
 // nothing to fall back on, the working directory repo is returned and the
 // caller reports "not an org data repo" with a hint that names the options.
-func openCatalogRepo(ctx context.Context, c *clicore.Context, opt Options) (r *repo, src string, err error) {
+//
+// cd says what the provider returned. It is empty, never nil, when the working
+// directory or --root is used.
+func openCatalogRepo(ctx context.Context, c *clicore.Context, opt Options) (r *repo, cd *clicore.CatalogData, err error) {
+	none := &clicore.CatalogData{}
 	r, err = openRepo(c)
 	if err != nil || c.G.Root != "" || r.isOrgRepo() || opt.Catalog == nil {
-		return r, "", err
+		return r, none, err
 	}
-	cd, perr := opt.Catalog(ctx, c)
-	if perr != nil {
-		if errors.Is(perr, clicore.ErrNoCatalog) {
-			if why, ok := strings.CutPrefix(perr.Error(), clicore.ErrNoCatalog.Error()+": "); ok {
-				r.noCatalogWhy = strings.Replace(why, "`ccshelf trust`", "`ccshelf trust <profile>` for one profile of that source", 1)
-			}
-			return r, "", nil
+	cd, err = opt.Catalog(ctx, c)
+	if err != nil {
+		if errors.Is(err, clicore.ErrNoCatalog) {
+			return r, none, nil
 		}
-		return nil, "", fmt.Errorf("reading the configured org source: %w", perr)
+		return nil, none, fmt.Errorf("reading the configured org source: %w", err)
 	}
 	if cd.Catalog != nil {
-		return &repo{catalog: cd.Catalog}, cd.Source, nil
+		return &repo{catalog: cd.Catalog}, cd, nil
 	}
 	cfg, err := orgconfig.Load(cd.Root)
 	if err != nil {
-		return nil, "", fmt.Errorf("loading the org config of %s: %w", ui.SanitizeLine(cd.Source), err)
+		return nil, none, fmt.Errorf("loading the org config of %s: %w", ui.SanitizeLine(cd.Source), err)
 	}
-	return &repo{root: cd.Root, cfg: cfg}, cd.Source, nil
+	return &repo{root: cd.Root, cfg: cfg}, cd, nil
 }
 
 // noteSource tells, on stderr and only in text mode, which configured source
-// a catalog command read when it did not read the working directory.
-func noteSource(c *clicore.Context, src string) {
-	if src == "" || c.Mode.JSON {
+// a catalog command read when it did not read the working directory, and
+// whether that source is trusted.
+func noteSource(c *clicore.Context, cd *clicore.CatalogData) {
+	if cd.Source == "" || c.Mode.JSON {
 		return
 	}
+	src := ui.SanitizeLine(cd.Source)
 	if strings.HasPrefix(src, "remote catalog ") {
-		fmt.Fprintf(errw(c), "note: retrieving %s\n", ui.SanitizeLine(src))
-	} else {
-		fmt.Fprintf(errw(c), "note: reading the cached catalog of %s\n", ui.SanitizeLine(src))
+		fmt.Fprintf(errw(c), "note: retrieving %s\n", src)
+		return
+	}
+	fmt.Fprintf(errw(c), "note: reading the cached catalog of %s\n", src)
+	if cd.Untrusted {
+		fmt.Fprintln(errw(c), "note: you trust nothing from this source at this commit yet. This command only reads the catalog. To review a profile before you run it: ccshelf trust <profile>")
 	}
 }
 
@@ -151,12 +155,8 @@ func notOrgRepo(err error, withSource bool, extra ...string) error {
 		return nil
 	}
 	hint := "run it inside an org data repo, or pass --root <dir>" + strings.Join(extra, "")
-	var nc *noCatalogError
-	if errors.As(err, &nc) {
-		return withHintErr(err, ui.SanitizeLine(nc.why)+". Or "+hint)
-	}
 	if withSource {
-		hint += ". You can also configure catalog.remote_url in config.toml, or configure the organization's git source and run \"ccshelf ls\" once"
+		hint += ". You can also configure catalog.remote_url in config.toml, or add the organization's git source with: ccshelf config source add"
 	}
 	return withHintErr(err, hint)
 }
@@ -231,10 +231,16 @@ func (r *repo) openProfiles() ([]*profile.Manifest, error) {
 	return out, nil
 }
 
-func (r *repo) catalogProfiles() ([]catalog.ProfileInfo, error) {
+// catalogProfiles returns the profile rows of the catalog. resolved gives the
+// plugins of each profile. A profile that is not in it gets no plugin list.
+func (r *repo) catalogProfiles(resolved []*profile.Resolved) ([]catalog.ProfileInfo, error) {
 	ms, err := r.openProfiles()
 	if err != nil {
 		return nil, err
+	}
+	byName := map[string]*profile.Resolved{}
+	for _, res := range resolved {
+		byName[res.Name] = res
 	}
 	out := make([]catalog.ProfileInfo, 0, len(ms))
 	for _, m := range ms {
@@ -242,9 +248,30 @@ func (r *repo) catalogProfiles() ([]catalog.ProfileInfo, error) {
 		if st == "" {
 			st = profile.StatusActive
 		}
-		out = append(out, catalog.ProfileInfo{Name: m.Name, Description: m.Description, Owner: m.Owner, Status: st, WhenToUse: append([]string{}, m.WhenToUse...)})
+		info := catalog.ProfileInfo{Name: m.Name, Description: m.Description, Owner: m.Owner, Status: st, WhenToUse: append([]string{}, m.WhenToUse...), Extends: m.Extends}
+		if res := byName[m.Name]; res != nil {
+			ids := res.Merged.Plugins.Include
+			// An additive profile with no include keeps the user's plugins, so
+			// "no plugins" would be wrong.
+			if len(ids) > 0 || res.Merged.Plugins.Mode != profile.ModeAdditive {
+				info.Plugins = append([]string{}, ids...)
+			}
+			info.AddsNothing = addsNothing(res)
+		}
+		out = append(out, info)
 	}
 	return out, nil
+}
+
+// addsNothing reports that the resolved profile selects no plugins, skills or
+// MCP servers and has no prompt, instructions, model, output style or
+// environment variables. Effort, connector and policy settings do not count.
+func addsNothing(res *profile.Resolved) bool {
+	m := res.Merged
+	return len(m.Plugins.Include) == 0 && len(m.Plugins.Exclude) == 0 &&
+		len(m.Skills.Off) == 0 && len(m.Skills.NameOnly) == 0 && len(m.MCP.Servers) == 0 &&
+		len(res.Prompt) == 0 && len(res.Instructions) == 0 &&
+		m.Session.Model == "" && m.Session.OutputStyle == "" && len(m.Session.Env) == 0
 }
 
 // profileProblemFindings turns profile problems into lint findings (PRF001),
@@ -346,24 +373,10 @@ func requireCatalog(r *repo, what string) error {
 // .claude-plugin/marketplace.json) cannot be read. lint and compile fail in
 // that case; the commands that read the catalog do the same, so a wrong
 // --root or working directory is never mistaken for an empty catalog.
-// noCatalogError is the "not an org data repo" failure when a configured
-// source exists but gave no catalog data.
-type noCatalogError struct {
-	err error
-	why string
-}
-
-func (e *noCatalogError) Error() string { return e.err.Error() }
-func (e *noCatalogError) Unwrap() error { return e.err }
-
 func requireMarketplace(r *repo, rep *lint.Report) error {
 	for _, f := range rep.Findings {
 		if f.Code == "CAT001" {
-			err := fmt.Errorf("%s is not an org data repo: %s", ui.SanitizeLine(r.root), ui.SanitizeLine(f.Message))
-			if r.noCatalogWhy != "" {
-				err = &noCatalogError{err: err, why: r.noCatalogWhy}
-			}
-			return ui.Failure(err)
+			return ui.Failure(fmt.Errorf("%s is not an org data repo: %s", ui.SanitizeLine(r.root), ui.SanitizeLine(f.Message)))
 		}
 	}
 	return nil

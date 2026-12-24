@@ -23,6 +23,12 @@
     owner: document.getElementById('f-owner')
   };
 
+  // Only names that are safe to paste into a shell or into Claude Code go into
+  // a command. The patterns are the ones in internal/names.
+  var PLUGIN_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9._-]*$/;
+  var PROFILE_NAME = /^[a-z0-9][a-z0-9-]{0,62}$/;
+  var copiedEl = document.getElementById('copied');
+
   var ATTRS = /^(aria-[a-z]+|role|title|type|rel|href|target|scope|tabindex)$/;
 
   function el(tag, opts) {
@@ -137,9 +143,34 @@
   });
   var byName = new Map();
   plugins.forEach(function (p) { byName.set(p.name, p); });
+  var byId = new Map();
+  plugins.forEach(function (p) {
+    var id = p.name + '@' + p.marketplace;
+    p.id = PLUGIN_ID.test(id) ? id : '';
+    p.profiles = [];
+    if (p.id) { byId.set(p.id, p); }
+  });
 
   var profiles = (Array.isArray(data.profiles) ? data.profiles : []).map(function (p) {
-    return { name: str(p.name), description: str(p.description), owner: str(p.owner), status: str(p.status), whenToUse: list(p.when_to_use) };
+    return {
+      name: str(p.name), description: str(p.description), owner: str(p.owner), status: str(p.status), whenToUse: list(p.when_to_use),
+      extends: list(p.extends), children: [],
+      // null means that the catalog does not know the plugins.
+      plugins: Array.isArray(p.plugins) ? list(p.plugins) : null,
+      addsNothing: p.adds_nothing === true
+    };
+  });
+  var profilesByName = new Map();
+  profiles.forEach(function (p) { profilesByName.set(p.name, p); });
+  profiles.forEach(function (p) {
+    p.extends.forEach(function (n) { if (profilesByName.has(n)) { profilesByName.get(n).children.push(p.name); } });
+    var hay = [p.name, p.description, p.owner, p.whenToUse.join(' ')];
+    (p.plugins || []).forEach(function (id) {
+      var found = byId.get(id);
+      hay.push(id);
+      if (found) { hay.push(found.displayName); found.profiles.push(p.name); }
+    });
+    p.hay = hay.join('\n').toLowerCase();
   });
 
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
@@ -183,10 +214,12 @@
 
   function sorted(items) {
     return items.slice().sort(function (a, b) {
+      // A link to a plugin searches its name, so the exact name comes first.
+      var sa = score(a), sb = score(b);
+      if ((sa === 100) !== (sb === 100)) { return sa === 100 ? -1 : 1; }
       var da = a.status === 'deprecated' ? 1 : 0;
       var db = b.status === 'deprecated' ? 1 : 0;
       if (da !== db) { return da - db; }
-      var sa = score(a), sb = score(b);
       if (sa !== sb) { return sb - sa; }
       return a.name < b.name ? -1 : (a.name > b.name ? 1 : 0);
     });
@@ -227,6 +260,64 @@
     dl.appendChild(el('dd', {}, node));
   }
 
+  // The status is cleared first, so that a second copy is announced too.
+  function announce(text) {
+    copiedEl.textContent = '';
+    window.setTimeout(function () { copiedEl.textContent = text; }, 50);
+  }
+
+  function copyText(text, code, button) {
+    function done(label) {
+      button.textContent = label;
+      announce(label);
+      window.setTimeout(function () { button.textContent = 'Copy'; }, 2000);
+    }
+    // Without clipboard access, select the text so that the keys can copy it.
+    function select() {
+      var range = document.createRange();
+      range.selectNodeContents(code);
+      var sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      done('Selected. Copy the selected text.');
+    }
+    if (window.navigator && window.navigator.clipboard && window.navigator.clipboard.writeText) {
+      window.navigator.clipboard.writeText(text).then(function () { done('Copied'); }, select);
+    } else {
+      select();
+    }
+  }
+
+  function command(text) {
+    var code = el('code', { text: text });
+    var b = el('button', { cls: 'copy', text: 'Copy', attrs: { type: 'button', 'aria-label': 'Copy command: ' + text } });
+    b.addEventListener('click', function () { copyText(text, code, b); });
+    return el('div', { cls: 'cmd' }, code, b);
+  }
+
+  // A list of links inside the page. The hash is the whole state, so each link
+  // clears the other filters.
+  function refs(items) {
+    var ul = el('ul', { cls: 'refs' });
+    items.forEach(function (it) {
+      var node;
+      if (it.view) {
+        var params = new URLSearchParams();
+        if (it.view !== 'plugins') { params.set('view', it.view); }
+        params.set('q', it.q);
+        node = el('a', { cls: 'ref', text: it.text, attrs: { href: '#' + params.toString() } });
+      } else {
+        node = el('span', { cls: 'ref', text: it.text });
+      }
+      ul.appendChild(el('li', {}, node));
+    });
+    return ul;
+  }
+
+  function profileRefs(names) {
+    return refs(names.map(function (n) { return { text: n, view: 'profiles', q: n }; }));
+  }
+
   function renderCard(p) {
     var card = el('li', { cls: 'card' + (p.status === 'deprecated' ? ' deprecated' : '') });
     var title = el('h2', { text: p.displayName || p.name });
@@ -257,8 +348,17 @@
 
     if (p.description) { card.appendChild(el('p', { text: p.description })); }
 
+    if (p.id) {
+      card.appendChild(command('/plugin install ' + p.id));
+      if (p.status === 'deprecated') {
+        card.appendChild(el('p', { cls: 'note', text: 'Deprecated: install it only if you still need it.' }));
+      }
+      card.appendChild(el('p', { cls: 'note', text: 'Type it inside Claude Code, after you add the marketplace ' + p.marketplace + '.' }));
+    }
+
     var dl = el('dl', { cls: 'facts' });
     fact(dl, 'Owner', p.owner ? el('span', { text: p.owner }) : null);
+    if (p.profiles.length) { fact(dl, 'In profiles', profileRefs(p.profiles)); }
     if (p.whenToUse.length) { fact(dl, 'Use when', listOf(p.whenToUse)); }
     if (p.avoidWhen.length) { fact(dl, 'Avoid when', listOf(p.avoidWhen)); }
     if (p.overlapsWith.length) {
@@ -317,6 +417,7 @@
       results.appendChild(el('p', { cls: 'empty', text: 'No plugin matches. Try fewer words or clear the filters.' }));
       return;
     }
+    results.appendChild(el('p', { cls: 'install-help', text: 'To install a plugin, first add its marketplace once, with /plugin marketplace add inside Claude Code. This catalog does not record the marketplace address, so ask its maintainers.' }));
     var grid = el('ul', { cls: 'grid', attrs: { 'aria-label': 'Plugins' } });
     shown.forEach(function (p) { grid.appendChild(renderCard(p)); });
     results.appendChild(grid);
@@ -385,9 +486,10 @@
   function renderProfiles() {
     var words = state.q.toLowerCase().split(/\s+/).filter(Boolean);
     var shown = profiles.filter(function (p) {
-      var hay = [p.name, p.description, p.owner, p.whenToUse.join(' ')].join('\n').toLowerCase();
-      return words.every(function (w) { return hay.indexOf(w) >= 0; });
+      return words.every(function (w) { return p.hay.indexOf(w) >= 0; });
     });
+    var exact = state.q.toLowerCase().trim();
+    shown.sort(function (a, b) { return (b.name === exact ? 1 : 0) - (a.name === exact ? 1 : 0); });
     var filtered = Object.keys(selects).some(function (k) { return state[k] !== ''; });
     countEl.textContent = shown.length + ' of ' + plural(profiles.length, 'profile', 'profiles') +
       (filtered ? '. The category, tag, status and owner filters apply to plugins only.' : '');
@@ -407,8 +509,25 @@
       var dl = el('dl', { cls: 'facts' });
       fact(dl, 'Owner', p.owner ? el('span', { text: p.owner }) : null);
       if (p.whenToUse.length) { fact(dl, 'Use when', listOf(p.whenToUse)); }
-      fact(dl, 'Run with', el('span', { text: 'ccshelf run ' + p.name }));
-      card.appendChild(dl);
+      if (p.plugins && p.plugins.length) {
+        fact(dl, 'Plugins', refs(p.plugins.map(function (id) {
+          var found = byId.get(id);
+          return found ? { text: id, view: 'plugins', q: found.name } : { text: id };
+        })));
+      }
+      if (dl.firstChild) { card.appendChild(dl); }
+      // A profile that only other profiles build on gets no run command.
+      var base = p.addsNothing && p.children.length > 0;
+      if (base) {
+        card.appendChild(el('p', { cls: 'note', text: 'This profile adds no plugins, skills, MCP servers or prompts. It is a base for other profiles:' }));
+        card.appendChild(profileRefs(p.children));
+      } else if (p.plugins && !p.plugins.length) {
+        card.appendChild(el('p', { cls: 'note', text: 'This profile selects no plugins.' }));
+      }
+      if (!base && PROFILE_NAME.test(p.name)) {
+        card.appendChild(command('ccshelf run ' + p.name));
+        card.appendChild(el('p', { cls: 'note', text: 'Before the first run, run ccshelf init and then ccshelf trust ' + p.name + '.' }));
+      }
       grid.appendChild(card);
     });
     results.appendChild(grid);

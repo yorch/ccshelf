@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path"
 	"regexp"
 	"slices"
 	"sort"
@@ -56,6 +57,10 @@ type Entry struct {
 	// Old holds the bytes an overwrite saves as Path+BackupSuffix.
 	Old     []byte
 	OldMode fs.FileMode
+	// OldBackup, when set, holds the bytes of an existing Path+BackupSuffix that
+	// the overwrite may replace, because it holds no edit that would be lost: an
+	// unedited workflow, or the same bytes as Old.
+	OldBackup []byte
 }
 
 // Plan is the result of Build.
@@ -77,6 +82,9 @@ type Plan struct {
 	// UnpinnedFiles are existing workflows that the plan does not change and
 	// that still have the placeholder ccshelf action reference, sorted.
 	UnpinnedFiles []string
+	// PinKeptFiles are existing workflows whose ccshelf pin differs from the
+	// requested one and that the plan does not change. Notes says why.
+	PinKeptFiles []string
 	// ProfilesOnly is true for a profiles-only plan, also when ccshelf chose it
 	// because the existing ccshelf.toml has [catalog] enabled = false.
 	ProfilesOnly bool
@@ -203,7 +211,7 @@ func (b *builder) run() error {
 	}
 	if len(b.plan.PinFiles) > 0 {
 		sort.Strings(b.plan.PinFiles)
-		b.addTodoOnce("pin the ccshelf action in " + strings.Join(b.plan.PinFiles, " and ") + ": run catalog init again with --ccshelf-ref <sha> --ccshelf-version <tag> (it rewrites only a workflow that you did not edit), or edit the files to set a full 40-character commit SHA and the matching version and delete the guard job and its needs line (until then, the guard job fails with a clear message and the other jobs are skipped)")
+		b.addTodoOnce("pin the ccshelf action in " + strings.Join(b.plan.PinFiles, " and ") + ": run catalog init again with --ccshelf-ref <sha> --ccshelf-version <tag> (it rewrites only a workflow that you did not edit), or edit the files to set a full 40-character commit SHA and the matching version and delete the guard job and its needs line (until then, the guard job fails with a clear message and the other jobs are skipped). " + PinSHAHint)
 	}
 	b.checkExistingWorkflows(workflows)
 	b.addReadme()
@@ -529,7 +537,7 @@ func render(name string, v view) ([]byte, error) {
 		return nil, fmt.Errorf("template %s: %w", name, err)
 	}
 	var buf bytes.Buffer
-	if err := t.ExecuteTemplate(&buf, name, v); err != nil {
+	if err := t.ExecuteTemplate(&buf, path.Base(name), v); err != nil {
 		return nil, fmt.Errorf("template %s: %w", name, err)
 	}
 	return buf.Bytes(), nil
@@ -609,12 +617,13 @@ func (b *builder) file(path string, g Group, k kind, content gen, rules func() [
 		return
 	}
 	if b.p.Force && ok {
-		if _, err := b.fs.Lstat(path + BackupSuffix); err == nil {
-			add(Entry{Action: actionConflict, Reason: "the backup " + path + BackupSuffix + " already exists: move it away or remove it first"})
+		bak, ok := b.replaceableBackup(path, old)
+		if !ok {
+			add(Entry{Action: actionConflict, Reason: backupConflict(path)})
 			return
 		}
 		add(Entry{
-			Action: ActionOverwrite, Content: want, Old: old, OldMode: fi.Mode().Perm(),
+			Action: ActionOverwrite, Content: want, Old: old, OldMode: fi.Mode().Perm(), OldBackup: bak,
 			Reason: "replaces the existing file and saves the old one as " + path + BackupSuffix,
 		})
 		return
@@ -645,6 +654,10 @@ func (b *builder) file(path string, g Group, k kind, content gen, rules func() [
 	default:
 		add(Entry{Action: ActionSkip, Reason: "exists; left alone"})
 	}
+}
+
+func backupConflict(path string) string {
+	return "the backup " + path + BackupSuffix + " already exists and can hold your edits: move it away or remove it first"
 }
 
 // noteBlockedSuggestion notes a <file>.ccshelf-suggested that exists and was
@@ -746,95 +759,14 @@ func (b *builder) addWorkflow(name string) {
 			b.plan.NeedsPin = true
 			b.plan.PinFiles = append(b.plan.PinFiles, ".github/workflows/"+name+".yml")
 		}
-		data, err := b.renderWorkflow(name, pn)
+		data, err := b.renderWorkflow(name, workflowValues{pn, b.p.runner(), b.p.branch()})
 		return data, err == nil
 	}, nil)
 	b.repin(name)
 }
 
-func (b *builder) renderWorkflow(name string, pn pin) ([]byte, error) {
-	return render(name+".yml.tmpl", view{Pin: pn, Comment: b.comment(pn), Runner: b.p.runner(), Branch: b.p.branch(), ProfilesOnly: b.p.ProfilesOnly})
-}
-
 // unpinnedRe matches the placeholder values of the ccshelf action reference.
 var unpinnedRe = regexp.MustCompile(`ccshelf/action@` + zeroSHA + `|(?m)^\s*version:\s*v0\.0\.0\s*$`)
-
-var (
-	actionSHARe     = regexp.MustCompile(`ccshelf/action@([0-9a-f]{40})\b`)
-	actionVersionRe = regexp.MustCompile(`(?m)^\s*version: (\S+)\r?$`)
-)
-
-// pinOf reads the ccshelf action pin of a workflow.
-func pinOf(data []byte) (pin, bool) {
-	s, v := actionSHARe.FindSubmatch(data), actionVersionRe.FindSubmatch(data)
-	if s == nil || v == nil {
-		return pin{}, false
-	}
-	p := pin{SHA: string(s[1]), Version: string(v[1])}
-	p.NeedSHA, p.NeedVersion = p.SHA == zeroSHA, p.Version == unknownTag
-	if !p.NeedVersion && !versionRe.MatchString(p.Version) {
-		return pin{}, false
-	}
-	p.Pinned = !p.NeedSHA && !p.NeedVersion
-	return p, true
-}
-
-// repin turns the skip of an existing workflow into an overwrite when the run
-// gives a complete pin and the file is exactly what the generator wrote with a
-// placeholder pin (LF or CRLF line ends). This is the only change to an
-// existing file without --force. An edited file is left alone with a note.
-func (b *builder) repin(name string) {
-	path := ".github/workflows/" + name + ".yml"
-	pn := b.p.pin()
-	if name == "release" || b.p.Force || !pn.Pinned {
-		return
-	}
-	i := slices.IndexFunc(b.plan.Entries, func(e Entry) bool { return e.Path == path && e.Action == ActionSkip })
-	if i < 0 {
-		return
-	}
-	old, err := b.fs.ReadFile(path, maxReadSize)
-	if err != nil || !unpinnedRe.Match(old) {
-		return
-	}
-	edited := func() {
-		b.note("%s still has the placeholder pin, but it is not the file that catalog init wrote (edited, or written with another --runner-label or --default-branch), so ccshelf leaves it alone: set the pin in it by hand", path)
-	}
-	was, ok := pinOf(old)
-	if !ok {
-		edited()
-		return
-	}
-	orig, err := b.renderWorkflow(name, was)
-	if err != nil {
-		return
-	}
-	want, err := b.renderWorkflow(name, pn)
-	if err != nil {
-		return
-	}
-	switch {
-	case bytes.Equal(old, orig):
-	case bytes.Equal(old, crlf(orig)):
-		want = crlf(want)
-	default:
-		edited()
-		return
-	}
-	e := &b.plan.Entries[i]
-	if _, err := b.fs.Lstat(path + BackupSuffix); err == nil {
-		e.Action, e.Reason = actionConflict, "the backup "+path+BackupSuffix+" already exists: move it away or remove it first"
-		return
-	}
-	fi, err := b.fs.Lstat(path)
-	if err != nil {
-		return
-	}
-	e.Action, e.Content, e.Old, e.OldMode = ActionOverwrite, want, old, fi.Mode().Perm()
-	e.Reason = "unchanged since catalog init wrote it: pins the ccshelf action and saves the old file as " + path + BackupSuffix
-}
-
-func crlf(data []byte) []byte { return bytes.ReplaceAll(data, []byte("\n"), []byte("\r\n")) }
 
 // checkExistingWorkflows looks at the workflows that the plan leaves alone. It
 // records the ones with the placeholder pin, and notes the ones that do not
@@ -870,7 +802,7 @@ func (b *builder) checkExistingWorkflows(names []string) {
 	if !b.p.pin().Pinned {
 		how = "run catalog init again with --ccshelf-ref <sha> --ccshelf-version <tag> (it rewrites only a workflow that you did not edit), or " + how
 	}
-	b.addTodoOnce("the existing " + strings.Join(b.plan.UnpinnedFiles, " and ") + " still " + verb + " the placeholder ccshelf pin: " + how)
+	b.addTodoOnce("the existing " + strings.Join(b.plan.UnpinnedFiles, " and ") + " still " + verb + " the placeholder ccshelf pin: " + how + ". " + PinSHAHint)
 }
 
 // writes reports whether the plan creates or replaces path.

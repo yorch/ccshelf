@@ -110,9 +110,14 @@ Modes (detected, or forced with --mode):
          The command never rewrites a marketplace.json or a sidecar. --force
          replaces the other differing files after it saves <file>.bak.
          Without --force, the command changes one kind of existing file: a
-         validate.yml or catalog.yml that you did not edit since the command
-         wrote it with a placeholder pin, when you give --ccshelf-ref and
-         --ccshelf-version. It saves <file>.bak first.
+         validate.yml or catalog.yml that you did not edit since this or an
+         earlier release of ccshelf wrote it, when you give --ccshelf-ref and
+         --ccshelf-version. It sets the new pin, keeps the runner label and
+         the branch (unless a flag names others) and saves <file>.bak first.
+         The plan says when the new version is older. The command leaves any
+         other workflow alone and prints the lines to edit.
+         An existing <file>.bak stops the run, unless it holds no edit: it
+         equals the file, or it is a workflow that nobody edited.
 
 Generated files (a --no-<group> flag leaves out its group):
   - ccshelf.toml
@@ -144,7 +149,11 @@ The workflows call the ccshelf action pinned by full commit SHA. Pass
 --ccshelf-ref <40-hex SHA> and --ccshelf-version <vX.Y.Z> to pin it. A tag
 given as --ccshelf-ref sets the version only. Without them, the workflows
 contain a placeholder and fail with a clear message until you pin them. Run
-the command again with both flags to pin workflows that you did not edit.
+the command again with both flags to pin workflows that you did not edit, or
+to move them to a new version. Use the SHA of the commit "chore: pin checksums
+for <tag>" on main, not of the release commit. The history of action/pins.txt
+in the ccshelf repository lists those commits. If it has none for a tag, choose
+another version.
 
 Flags are the contract: you can give every value as a flag. In a terminal, the
 command asks for the missing values, shows the plan and prints the equivalent
@@ -175,7 +184,7 @@ when the directory is not a repository yet.`,
 	fl.StringVar(&f.org, "org", "", "display name of the organization (default: the marketplace name)")
 	fl.StringVar(&f.owner, "owner", "", "default owner of the plugin sidecars (default: the first platform owner)")
 	fl.StringSliceVar(&f.platformOwners, "platform-owners", nil, "CODEOWNERS owners of everything that runs code or shapes the catalog (@user, @org/team or an email address, repeatable)")
-	fl.StringVar(&f.ccshelfRef, "ccshelf-ref", "", "full 40-hex commit SHA of the ccshelf action to pin, or a release tag vX.Y.Z (sets the version only)")
+	fl.StringVar(&f.ccshelfRef, "ccshelf-ref", "", "full 40-hex commit SHA of the ccshelf action to pin (of the commit \"chore: pin checksums for <tag>\"), or a release tag vX.Y.Z (sets the version only)")
 	fl.StringVar(&f.ccshelfVersion, "ccshelf-version", "", "ccshelf release tag the action installs, such as v0.1.0")
 	fl.StringVar(&f.runnerLabel, "runner-label", "", "fallback of runs-on in the workflows when the RUNNER_LABEL variable is unset (default "+scaffold.DefaultRunnerLabel+")")
 	fl.StringVar(&f.defaultBranch, "default-branch", "", "default branch the catalog workflow publishes from (default: read from an existing repository, else main)")
@@ -604,11 +613,14 @@ func finishInit(c *clicore.Context, tgt *scaffold.Target, plan *scaffold.Plan, f
 	w := out(c)
 	changed := res != nil && (len(res.Created) > 0 || len(res.Overwritten) > 0 || len(res.Suggestions) > 0 || gitDone)
 	unpinned := len(plan.UnpinnedFiles) > 0
+	pinKept := len(plan.PinKeptFiles) > 0
 	switch {
 	case f.dryRun:
 		fmt.Fprintln(w, "dry run: nothing was written")
 	case !changed && unpinned:
 		fmt.Fprintln(w, "no file was changed, but the setup is not complete: see the todo below")
+	case !changed && pinKept:
+		fmt.Fprintf(w, "no file was changed, and the ccshelf pin was NOT changed in %s: see the notes above\n", strings.Join(plan.PinKeptFiles, " and "))
 	case !changed:
 		fmt.Fprintln(w, "nothing to do: everything is already set up (no file was changed)")
 	default:
@@ -662,7 +674,7 @@ func nextSteps(tgt *scaffold.Target, plan *scaffold.Plan, gitDone, profilesOnly 
 			" (ccshelf lint lists the ones in the marketplace descriptions and the catalog sidecars as CAT048 warnings. It does not read the workflows or the README, so search those yourself)")
 	}
 	if plan.NeedsPin {
-		steps = append(steps, "pin the ccshelf action in "+strings.Join(plan.PinFiles, " and ")+": a full commit SHA and the release tag, then delete the guard job and its needs line (until then the guard job fails and the other jobs are skipped)")
+		steps = append(steps, "pin the ccshelf action in "+strings.Join(plan.PinFiles, " and ")+": a full commit SHA and the release tag (the todo above says which SHA), then delete the guard job and its needs line (until then the guard job fails and the other jobs are skipped)")
 	}
 	if len(plan.UnpinnedFiles) > 0 {
 		steps = append(steps, "pin the ccshelf action in "+strings.Join(plan.UnpinnedFiles, " and ")+" (see the todo above)")
@@ -889,6 +901,7 @@ func validOwnerList(s string, many bool) error {
 
 // askPin asks for the ccshelf action pin; empty answers leave the placeholder.
 func askPin(ctx context.Context, c *clicore.Context, p *scaffold.Params) error {
+	fmt.Fprintln(errw(c), scaffold.PinSHAHint+".")
 	sha, err := c.Prompt.Input(ctx, "Full commit SHA of the ccshelf action to pin (empty to pin later, but the workflows fail until you do)", "", func(s string) error {
 		if s == "" || scaffold.ValidRef(s) {
 			return nil

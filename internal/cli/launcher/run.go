@@ -337,6 +337,25 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 		return nil, fmt.Errorf("reading managed policy: %w", err)
 	}
 	matrix := policy.Evaluate(pol, installed)
+	// Only marketplace lists in managed policy need the sources, so other
+	// machines do not pay for the listing. It runs in the cache directory,
+	// because a project must not add or shadow a marketplace (SR3).
+	var markets []claude.Marketplace
+	var marketsErr error
+	judged := slices.Clone(m.Plugins.Include)
+	for _, p := range installed {
+		if slices.Contains(s.protectedPlugins, p.ID) {
+			judged = append(judged, p.ID)
+		}
+	}
+	listed := matrix.NeedsMarketplaces(judged)
+	if listed {
+		markets, marketsErr = s.listMarketplaces(ctx, bin)
+		if cerr := ctx.Err(); cerr != nil {
+			return nil, fmt.Errorf("listing marketplaces: %w", cerr)
+		}
+		matrix.SetMarketplaces(markets, marketsErr)
+	}
 	strict := m.MCP.Strict != nil && *m.MCP.Strict
 	hide := m.MCP.ClaudeAIConnectors == profile.ConnectorsNone
 
@@ -354,15 +373,9 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 			strictWhy = "managed policy blocks it: " + f.Reason
 		}
 	}
-	needs := policy.Needs{
-		ExtraMCPServers:        strictFlag || len(r.MCP) > 0,
-		StrictMCPConfig:        strictFlag,
-		DropUserSettingSources: !m.InheritsUserSettings(),
-		AppendSystemPromptFile: len(r.Prompt) > 0,
-		HideConnectors:         hide,
-		DenyMCPServers:         denyRoute,
-		Plugins:                m.Plugins.Include,
-	}
+	needs := clicore.PolicyNeeds(r, cc.GOOS)
+	needs.StrictMCPConfig, needs.DenyMCPServers = strictFlag, denyRoute
+	needs.ExtraMCPServers = strictFlag || len(r.MCP) > 0
 	plan := func(matrix *policy.Matrix) (*policy.Applied, error) {
 		applied, err := matrix.Plan(needs, m.Policy.OnBlocked)
 		var be *policy.BlockedError
@@ -386,7 +399,7 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 		}
 		var missing []string
 		for _, id := range m.Plugins.Include {
-			if have[id] || slices.Contains(applied.BlockedPlugins, id) || (!s.install.All && !slices.Contains(s.install.IDs, id)) {
+			if have[id] || slices.Contains(applied.PluginsOff(), id) || (!s.install.All && !slices.Contains(s.install.IDs, id)) {
 				continue
 			}
 			missing = append(missing, id)
@@ -405,6 +418,9 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 				installed = fresh
 				// The fresh list can mark more plugins as required by the org.
 				matrix = policy.Evaluate(pol, installed)
+				if listed {
+					matrix.SetMarketplaces(markets, marketsErr)
+				}
 				if applied, err = plan(matrix); err != nil {
 					return nil, err
 				}
@@ -431,7 +447,7 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 		Exclude:        m.Plugins.Exclude,
 		Protected:      s.protectedPlugins,
 		PolicyLocked:   matrix.LockedPlugins(),
-		PolicyBlocked:  applied.BlockedPlugins,
+		PolicyBlocked:  applied.PluginsOff(),
 		ProtectedMCP:   s.protectedMCP,
 		OffSkills:      m.Skills.Off,
 		NameOnlySkills: m.Skills.NameOnly,
@@ -461,12 +477,12 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 		}
 	}
 	if len(res.Missing) > 0 {
-		for _, id := range res.Missing {
-			if validPluginID(id) {
-				warn("plugin %s is in the profile but not installed. Install it inside Claude Code with: /plugin install %s", id, id)
-			} else {
-				warn("plugin %q is in the profile but not installed (and is not a valid plugin id)", ui.SanitizeLine(id))
-			}
+		advice, err := s.missingAdvice(ctx, bin, r, res.Missing)
+		if err != nil {
+			return nil, err
+		}
+		for _, a := range advice {
+			warn("%s", a)
 		}
 		if canPrompt(cc) && !yes {
 			ok, err := cc.Prompt.Confirm(ctx, "Some plugins of the profile are not installed. Start anyway?", true)
@@ -479,7 +495,14 @@ func (s *session) buildLaunch(ctx context.Context, name string, pass []string, y
 		}
 	}
 	for _, id := range res.Protected {
-		warn("plugin %s is protected and stays enabled", id)
+		switch state, why := matrix.PluginState(id); state {
+		case policy.Blocked:
+			warn("plugin %s is protected, so the profile does not turn it off. But managed policy blocks it, so it does not load (%s)", id, why)
+		case policy.Unknown:
+			warn("plugin %s is protected, so the profile does not turn it off. Managed policy may block it (%s)", id, why)
+		default:
+			warn("plugin %s is protected and stays enabled", id)
+		}
 	}
 	if len(res.Locked) > 0 {
 		warn("plugins required by policy stay enabled and cannot be masked: %s", strings.Join(res.Locked, ", "))
@@ -629,7 +652,7 @@ func (s *session) settleTrust(ctx context.Context, r *profile.Resolved) error {
 		return ui.TrustRequired(withHint(needs, "%s", accept))
 	}
 	fmt.Fprintf(cc.Streams.Err, "Profile %s needs trust (closure %s):\n", ui.Sanitize(r.Name), v.Hash)
-	v.Describe(cc.Streams.Err)
+	s.review(ctx, cc.Streams.Err, v, false)()
 	ok, err := ui.ConfirmRisky(ctx, cc.Prompt, fmt.Sprintf("Trust profile %s as shown?", ui.Sanitize(r.Name)))
 	if err != nil {
 		return err

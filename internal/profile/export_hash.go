@@ -38,5 +38,37 @@ func ControlsJSON(m *Manifest) ([]byte, error) {
 	return b, nil
 }
 
+// IdentityJSON returns the canonical JSON whose SHA-256 is the digest of m's
+// ItemProfile closure item: the descriptive fields, the model and the effort.
+// The trust review uses it to name the fields that changed.
+func IdentityJSON(m *Manifest) ([]byte, error) {
+	b, err := json.Marshal(profileIdentity{
+		Name: m.Name, Description: m.Description, Owner: m.Owner, Status: m.Status, SupersededBy: m.SupersededBy,
+		WhenToUse: append([]string{}, m.WhenToUse...), AvoidWhen: append([]string{}, m.AvoidWhen...),
+		Model: m.Session.Model, Effort: m.Session.Effort,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("encoding profile %q: %w", m.Name, err)
+	}
+	return b, nil
+}
+
+// Digest returns the digest of the server's ItemRegistry closure item, or ""
+// when the server cannot be encoded.
+func (s MCPServer) Digest() string {
+	b, err := s.canonicalJSON()
+	if err != nil {
+		return ""
+	}
+	return digest(b)
+}
+
+// Text returns the normalized content of the file, the bytes that Digest
+// covers. The caller must not change them.
+func (f InstructionFile) Text() []byte { return f.content }
+
+// File returns the path of the file on this machine.
+func (f InstructionFile) File() string { return f.file }
+
 // DigestBytes returns the closure digest (hex SHA-256) of b.
 func DigestBytes(b []byte) string { return digest(b) }

@@ -56,6 +56,8 @@ type Source struct {
 type MarketplaceSource struct {
 	Kind string `json:"kind"`
 	Ref  string `json:"ref"`
+
+	match *marketMatch
 }
 
 // ServerRule is a redacted MCP allow or deny entry. Kind is serverName,
@@ -69,7 +71,7 @@ type ServerRule struct {
 // Policy is the interpreted managed policy of this machine. Pointer and
 // slice fields are nil when the key is unset, which is different from false
 // or an empty list (for example an empty strictKnownMarketplaces blocks every
-// marketplace). Values that could be secrets are never stored.
+// marketplace). The exported fields never hold a value that could be a secret.
 type Policy struct {
 	// Sources lists everything that was looked at, in precedence order.
 	Sources []Source `json:"sources"`
@@ -93,6 +95,9 @@ type Policy struct {
 	DisableBypassPermissionsMode *bool        `json:"disableBypassPermissionsMode,omitempty"`
 	DeniedMcpServers             []ServerRule `json:"deniedMcpServers,omitempty"`
 	AllowedMcpServers            []ServerRule `json:"allowedMcpServers,omitempty"`
+	// mcpDeny and mcpAllow hold the same entries with their full values, for
+	// matching only. Only Detect fills them.
+	mcpDeny, mcpAllow []mcpRule
 	// ManagedMcpServers holds the names of servers provided by managedMcpServers.
 	ManagedMcpServers          []string `json:"managedMcpServers,omitempty"`
 	DisableAllHooks            *bool    `json:"disableAllHooks,omitempty"`

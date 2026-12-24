@@ -4,7 +4,7 @@ A composite action that installs a **verified** `ccshelf` release binary and run
 
 ## Usage
 
-Pin the action by its **full commit SHA**, never by a tag or a branch. Tags move. A SHA does not. Find the SHA of the release you want on the tool repo's Releases page and keep the human-readable tag in a comment:
+Pin the action by its **full commit SHA**, never by a tag or a branch. Tags move. A SHA does not. Keep the human-readable tag in a comment. "Which commit to pin" below says which SHA to use:
 
 ```yaml
 jobs:
@@ -22,6 +22,20 @@ jobs:
           sha256: <sha-256 of ccshelf_0.1.0_linux_amd64.tar.gz>   # offline pin, see below; optional when the pinned commit's pins.txt has the line
           args: lint
 ```
+
+### Which commit to pin
+
+Pin the commit titled `chore: pin checksums for vX.Y.Z` on `main`, where `vX.Y.Z` is the release that you set as `version:`. **Do not use the release commit**, which is the commit of the tag. A release gets its lines in [`action/pins.txt`](pins.txt) only after it is published, so the release commit does not contain them. With the release commit, the action falls through to the cosign check, and the step fails when `cosign` is not on `PATH`.
+
+To find the SHA:
+
+1. Open the [history of `action/pins.txt`](https://github.com/yorch/ccshelf/commits/main/action/pins.txt).
+2. Find the commit for your version.
+3. Copy its full 40-character SHA.
+
+If the history has no commit for a version, `action/pins.txt` has no lines for it. Choose another version. For example, `v0.11.1` was never published.
+
+Any later commit on `main` also contains the lines. To check a commit, run `git show <sha>:action/pins.txt` in a clone and look for your version. For example, the commit for `v0.11.2` is `12df7ce4d4a5dde7d4a51c7a766edadac3ccf1af`.
 
 ### Inputs
 
@@ -77,7 +91,7 @@ After each successful release, the `pins` job of `release.yml` appends the six l
 
 Adopters:
 
-1. Pick the commit of the action that contains the `pins.txt` line for the version you want (the pins pull-request merge commit or any later one).
+1. Find the commit for your version ("Which commit to pin" above).
 2. Pin `uses:` to that full SHA.
 3. Set `version:` to that release.
 

@@ -601,13 +601,13 @@ func TestStrictMCPConfig(t *testing.T) {
 		}
 	})
 	t.Run("filters warn when servers are added", func(t *testing.T) {
-		p := &Policy{AllowedMcpServers: []ServerRule{{"serverName", "x"}}, AllowManagedMcpServersOnly: bp(true), DeniedMcpServers: []ServerRule{{"serverName", "y"}}}
+		p := detect(t, managedOpt(t, `{"allowedMcpServers":[{"serverName":"x"}],"allowManagedMcpServersOnly":true,"deniedMcpServers":[{"serverName":"y"}]}`))
 		m := Evaluate(p, nil)
 		if f := m.Features[AddMCPConfig]; f.State != Available || !strings.Contains(f.Reason, "allowedMcpServers, allowManagedMcpServersOnly, deniedMcpServers") {
 			t.Fatalf("%+v", f)
 		}
-		a, err := m.Plan(Needs{ExtraMCPServers: true}, "warn")
-		if err != nil || !a.ExtraMCPServers || !strings.Contains(strings.Join(a.Warnings, ""), "will filter the MCP servers") {
+		a, err := m.Plan(Needs{ExtraMCPServers: true, MCPServers: []MCPServer{{Name: "x", Command: []string{"x"}}, {Name: "y", Command: []string{"y"}}}}, "warn")
+		if err != nil || !a.ExtraMCPServers || len(a.Warnings) != 1 || !strings.Contains(a.Warnings[0], "do not load: y (deniedMcpServers") {
 			t.Fatalf("%+v %v", a, err)
 		}
 		a, _ = m.Plan(Needs{HideConnectors: true}, "warn")

@@ -11,24 +11,7 @@ import (
 // that ui.Sanitize would replace (control, invisible, formatting and
 // bidirectional characters) as an escape, so the reader sees that the text
 // differs from what it looks like.
-func cleanText(s string) string {
-	var b strings.Builder
-	for _, r := range s {
-		switch {
-		case r == '\t':
-			b.WriteString(" ")
-		case ui.HasControl(string(r)):
-			if r > 0xffff {
-				fmt.Fprintf(&b, "\\U%08x", r)
-			} else {
-				fmt.Fprintf(&b, "\\u%04x", r)
-			}
-		default:
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
-}
+func cleanText(s string) string { return ui.EscapeLine(s) }
 
 // FormatText renders the report for a terminal.
 func FormatText(r *Report) string {

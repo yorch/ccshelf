@@ -96,17 +96,17 @@ errors still produces its catalog (for previews), but the command exits 1.`,
 			if err != nil {
 				return err
 			}
-			profs, err := r.catalogProfiles()
+			good, bad, err := r.resolveAll()
+			if err != nil {
+				return err
+			}
+			profs, err := r.catalogProfiles(good)
 			if err != nil {
 				return err
 			}
 			cat, rep, err := catalog.BuildContext(cmd.Context(), r.root, r.cfg, catalog.Options{Now: c.Now, GitData: gitData, Profiles: profs})
 			if err != nil {
 				return fmt.Errorf("building the catalog: %w", err)
-			}
-			good, bad, err := r.resolveAll()
-			if err != nil {
-				return err
 			}
 			if err := requireMarketplace(r, rep); err != nil {
 				return err
@@ -201,9 +201,12 @@ func renderFiles(cat *catalog.Catalog, withSite bool) ([]outFile, error) {
 type searchJSON struct {
 	// Source says where the catalog came from when it was not the working
 	// directory or --root: the configured org source.
-	Source  string      `json:"source,omitempty"`
-	Query   string      `json:"query"`
-	Matches []matchJSON `json:"matches"`
+	Source string `json:"source,omitempty"`
+	// Untrusted is true when no profile of Source is trusted at the commit
+	// that the catalog was read from.
+	Untrusted bool        `json:"untrusted,omitempty"`
+	Query     string      `json:"query"`
+	Matches   []matchJSON `json:"matches"`
 }
 
 type matchJSON struct {
@@ -230,8 +233,9 @@ first. Equal matches sort by name.
 Outside an org data repo and without --root, [catalog].remote_url in the user
 config takes precedence and retrieves catalog.json over HTTPS for this search.
 Otherwise search reads a configured org source from its local directory or
-verified git cache. A query that matches nothing in a real catalog is not an
-error.`,
+verified git cache. When no commit of a git source is trusted yet, search
+fetches the source as "ccshelf ls" does, reads only the catalog and trusts
+nothing. A query that matches nothing in a real catalog is not an error.`,
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 {
 				return ui.Usage(errors.New("search needs a query, for example: ccshelf search figma"))
@@ -246,7 +250,7 @@ error.`,
 			if limit < 0 {
 				return ui.Usage(errors.New("--limit must not be negative"))
 			}
-			r, src, err := openCatalogRepo(cmd.Context(), c, opt)
+			r, cd, err := openCatalogRepo(cmd.Context(), c, opt)
 			if err != nil {
 				return err
 			}
@@ -264,10 +268,10 @@ error.`,
 				}
 				cat = built
 			}
-			noteSource(c, src)
+			noteSource(c, cd)
 			query := strings.Join(args, " ")
 			ms := catalog.Search(cat, query, limit)
-			data := searchJSON{Source: src, Query: query, Matches: []matchJSON{}}
+			data := searchJSON{Source: cd.Source, Untrusted: cd.Untrusted, Query: query, Matches: []matchJSON{}}
 			for _, m := range ms {
 				data.Matches = append(data.Matches, matchJSON{
 					Name: m.Entry.Name, Marketplace: m.Entry.Marketplace, Status: m.Entry.Status,

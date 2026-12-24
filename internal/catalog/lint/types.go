@@ -112,7 +112,7 @@ var rules = []Rule{
 	{"CAT004", Warning, "Plugin name contains the whole word claude, anthropic or anthropics."},
 	{"CAT005", Error, "Marketplace entry has no description (external-source plugins need one because the lint cannot inspect their contents)."},
 	{"CAT006", Warning, "Description is shorter than lint.min_description_length."},
-	{"CAT007", Warning, "Marketplace entry has no author."},
+	{"CAT007", Warning, "Plugin has no author in its marketplace entry or, for a local plugin, in its plugin.json."},
 	{"CAT008", Error, "The taxonomy file cannot be read or is malformed."},
 	{"CAT009", Error, "Plugin name has characters Claude Code rejects (error), or is not kebab-case or is longer than 64 characters (warning)."},
 	{"CAT010", Error, "Marketplace entry has no sidecar (or, in single-file mode, no metadata)."},

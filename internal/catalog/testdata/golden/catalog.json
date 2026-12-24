@@ -148,6 +148,9 @@
       "status": "active",
       "when_to_use": [
         "building web UI"
+      ],
+      "plugins": [
+        "design-kit@acme-tools"
       ]
     },
     {
@@ -157,6 +160,13 @@
       "status": "active",
       "when_to_use": [
         "on call"
+      ],
+      "extends": [
+        "base"
+      ],
+      "plugins": [
+        "ops-helper@acme-tools",
+        "sre-kit@acme-tools"
       ]
     }
   ],

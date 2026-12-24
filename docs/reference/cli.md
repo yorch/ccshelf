@@ -131,6 +131,8 @@ ccshelf edit [profile] [flags]
 
 List the profiles of every source: your personal directory, the configured sources and, only when trusted, the repository's .ccshelf folder. Invalid profiles, and profiles that do not resolve (for example because a parent is missing), are listed with their error. Use --json for a stable machine-readable form.
 
+With --refresh, ccshelf also reports each tag or branch that now points to another commit than the one you trusted.
+
 **Usage**
 
 ```text
@@ -236,7 +238,9 @@ ccshelf show [profile] [flags]
 
 ## ccshelf trust
 
-Show what a profile's closure runs (MCP servers, prompts, plugins, environment names) and record it as trusted. In a terminal, the command asks you to confirm what it shows. For scripts, name exactly what you accept:
+Show what a profile's closure runs (MCP servers, prompts, plugins, environment names) and record it as trusted. The review starts with a summary. It shows the text of each prompt and instructions file, or the difference from the text that you trusted before. It says where it cuts a long text. --full cuts nothing, and also lists what you trust already through another profile.
+
+In a terminal, the command asks you to confirm what it shows. For scripts, name exactly what you accept:
 
 ```text
 ccshelf trust <profile> --accept <closure-hash>
@@ -244,7 +248,7 @@ ccshelf trust <profile> --accept <closure-hash>
 
 "ccshelf trust <profile>" and "ccshelf show <profile>" print the hash. You can give it with or without the "sha256:" prefix. --yes does not exist here: trust is never accepted by default.
 
---project reviews the repository's .ccshelf folder (loaded only when trust.trust_project_profiles is true). With --project, --accept takes the folder hash. --revoke removes the records of a profile (or of the project folder). It reads no source and does not use the network.
+--project reviews the repository's .ccshelf folder (loaded only when trust.trust_project_profiles is true). It lists the files and the profiles of the folder. With --project, --accept takes the folder hash. --revoke removes the records of a profile (or of the project folder). It reads no source and does not use the network.
 
 **Usage**
 
@@ -257,6 +261,7 @@ ccshelf trust [profile] [flags]
 | Flag | Value | Description |
 |---|---|---|
 | `--accept` | `string` | closure hash (or, with --project, folder hash) you accept, with or without the sha256: prefix |
+| `--full` |  | show every text in full, and also what you trust already through another profile |
 | `-h`, `--help` |  | help for trust |
 | `--project` |  | act on the repository's .ccshelf folder |
 | `--revoke` |  | remove the trust records instead |
@@ -268,7 +273,8 @@ Analyze the org data repo (--root, default the current directory): overlapping p
 The command skips the checks that need more input and lists them as skipped. It never passes them silently. These flags give the input:
 
 ```text
-- --installed reads 'claude plugin list' (read only). It uses the account
+- --installed reads 'claude plugin list' (read only). With --policy, it can
+  also read 'claude plugin marketplace list' (read only). It uses the account
   from --account, CLAUDE_CONFIG_DIR or default_account, in that order.
 - --usage-file reads an OpenTelemetry JSONL export.
 - --usage-api asks the Enterprise Analytics API. It needs the admin key in
@@ -280,7 +286,7 @@ The command skips the checks that need more input and lists them as skipped. It 
   bypassed) and prints the capability matrix.
 ```
 
-With --policy, the command checks the needs of every profile against the policy that it could read. The needs are extra MCP servers, strict MCP, dropping user settings, a system prompt file, hiding claude.ai connectors, and the marketplaces of its plugins. The exit code is 3 when the policy blocks something a profile needs (POL002, POL005, POL006). A feature whose state is unknown is a warning, never a failure. A policy that exists but could not be read is a warning. It gives exit code 3 only with --strict.
+With --policy, the command checks the needs of every profile against the policy that it could read. The needs are its MCP servers, strict MCP, dropping user settings, a system prompt file, hiding claude.ai connectors, and the marketplaces of its plugins. The exit code is 3 when the policy blocks something a profile needs (POL002, POL005, POL006). A need whose state is unknown is a warning (POL007), never a failure. The marketplace lists match the source of a marketplace. Add --installed, so that ccshelf asks claude for that source. A policy that exists but could not be read is a warning. It gives exit code 3 only with --strict.
 
 The exit code is 1 for error findings, and when the directory is not an org data repo (its marketplace file cannot be read).
 
@@ -307,9 +313,9 @@ ccshelf doctor [flags]
 
 ## ccshelf recommend
 
-Look at a project directory (--dir, default the current directory) and suggest plugins and profiles of the org data repo (--root, default the current directory) whose relevance signals and when_to_use text match it. The rules are deterministic and there is no model call. The command reads only file names and a few small manifest files of the project.
+Look at a project directory (--dir, default the current directory) and suggest plugins and profiles of the org data repo (--root, default the current directory) that match it. Plugins match on their relevance signals. Profiles match on when_to_use, name, description and the plugins that they include. The rules are deterministic and there is no model call. The command reads only file names and a few small manifest files of the project.
 
-Outside an org data repo (the marketplace file of ccshelf.toml cannot be read) and without --root, the command gets [catalog].remote_url of the user config over HTTPS when it is set. Otherwise it uses the catalog data of the organization's source from its local directory or verified git cache. Remote JSON can recommend profiles. Plugin recommendations need marketplace relevance rules from the org data repo.
+Outside an org data repo (the marketplace file of ccshelf.toml cannot be read) and without --root, the command gets [catalog].remote_url of the user config over HTTPS when it is set. Otherwise it uses the catalog data of the organization's source from its local directory or verified git cache. When no commit of a git source is trusted yet, it fetches the source as "ccshelf ls" does, reads only the catalog and trusts nothing. Remote JSON can recommend profiles. Plugin recommendations need marketplace relevance rules from the org data repo.
 
 **Usage**
 
@@ -329,7 +335,7 @@ ccshelf recommend [flags]
 
 Search the catalog of the org data repo (--root, default the current directory). Every word of the query must match a field (name, display name, tags, category, when_to_use, description or owner). Better matches come first. Equal matches sort by name.
 
-Outside an org data repo and without --root, [catalog].remote_url in the user config takes precedence and retrieves catalog.json over HTTPS for this search. Otherwise search reads a configured org source from its local directory or verified git cache. A query that matches nothing in a real catalog is not an error.
+Outside an org data repo and without --root, [catalog].remote_url in the user config takes precedence and retrieves catalog.json over HTTPS for this search. Otherwise search reads a configured org source from its local directory or verified git cache. When no commit of a git source is trusted yet, search fetches the source as "ccshelf ls" does, reads only the catalog and trusts nothing. A query that matches nothing in a real catalog is not an error.
 
 **Usage**
 
@@ -429,9 +435,14 @@ adopt  a directory with content, such as a marketplace repo that has
        The command never rewrites a marketplace.json or a sidecar. --force
        replaces the other differing files after it saves <file>.bak.
        Without --force, the command changes one kind of existing file: a
-       validate.yml or catalog.yml that you did not edit since the command
-       wrote it with a placeholder pin, when you give --ccshelf-ref and
-       --ccshelf-version. It saves <file>.bak first.
+       validate.yml or catalog.yml that you did not edit since this or an
+       earlier release of ccshelf wrote it, when you give --ccshelf-ref and
+       --ccshelf-version. It sets the new pin, keeps the runner label and
+       the branch (unless a flag names others) and saves <file>.bak first.
+       The plan says when the new version is older. The command leaves any
+       other workflow alone and prints the lines to edit.
+       An existing <file>.bak stops the run, unless it holds no edit: it
+       equals the file, or it is a workflow that nobody edited.
 ```
 
 Generated files (a --no-<group> flag leaves out its group):
@@ -459,7 +470,7 @@ ccshelf has no built-in profiles. The command writes profiles/example.toml.sampl
 
 An existing ccshelf.toml must already have [catalog] enabled = false. Add it yourself, or use --force to replace the file. The command refuses --no-config unless the file has it.
 
-The workflows call the ccshelf action pinned by full commit SHA. Pass --ccshelf-ref <40-hex SHA> and --ccshelf-version <vX.Y.Z> to pin it. A tag given as --ccshelf-ref sets the version only. Without them, the workflows contain a placeholder and fail with a clear message until you pin them. Run the command again with both flags to pin workflows that you did not edit.
+The workflows call the ccshelf action pinned by full commit SHA. Pass --ccshelf-ref <40-hex SHA> and --ccshelf-version <vX.Y.Z> to pin it. A tag given as --ccshelf-ref sets the version only. Without them, the workflows contain a placeholder and fail with a clear message until you pin them. Run the command again with both flags to pin workflows that you did not edit, or to move them to a new version. Use the SHA of the commit "chore: pin checksums for <tag>" on main, not of the release commit. The history of action/pins.txt in the ccshelf repository lists those commits. If it has none for a tag, choose another version.
 
 Flags are the contract: you can give every value as a flag. In a terminal, the command asks for the missing values, shows the plan and prints the equivalent flag command. Without a terminal, a missing value is a usage error (exit 2) that names the flag. Writing needs --yes (or --dry-run to print the plan). The command commits, pushes and fetches nothing. --git-init only runs git init when the directory is not a repository yet.
 
@@ -482,7 +493,7 @@ ccshelf catalog init . --mode adopt --platform-owners @acme/platform --write-sug
 
 | Flag | Value | Description |
 |---|---|---|
-| `--ccshelf-ref` | `string` | full 40-hex commit SHA of the ccshelf action to pin, or a release tag vX.Y.Z (sets the version only) |
+| `--ccshelf-ref` | `string` | full 40-hex commit SHA of the ccshelf action to pin (of the commit "chore: pin checksums for <tag>"), or a release tag vX.Y.Z (sets the version only) |
 | `--ccshelf-version` | `string` | ccshelf release tag the action installs, such as v0.1.0 |
 | `--default-branch` | `string` | default branch the catalog workflow publishes from (default: read from an existing repository, else main) |
 | `--dry-run` |  | print the plan and write nothing |

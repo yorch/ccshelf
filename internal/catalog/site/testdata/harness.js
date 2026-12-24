@@ -52,6 +52,7 @@ const document = {
   title: 'x',
   getElementById: byId,
   createElement: (t) => new El(t),
+  createRange: () => ({ selectNodeContents(n) { this.node = n; } }),
   createTextNode: (t) => { const e = new El('#text'); e._text = String(t); return e; },
   addEventListener() {},
   get activeElement() {
@@ -64,11 +65,14 @@ const window = {
   location: { hash: input.hash ? '#' + input.hash : '', pathname: '/', search: '' },
   history: { replaceState(_s, _t, url) { window.location.hash = url.startsWith('#') ? url : ''; } },
   addEventListener(ev, fn) { (winListeners[ev] = winListeners[ev] || []).push(fn); },
+  setTimeout(fn, ms) { if (ms < 1000) { fn(); } },
+  navigator: input.noClipboard ? {} : { clipboard: { writeText(t) { out.clipboard.push(t); return { then(ok) { ok(); } }; } } },
+  getSelection: () => ({ removeAllRanges() {}, addRange(r) { out.selected.push(r.node.textContent); } }),
 };
+const out = { selects: {}, count: '', meta: '', anchors: [], headings: [], clusters: [], cards: [], clipboard: [], selected: [] };
 const sandbox = { document, window, URL, URLSearchParams, console };
 vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), sandbox, { timeout: 10000 });
 
-const out = { selects: {}, count: '', meta: '', anchors: [], headings: [], clusters: [], cards: [] };
 function collect() {
   out.count = byId('count').textContent;
   out.anchors = []; out.headings = []; out.clusters = []; out.cards = [];
@@ -76,6 +80,14 @@ function collect() {
     if (n.tagName === 'A') { out.anchors.push(n.attrs.href); }
     if (n.tagName === 'H2') { out.headings.push(n.textContent); }
     if (n.className === 'cluster') { out.clusters.push(n.children[0].textContent); }
+    if (/^card/.test(n.className)) {
+      const card = { title: n.children[0].textContent, text: n.textContent, commands: [], links: [] };
+      walk(n, (c) => {
+        if (c.tagName === 'CODE') { card.commands.push(c.textContent); }
+        if (c.tagName === 'A') { card.links.push(c.textContent + ' ' + c.attrs.href); }
+      });
+      out.cards.push(card);
+    }
   });
 }
 for (const k of ['category', 'tag', 'status', 'owner']) {
@@ -104,7 +116,7 @@ for (const step of input.click || []) {
   if (kind === 'tab') {
     target = byId('tabs').children.find((b) => b.textContent === arg);
   } else {
-    walk(byId('results'), (n) => { if (!target && n.tagName === 'BUTTON' && n.textContent === arg) { target = n; } });
+    walk(byId('results'), (n) => { if (!target && n.tagName === 'BUTTON' && (n.textContent === arg || n.attrs['aria-label'] === arg)) { target = n; } });
   }
   target.focus();
   target.listeners.click[0]();
@@ -117,4 +129,5 @@ walk(byId('results'), (n) => { if (n.className === 'empty') { out.empty.push(n.t
 out.disabled = ['category', 'tag', 'status', 'owner'].filter((k) => byId('f-' + k).disabled);
 out.shown = ['controls', 'hint'].filter((k) => !byId(k).hidden);
 out.q = byId('q').value;
+out.status = byId('copied').textContent;
 process.stdout.write(JSON.stringify(out));
