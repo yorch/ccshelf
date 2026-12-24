@@ -35,6 +35,34 @@ func TestCatalogInitRepinFlow(t *testing.T) {
 	}
 }
 
+func TestCatalogInitMovesAPin(t *testing.T) {
+	h := newHarness(t, "")
+	dir := filepath.Join(h.cwd, "org")
+	pin := func(sha, version string) result {
+		return h.run("catalog", "init", dir, "--marketplace-name", "acme", "--platform-owners", "@acme/platform", "--yes", "--ccshelf-ref", sha, "--ccshelf-version", version)
+	}
+	pin(testSHA, "v0.1.0")
+	next := strings.Repeat("d", 40)
+	r := pin(next, "v0.2.0")
+	wf := read(t, dir, ".github/workflows/validate.yml")
+	if r.code != 0 || strings.Contains(r.out, "nothing to do") || !strings.Contains(wf, next) {
+		t.Fatalf("%d\n%s\n%s", r.code, r.out, r.err)
+	}
+	for _, f := range []string{"validate", "catalog"} {
+		p := filepath.Join(dir, ".github", "workflows", f+".yml")
+		if err := os.WriteFile(p, []byte(read(t, dir, ".github/workflows/"+f+".yml")+"# mine\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r = pin(testSHA, "v0.3.0")
+	if r.code != 0 || strings.Contains(r.out, "nothing to do") || !strings.Contains(r.out, "the ccshelf pin was NOT changed in .github/workflows/validate.yml and .github/workflows/catalog.yml") {
+		t.Errorf("%d\n%s\n%s", r.code, r.out, r.err)
+	}
+	if r = pin(next, "v0.2.0"); !strings.Contains(r.out, "nothing to do") {
+		t.Errorf("the requested pin is there already:\n%s", r.out)
+	}
+}
+
 func TestCatalogInitUnpinnedStepsDoNotRepeat(t *testing.T) {
 	h := newHarness(t, "")
 	r := h.run("catalog", "init", filepath.Join(h.cwd, "org"), "--profiles-only", "--platform-owners", "@acme/platform", "--yes")
