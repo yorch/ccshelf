@@ -269,3 +269,19 @@ func TestTTYReadError(t *testing.T) {
 		t.Errorf("nil input: %v", err)
 	}
 }
+
+// TestLinePromptEscape: the terminal edits the line, so Esc reaches the prompt
+// only as a part of the answer. It is never a value.
+func TestLinePromptEscape(t *testing.T) {
+	var errb strings.Builder
+	p := NewTTY(Streams{In: strings.NewReader("\x1b\ny\n\x1b[A\nhé\n"), Err: &errb}, Mode{})
+	if ok, err := p.Confirm(context.Background(), "Go?", false); err != nil || !ok {
+		t.Errorf("Confirm: %v %v", ok, err)
+	}
+	if s, err := p.Input(context.Background(), "Text", "", nil); err != nil || s != "hé" {
+		t.Errorf("Input: %q %v", s, err)
+	}
+	if n := strings.Count(errb.String(), "press Ctrl+C"); n != 2 {
+		t.Errorf("%d hints, want 2:\n%s", n, errb.String())
+	}
+}

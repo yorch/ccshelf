@@ -283,6 +283,10 @@ func parseMulti(q Question, line string) ([]int, error) {
 	return out, nil
 }
 
+// cancelHint says how to leave a line prompt. The terminal edits the line, so
+// a key such as Esc or an arrow only adds its code to the answer.
+const cancelHint = "Esc and the arrow keys do not work in this question. To cancel, press Ctrl+C."
+
 // Confirm implements Prompter.
 func (t *TTY) Confirm(ctx context.Context, text string, def bool) (bool, error) {
 	hint := "[y/N]"
@@ -303,6 +307,10 @@ func (t *TTY) Confirm(ctx context.Context, text string, def bool) (bool, error) 
 		case "n", "no":
 			return false, nil
 		}
+		if strings.ContainsRune(line, 27) {
+			t.printf("%s\n", cancelHint)
+			continue
+		}
 		t.printf("Please answer y or n.\n")
 	}
 }
@@ -322,6 +330,10 @@ func (t *TTY) Input(ctx context.Context, text, def string, validate func(string)
 		line = strings.TrimSpace(line)
 		if line == "" {
 			line = def
+		}
+		if strings.ContainsRune(line, 27) {
+			t.printf("%s\n", cancelHint)
+			continue
 		}
 		if validate != nil {
 			if verr := validate(line); verr != nil {

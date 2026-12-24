@@ -137,7 +137,9 @@ The picker falls back to the numbered line prompt described above whenever the k
 - an unsupported raw/VT console
 - a terminal too small for the full key legend.
 
-Both paths honor `NO_COLOR`/`--no-color` (the keyboard output contains no color escapes). Both cancel with the existing interrupted mapping (Escape, Ctrl+C, Ctrl+D, Ctrl+Z, EOF, context/signal cancellation).
+Both paths honor `NO_COLOR`/`--no-color` (the keyboard output contains no color escapes). Both cancel with the existing interrupted mapping (Ctrl+C, Ctrl+D, EOF, context/signal cancellation). The keyboard picker also cancels with Escape and Ctrl+Z.
+
+Text and yes/no questions, and the numbered line prompt, read a whole line that the terminal edits. Thus Escape does not cancel them. When the answer to a text or yes/no question contains the code of Escape or an arrow key, the prompt says to press Ctrl+C and asks again.
 
 Before returning, spawning or replacing itself with `claude`, a keyboard prompt restores the terminal to its original state (raw input and scoped output). It reports a restoration failure rather than ignoring it. A Linux PTY test asserts the exact before/after state and that the next reader still receives its whole line. The prompt reads input by synchronous polling on Linux/macOS and by Win32 console events on Windows, so no background reader is left behind. A resize during a picker exits safely with a `retry with --plain` hint instead of redrawing with stale dimensions.
 
