@@ -128,7 +128,7 @@ ccshelf new sre-night --plugin sre-kit@acme --if-missing
 
 ### When a source cannot be reached
 
-A source that cannot be reached does not stop the other commands. `ls`, `show`, `dry-run` and `run` use the copy in the cache. If the source was never downloaded, they still work with your other profiles and exit 0, but **without the protection of that source**. A `warn:` line on stderr says so. A profile can then turn off a plugin that the source protects.
+A source that cannot be reached does not stop the other commands. `ls`, `show`, `dry-run` and `run` use the copy in the cache. After v0.12.0, what the source protected when ccshelf last read it also stays protected. If the source was never downloaded, they still work with your other profiles and exit 0, but **without the protection of that source**. A `warn:` line on stderr says so. A profile can then turn off a plugin that the source protects.
 
 To read the state without a network, use `ccshelf config source ls --json` (after v0.11.2). The `state` of each source is `ok`, `not-cached`, `unavailable`, or `unknown` for a plugin source.
 

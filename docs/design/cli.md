@@ -38,10 +38,10 @@ Command set and the interactive and flag-based interaction model (R6).
 
 The setup mode has these rules:
 1. **Read only.** It writes nothing (no cache entry, no trust record, no update state), uses no network and starts no install. The automatic update does not run after it.
-2. **Git sources come from the cache.** It uses the commit that a run would use. Without a trusted commit, it uses the newest cached one. `ccshelf ls --refresh` refreshes the sources.
+2. **Git sources come from the cache.** It uses the commit that a run would use. Without a trusted commit, it uses the newest cached one. `ccshelf ls --refresh` refreshes the sources. It only reads the protection record, and DOC123 names what a source no longer protects.
 3. **It agrees with `run`.** It builds the same session, and it evaluates managed policy with the same function (`launchNeeds` in `internal/cli/launcher/run.go`). It names the profiles that `run` refuses.
 4. **One problem does not stop the rest.** Each source has a time limit, and so has each call of `claude`. It asks `claude` each question once for each account. After a timeout it does not ask again.
-5. **Each area gets `ok`, `warn`, `error` or `skipped`.** The areas are claude, config, accounts, sources, profiles, plugins, policy and update. Each finding has a stable code (DOC101 to DOC122, or POL001 to POL007).
+5. **Each area gets `ok`, `warn`, `error` or `skipped`.** The areas are claude, config, accounts, sources, profiles, plugins, policy and update. Each finding has a stable code (DOC101 to DOC123, or POL001 to POL007).
 
 The severity follows the effect on a run. A profile that needs trust is information. A policy block on a profile that the user does not trust yet is a warning, because `run` stops at the trust check first.
 
@@ -116,7 +116,7 @@ A command that fails writes one document of kind `error` on stderr. The exit cod
 | `version` | `version` | `version`, `commit`, `date`, `goVersion`, `os`, `arch` |
 
 - **Warnings.** After a success, warnings and other notices are text on stderr, as without `--json`. After a failure, stderr holds only the `error` document. Its `warnings` list holds the text of each `warn:` line, and `notices` holds the other lines.
-- **Unavailable sources.** A source that ccshelf cannot download or read, and that is not in the cache, is a warning in `ls`, `show` and `dry-run`. They exit 0, and the protection of that source is not known. A script has two ways to find this:
+- **Unavailable sources.** A source that ccshelf cannot download or read, and that is not in the cache, is a warning in `ls`, `show` and `dry-run`. They exit 0. What the source protected when ccshelf last read it stays protected. If ccshelf never read it, its protection is not known. A script has two ways to find this:
   - `ls --refresh` contacts the remotes. It writes the list and then exits 1 when it could not refresh or read a source, also when an older copy is in the cache.
   - `config source ls --json` uses no network and does not start `claude`. Its `state` says whether a run can use the source now without a download: `ok`, `not-cached` (a git source that is not downloaded), `unavailable`, or `unknown` for a `plugin` source. Only this command gives the field.
 - **Interruption.** Ctrl+C while a command reads the sources exits 130. The command prints no list and no warning about the protection of a source.
@@ -179,7 +179,7 @@ In a terminal, bare `ccshelf config` is a menu (add a source, change a pin, remo
   - `init` compares only what its flags name: the sources, the account with its directory, and the update mode. `--if-missing` does not combine with `--force`.
   - `new` compares the values of the whole profile with its content flags, not comments or layout. Without content flags, an existing file is enough.
   - `config source add` needs the same ref, branch, folder and marketplace.
-- **Write confirmation.** Like the wizards above, a write shows the changed lines (before and after) and asks a default-no `Write this configuration?`. `--yes` answers only that question, and declining exits 1 with `configuration not written`. Without a terminal, the command writes a non-weakening change without asking. Nothing here records trust. Only `config source pin` uses the network (see "Lost protection" below). No command in this group touches `lock.json` or `project-trust.json`. In a terminal the wizard path prints the equivalent flag command, ending in `--yes`.
+- **Write confirmation.** Like the wizards above, a write shows the changed lines (before and after) and asks a default-no `Write this configuration?`. `--yes` answers only that question, and declining exits 1 with `configuration not written`. Without a terminal, the command writes a non-weakening change without asking. Nothing here records trust. Only `config source pin` uses the network (see "Lost protection" below). No command in this group touches `lock.json` or `project-trust.json`. `source pin`, `source rm` and `edit` update `protection.json`. In a terminal the wizard path prints the equivalent flag command, ending in `--yes`.
 - **Weakening changes.** These need `--yes` when there is no terminal (exit 2 naming `--yes`) and always print a warning:
   - `trust.require_pin` turned off
   - `trust.trust_project_profiles` turned on
@@ -210,6 +210,8 @@ In a terminal, bare `ccshelf config` is a menu (add a source, change a pin, remo
     - `--offline` skips the network. The command then does not check that the ref exists.
     - When no protection is lost, the command asks no question about it. It prints the short commit that it checked and the next commands (`ccshelf ls`, `ccshelf trust <profile>`).
     - With `--json`, the result has `checked_commit` (absent when the new lists could not be read) and `protection`: `kept`, `lost` or `unknown`. `nothing_fetched_or_trusted` is `false` when the command used the network.
+  - The old lists include the names in the protection record (see [security.md](security.md), SR3), so a moved tag that the user did not accept is also a loss.
+  - `config source pin` with the ref or branch that the source already has accepts a smaller list after a moved tag (D-90). It fetches the ref, compares it with the record, asks (or needs `--yes`), and changes no configuration. When nothing is recorded for the source, or the record is empty, it uses no network. When it cannot fetch the ref, it prints a warning, keeps the old protection and exits 0.
   - When the existing file is invalid, nobody can tell what its sources protect. `init --force` and `config edit` say so and need the same confirmation.
 
   These changes are not weakening:
