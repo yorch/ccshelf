@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.1](https://github.com/yorch/ccshelf/compare/v0.12.0...v0.12.1) (2026-12-25)
+
+
+### Bug fixes
+
+* **security:** keep protection when a version tag moves ([#93](https://github.com/yorch/ccshelf/issues/93)) ([87e325d](https://github.com/yorch/ccshelf/commit/87e325d66affc1f9910cd71321f05f8879a3c7fd))
+
 ## [0.12.0](https://github.com/yorch/ccshelf/compare/v0.11.2...v0.12.0) (2026-12-24)
 
 
