@@ -464,7 +464,9 @@ func TestIDCarriesNoMachinePath(t *testing.T) {
 	if err := s.Prepare(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(s.ID(), filepath.Base(dir)) || !strings.Contains(s.ID(), "directory:sha256-") {
+	// The last part of a test folder is only "001", which a hash can hold, so
+	// the check uses the whole path and the unique folder above it.
+	if strings.Contains(s.ID(), dir) || strings.Contains(s.ID(), filepath.Base(filepath.Dir(dir))) || !strings.Contains(s.ID(), "directory:sha256-") {
 		t.Errorf("ID = %q must not embed the path", s.ID())
 	}
 }
