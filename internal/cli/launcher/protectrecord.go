@@ -430,10 +430,17 @@ func (l *launcher) recordChange(ctx context.Context, cc *clicore.Context, before
 		return nil
 	}
 	_, err := updateProtection(func(all map[config.GitIdentity]trust.Protection) {
+		// Another process can add names while a question is open. The user did
+		// not see those, so they stay.
 		for _, id := range gone {
-			delete(all, id)
+			if plugins, mcp := all[id].Missing(l.compared[id]); len(plugins)+len(mcp) == 0 {
+				delete(all, id)
+			}
 		}
 		for id, p := range set {
+			if old, ok := all[id]; ok {
+				p = old.Merge(p, l.compared[id])
+			}
 			all[id] = p
 		}
 	})

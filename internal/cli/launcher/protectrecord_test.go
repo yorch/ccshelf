@@ -1,6 +1,7 @@
 package launcher
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yorch/ccshelf/internal/config"
 	"github.com/yorch/ccshelf/internal/testutil"
 	"github.com/yorch/ccshelf/internal/trust"
 	"github.com/yorch/ccshelf/internal/ui"
@@ -428,4 +430,49 @@ func TestWarningOfManyNamesIsShort(t *testing.T) {
 	h.wantNoErr("p20@acme")
 	h.wantCode(2, pinArgs("--ref", "v1.0.0")...)
 	h.wantErr("p20@acme", "p99@acme")
+}
+
+// hookPrompter calls hook while a question is open.
+type hookPrompter struct {
+	ui.Prompter
+	hook func()
+}
+
+func (p hookPrompter) Confirm(ctx context.Context, text string, def bool) (bool, error) {
+	p.hook()
+	return p.Prompter.Confirm(ctx, text, def)
+}
+
+// A name that another process records while the question is open was not in the
+// question, so the answer does not drop it.
+func TestAnswerDropsOnlyTheNamesOfTheQuestion(t *testing.T) {
+	for name, args := range map[string][]string{
+		"same pin": pinArgs("--ref", "v1.0.0"),
+		"new pin":  pinArgs("--ref", "v2.0.0"),
+		"rm":       {"config", "source", "rm", "1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, rem := tagHarness(t)
+			h.mustRun("ls")
+			rem.refs["v1.0.0"], rem.refs["v2.0.0"] = movedSHA, movedSHA
+			id := h.loadConfig().Sources[0].GitIdentity()
+			h.prompt = hookPrompter{ui.NewScripted(true), func() {
+				if _, err := trust.UpdateProtection(h.recordPath(), func(all map[config.GitIdentity]trust.Protection) {
+					p := all[id]
+					p.Plugins = append(slices.Clone(p.Plugins), "late@acme")
+					all[id] = p
+				}); err != nil {
+					t.Error(err)
+				}
+			}}
+			h.mustRun(args...)
+			all, err := trust.ReadProtection(h.recordPath())
+			if err != nil || !slices.Contains(all[id].Plugins, "late@acme") {
+				t.Errorf("%v: %+v", err, all)
+			}
+			if name != "rm" && slices.Contains(all[id].Plugins, "seo-tools@acme") {
+				t.Errorf("the accepted name stayed: %+v", all[id])
+			}
+		})
+	}
 }

@@ -58,6 +58,7 @@ func (l *launcher) compareProtection(ctx context.Context, cc *clicore.Context, b
 	var record map[config.GitIdentity]trust.Protection
 	if slices.ContainsFunc(before.Sources, func(sc config.SourceConfig) bool { return sc.Type == config.SourceGit }) {
 		record, _ = l.protection(cc) // it warns
+		l.compared = record
 	}
 	var kept orgconfig.Protect
 	exact := make([]bool, len(after.Sources))
