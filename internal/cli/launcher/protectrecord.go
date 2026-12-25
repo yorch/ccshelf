@@ -45,7 +45,12 @@ type protectLoss struct {
 
 func (p protectLoss) names() string { return protectedNames(p.plugins, p.mcp) }
 
-// protectedNames renders "plugin a@b, MCP server c".
+// maxWarnNames is how many names a warning of each run lists. A source chooses
+// the names, so it could otherwise fill the terminal. The commands that accept
+// a smaller list show all of them.
+const maxWarnNames = 20
+
+// protectedNames renders "plugin a@b, MCP server c" for a warning.
 func protectedNames(plugins, mcp []string) string {
 	var out []string
 	for _, n := range plugins {
@@ -53,6 +58,9 @@ func protectedNames(plugins, mcp []string) string {
 	}
 	for _, n := range mcp {
 		out = append(out, "MCP server "+n)
+	}
+	if more := len(out) - maxWarnNames; more > 0 {
+		out = append(out[:maxWarnNames], fmt.Sprintf("and %d more", more))
 	}
 	return strings.Join(out, ", ")
 }

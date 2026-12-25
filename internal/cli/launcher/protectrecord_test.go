@@ -411,3 +411,21 @@ func TestTooManyNamesDoNotStopTheRecordOfAnotherSource(t *testing.T) {
 	h.wantProtected(true)
 	h.wantErr(lessText)
 }
+
+// A source chooses the names, so the warning of each run is short. The command
+// that accepts the smaller list shows all of them.
+func TestWarningOfManyNamesIsShort(t *testing.T) {
+	h, rem := tagHarness(t)
+	var ids []string
+	for i := range 100 {
+		ids = append(ids, fmt.Sprintf("\"p%02d@acme\"", i))
+	}
+	testutil.WriteFile(t, filepath.Join(rem.orgs[fakeSHA], "ccshelf.toml"), "[protect]\nplugins = ["+strings.Join(ids, ", ")+"]\n")
+	h.mustRun("ls")
+	rem.refs["v1.0.0"] = movedSHA
+	h.mustRun("ls")
+	h.wantErr("plugin p19@acme, and 80 more. To accept")
+	h.wantNoErr("p20@acme")
+	h.wantCode(2, pinArgs("--ref", "v1.0.0")...)
+	h.wantErr("p20@acme", "p99@acme")
+}
