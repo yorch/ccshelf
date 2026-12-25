@@ -411,3 +411,26 @@ func TestDoctorSetupAcceptsTheDefaultAccountOfAPluginSource(t *testing.T) {
 		t.Errorf("%+v", o)
 	}
 }
+
+func TestDoctorReportsReducedProtection(t *testing.T) {
+	h, rem := tagHarness(t)
+	h.mustRun("ls")
+	rem.refs["v1.0.0"], rem.cachedList = movedSHA, []string{fakeSHA}
+	before := h.tree()
+	if o := h.doctorJSON(0, "--setup"); slices.Contains(o.codes(), "DOC123") {
+		t.Errorf("codes %v", o.codes())
+	}
+	h.mustRun("ls") // reads the new commit
+	rem.cachedList = []string{movedSHA, fakeSHA}
+	o := h.doctorJSON(0, "--setup")
+	if !strings.Contains(o.hint("DOC123"), sameCmd) {
+		t.Errorf("codes %v hint %q", o.codes(), o.hint("DOC123"))
+	}
+	if after := h.tree(); before[h.recordPath()] != after[h.recordPath()] {
+		t.Error("the record changed")
+	}
+	testutil.WriteFile(t, h.recordPath(), "{broken")
+	if o := h.doctorJSON(0, "--setup"); !slices.Contains(o.codes(), "DOC123") {
+		t.Errorf("codes %v", o.codes())
+	}
+}

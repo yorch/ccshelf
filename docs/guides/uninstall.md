@@ -55,7 +55,7 @@ The configuration directory holds **your personal profiles**. Copy `profiles`, `
 
 | | macOS and Linux | Windows |
 |---|---|---|
-| Configuration, profiles and trust records | `~/.config/ccshelf` | `%APPDATA%\ccshelf` |
+| Configuration, profiles, trust records and the record of protected plugins | `~/.config/ccshelf` | `%APPDATA%\ccshelf` |
 | Cache | `~/.cache/ccshelf` | `%LOCALAPPDATA%\ccshelf` |
 
 macOS uses the same paths as Linux, not `~/Library`. If `XDG_CONFIG_HOME` or `XDG_CACHE_HOME` is set, look there.

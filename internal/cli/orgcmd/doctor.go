@@ -112,7 +112,7 @@ The setup check looks at:
 It writes nothing, records no trust, installs nothing and uses no network. It
 runs 'claude --version', 'claude plugin list' and 'claude plugin marketplace
 list', each with a time limit. To refresh the sources, run "ccshelf ls
---refresh". Its findings have the codes DOC101 to DOC122 and POL001 to POL007.
+--refresh". Its findings have the codes DOC101 to DOC123 and POL001 to POL007.
 A policy block on a profile that you do not trust yet is a warning.
 
 The check of an org data repo looks at overlapping plugins, plugins in no

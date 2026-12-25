@@ -711,7 +711,9 @@ func (s *session) settleTrust(ctx context.Context, r *profile.Resolved) error {
 		return ui.TrustRequired(withHint(needs, "%s", accept))
 	}
 	fmt.Fprintf(cc.Streams.Err, "Profile %s needs trust (closure %s):\n", ui.Sanitize(r.Name), v.Hash)
-	s.review(ctx, cc.Streams.Err, v, false)()
+	recap := s.review(ctx, cc.Streams.Err, v, false)
+	s.reviewLosses(cc.Streams.Err, r, v)
+	recap()
 	ok, err := ui.ConfirmRisky(ctx, cc.Prompt, fmt.Sprintf("Trust profile %s as shown?", ui.Sanitize(r.Name)))
 	if err != nil {
 		return err
@@ -725,6 +727,7 @@ func (s *session) settleTrust(ctx context.Context, r *profile.Resolved) error {
 	if err := store.Accept(r, v.Hash); err != nil {
 		return ui.Failure(fmt.Errorf("recording trust: %w", err))
 	}
+	s.acceptLosses(r)
 	rec := ui.NewRecorder("trust", r.Name)
 	rec.Flag("--accept", v.Hash)
 	printEquivalent(cc, rec)

@@ -104,35 +104,13 @@ func (c *pinCheck) result(lost []string) string {
 // the remote is a warning, and the lists are then what the cache holds.
 func (l *launcher) checkPin(ctx context.Context, cc *clicore.Context, before, after *config.Config, idx int, offline bool) (*pinCheck, error) {
 	c := &pinCheck{index: idx}
-	was, now := l.offlineSession(cc, before), l.offlineSession(cc, after)
-	from, to := before.Sources[idx], after.Sources[idx]
-	c.next = now.cachedState(ctx, to)
+	was, from := l.offlineSession(cc, before), before.Sources[idx]
 	c.old = was.cachedState(ctx, from)
 	// One limit for both fetches.
 	fctx, cancel := context.WithTimeout(ctx, gitsource.DefaultTimeout)
 	defer cancel()
-	if c.next.err != nil && !offline {
-		c.network = true
-		label := fmt.Sprintf("%s of source %d (git %s)", ui.SanitizeLine(pinLabel(to)), idx+1, ui.SanitizeLine(to.URL))
-		if !cc.Mode.JSON {
-			fmt.Fprintf(cc.Streams.Err, "Fetching %s to compare what it protects...\n", label)
-		}
-		st, settle, err := now.fetchState(fctx, to)
-		switch {
-		case ctx.Err() != nil:
-			if settle != nil {
-				settle(false)
-			}
-			return nil, ctx.Err()
-		case errors.Is(err, gitsource.ErrRefNotFound):
-			return nil, ui.Failure(withHint(fmt.Errorf("%w. The configuration is not changed", err),
-				"check the tag, commit id or branch name in the repository, and run the command again"))
-		case err != nil:
-			c.next.fetchFailed, c.next.unreachable = true, !errors.Is(err, orgconfig.ErrInvalid)
-			warnf(cc, "ccshelf could not fetch and read %s: %s. It uses only local files for the comparison", label, fetchCause(err))
-		default:
-			c.next, c.settle = st, settle
-		}
+	if err := l.checkNext(ctx, fctx, cc, after, c, offline); err != nil {
+		return nil, err
 	}
 	// Without the new lists there is nothing to compare, so the names in the
 	// cache are enough for the question.
@@ -153,6 +131,37 @@ func (l *launcher) checkPin(ctx context.Context, cc *clicore.Context, before, af
 		}
 	}
 	return c, nil
+}
+
+// checkNext sets c.next, what the source protects with the configuration after.
+// fctx is ctx with the time limit of a fetch.
+func (l *launcher) checkNext(ctx, fctx context.Context, cc *clicore.Context, after *config.Config, c *pinCheck, offline bool) error {
+	now, to := l.offlineSession(cc, after), after.Sources[c.index]
+	c.next = now.cachedState(ctx, to)
+	if c.next.err != nil && !offline {
+		c.network = true
+		label := fmt.Sprintf("%s of source %d (git %s)", ui.SanitizeLine(pinLabel(to)), c.index+1, ui.SanitizeLine(to.URL))
+		if !cc.Mode.JSON {
+			fmt.Fprintf(cc.Streams.Err, "Fetching %s to compare what it protects...\n", label)
+		}
+		st, settle, err := now.fetchState(fctx, to)
+		switch {
+		case ctx.Err() != nil:
+			if settle != nil {
+				settle(false)
+			}
+			return ctx.Err()
+		case errors.Is(err, gitsource.ErrRefNotFound):
+			return ui.Failure(withHint(fmt.Errorf("%w. The configuration is not changed", err),
+				"check the tag, commit id or branch name in the repository, and run the command again"))
+		case err != nil:
+			c.next.fetchFailed, c.next.unreachable = true, !errors.Is(err, orgconfig.ErrInvalid)
+			warnf(cc, "ccshelf could not fetch and read %s: %s. It uses only local files for the comparison", label, fetchCause(err))
+		default:
+			c.next, c.settle = st, settle
+		}
+	}
+	return nil
 }
 
 // cachedState is cachedProtection with the commit.

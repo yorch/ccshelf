@@ -448,6 +448,18 @@ func (u *setupRun) sources() {
 			u.add(doctor.SetupOrgConfig, "", fmt.Sprintf("%s: %v. Every run stops until this file is correct", f.label, f.err), "correct "+orgconfig.FileName+" of the source")
 		}
 	}
+	// Offline, the check can only look at the cached commit. A run that already
+	// read that commit from the ref reports the same names.
+	for _, l := range s.lost {
+		msg := l.what()
+		if s.unconfirmed[l.read.src.ID()] {
+			msg += ". The check read the cached commit, which can be another version"
+		}
+		u.add(doctor.SetupProtectLess, "", msg, "to accept the smaller list, run: "+l.accept(u.cc))
+	}
+	if s.recordErr != nil {
+		u.add(doctor.SetupProtectLess, "", recordProblem(s.recordErr), "")
+	}
 	detail := "none configured"
 	if len(u.cfg.Sources) > 0 {
 		detail = fmt.Sprintf("%s, %d usable: ", count(len(u.cfg.Sources), "source"), usable)

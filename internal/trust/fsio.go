@@ -164,7 +164,10 @@ var errLocked = errors.New("lock is held")
 // reload, modify and rename on the same state file. The lock is an operating
 // system lock (flock, or LockFileEx on Windows), so a crashed holder never
 // leaves a stale lock behind. The returned function releases it.
-func lockState(path string) (func(), error) {
+func lockState(path string) (func(), error) { return lockStateFor(path, lockWait) }
+
+// lockStateFor is lockState with another time limit.
+func lockStateFor(path string, wait time.Duration) (func(), error) {
 	if err := ensureStateDir(filepath.Dir(path)); err != nil {
 		return nil, err
 	}
@@ -182,7 +185,7 @@ func lockState(path string) (func(), error) {
 		_ = f.Close()
 		return nil, fmt.Errorf("lock file %s: %w", lp, err)
 	}
-	deadline := time.Now().Add(lockWait)
+	deadline := time.Now().Add(wait)
 	for {
 		err := tryLock(f)
 		if err == nil {

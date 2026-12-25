@@ -14,9 +14,11 @@ import (
 
 	"github.com/yorch/ccshelf/internal/claude"
 	"github.com/yorch/ccshelf/internal/cli/clicore"
+	"github.com/yorch/ccshelf/internal/config"
 	"github.com/yorch/ccshelf/internal/names"
 	"github.com/yorch/ccshelf/internal/policy"
 	"github.com/yorch/ccshelf/internal/settings"
+	"github.com/yorch/ccshelf/internal/trust"
 	"github.com/yorch/ccshelf/internal/ui"
 )
 
@@ -55,6 +57,14 @@ type Options struct {
 type launcher struct {
 	get clicore.Provider
 	opt Options
+	// lost holds what the sessions of this command already reported (see
+	// compareWithRecord). protectWarned is true after the warning that the
+	// protection record cannot be read.
+	lost          map[config.GitIdentity]protectLoss
+	protectWarned bool
+	// compared is the protection record that compareProtection read, so what
+	// the question about lost protection is based on (see recordChange).
+	compared map[config.GitIdentity]trust.Protection
 }
 
 // Commands returns the launcher commands with production behavior.

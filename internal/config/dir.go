@@ -53,6 +53,10 @@ func LockfilePath() (string, error) { return inConfigDir("lock.json") }
 // (project-trust.json). Like LockfilePath it only names the file.
 func ProjectTrustPath() (string, error) { return inConfigDir("project-trust.json") }
 
+// ProtectionPath returns the location of the record of what each git source
+// protected when ccshelf last read it (protection.json).
+func ProtectionPath() (string, error) { return inConfigDir("protection.json") }
+
 func inConfigDir(name string) (string, error) {
 	d, err := Dir()
 	if err != nil {

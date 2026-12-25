@@ -698,7 +698,13 @@ When ccshelf cannot fetch the ref, it prints a warning and uses only local files
 When it then cannot compare the lists, the change also needs --yes without a
 terminal. A source that is known to protect nothing needs no --yes for this. With
 --offline, the command does not use the network and does not check that the ref
-exists.`,
+exists.
+
+A tag or branch can also move to a commit that protects less. ccshelf then keeps
+the old protection and prints a warning. To accept the smaller list, give the ref
+or branch that the source already has. The command compares, asks (or needs
+--yes) and changes no configuration. If it cannot fetch the ref, the old
+protection stays.`,
 		Example: "  ccshelf config source pin 1 --ref v2026.11.0\n  ccshelf config source pin 1 --branch main --yes\n  ccshelf config source pin 1 --ref v2026.11.0 --offline --yes",
 		Args:    cobra.MaximumNArgs(1),
 	}
@@ -781,8 +787,10 @@ func (l *launcher) sourcePin(ctx context.Context, cc *clicore.Context, args []st
 		if check, err = l.checkPin(ctx, cc, file.cfg, cfg, idx, offline); err != nil {
 			return err
 		}
-		defer func() { check.done(false) }()
+	} else if check, err = l.checkSamePin(ctx, cc, cfg, idx, offline); err != nil {
+		return err
 	}
+	defer func() { check.done(false) }()
 	if lock {
 		requirePin := cfg.Trust.RequirePin
 		if file, err = openConfigFile(ctx, cc, true); err != nil {

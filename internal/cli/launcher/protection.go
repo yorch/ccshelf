@@ -13,6 +13,7 @@ import (
 	"github.com/yorch/ccshelf/internal/names"
 	"github.com/yorch/ccshelf/internal/orgconfig"
 	"github.com/yorch/ccshelf/internal/profile"
+	"github.com/yorch/ccshelf/internal/trust"
 )
 
 // lostProtection lists, in words, the plugins and MCP servers that lose their
@@ -43,7 +44,10 @@ func (l *launcher) compareProtection(ctx context.Context, cc *clicore.Context, b
 	for i, b := range before.Sources {
 		same := func(a config.SourceConfig) bool { return config.SameSource(a, b) }
 		samePin := func(a config.SourceConfig) bool { return same(a) && a.Ref == b.Ref && a.Branch == b.Branch }
-		if !slices.ContainsFunc(after.Sources, samePin) {
+		switch {
+		case check.covers(i):
+			changed[i] = i // a pin changes no position
+		case !slices.ContainsFunc(after.Sources, samePin):
 			changed[i] = slices.IndexFunc(after.Sources, same)
 		}
 	}
@@ -51,6 +55,11 @@ func (l *launcher) compareProtection(ctx context.Context, cc *clicore.Context, b
 		return nil, nil
 	}
 	old, next := l.offlineSession(cc, before), l.offlineSession(cc, after)
+	var record map[config.GitIdentity]trust.Protection
+	if slices.ContainsFunc(before.Sources, func(sc config.SourceConfig) bool { return sc.Type == config.SourceGit }) {
+		record, _ = l.protection(cc) // it warns
+		l.compared = record
+	}
 	var kept orgconfig.Protect
 	exact := make([]bool, len(after.Sources))
 	for i, sc := range after.Sources {
@@ -86,6 +95,12 @@ func (l *launcher) compareProtection(ctx context.Context, cc *clicore.Context, b
 		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
+		}
+		if sc.Type == config.SourceGit {
+			// A moved tag can protect less than before, and the user did not
+			// accept that yet.
+			was := record[sc.GitIdentity()]
+			p.Plugins, p.MCP = append(slices.Clone(p.Plugins), was.Plugins...), append(slices.Clone(p.MCP), was.MCP...)
 		}
 		plugins, mcp := without(p.Plugins, kept.Plugins), without(p.MCP, kept.MCP)
 		cause := "without " + label

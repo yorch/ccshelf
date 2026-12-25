@@ -130,6 +130,7 @@ func (l *launcher) trustProfile(ctx context.Context, cc *clicore.Context, name, 
 	shown := newReviewText(cc)
 	fmt.Fprintf(shown, "Profile %s needs trust (%s). Closure: %s\n", ui.Sanitize(r.Name), v.State, v.Hash)
 	recap := s.review(ctx, shown, v, full)
+	s.reviewLosses(shown, r, v)
 	withReview := func(err error) error {
 		return dataError{err, map[string]any{"profile": r.Name, "closure_hash": v.Hash, "review": shown.text()}}
 	}
@@ -140,6 +141,7 @@ func (l *launcher) trustProfile(ctx context.Context, cc *clicore.Context, name, 
 			}
 			return ui.Failure(fmt.Errorf("recording trust: %w", err))
 		}
+		s.acceptLosses(r)
 		okf(cc, "trusted %s (closure %s)", name, v.Hash)
 		printNext(cc, "start it", commandLine(cc, "run", name))
 		return writeResult(cc, "trust", trustResult{Profile: r.Name, ClosureHash: v.Hash, Review: shown.text()})
@@ -159,6 +161,7 @@ func (l *launcher) trustProfile(ctx context.Context, cc *clicore.Context, name, 
 	if err := store.Accept(r, v.Hash); err != nil {
 		return ui.Failure(fmt.Errorf("recording trust: %w", err))
 	}
+	s.acceptLosses(r)
 	okf(cc, "trusted %s (closure %s)", name, v.Hash)
 	if picked {
 		rec := ui.NewRecorder("trust", name)

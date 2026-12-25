@@ -299,6 +299,9 @@ func (l *launcher) initConfig(ctx context.Context, cc *clicore.Context, f *initF
 	} else if err := save(cfg); err != nil {
 		return ui.Failure(fmt.Errorf("writing the configuration: %w", err))
 	}
+	if old != nil {
+		l.recordChangeOrWarn(ctx, cc, old, cfg, nil)
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return ui.Failure(fmt.Errorf("creating %s: %w", dir, err))
 	}

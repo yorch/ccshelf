@@ -16,7 +16,7 @@ ccshelf is before version 1.0. The project reviews its own code, and we know of 
 
 | What | macOS and Linux | Windows |
 |---|---|---|
-| Configuration: `config.toml`, `config.toml.bak`, `lock.json` (trust), `project-trust.json`, `profiles/`, and lock files `*.lock` | `~/.config/ccshelf` | `%APPDATA%\ccshelf` |
+| Configuration: `config.toml`, `config.toml.bak`, `lock.json` (trust), `project-trust.json`, `protection.json` (what each git source protected, after v0.12.0), `profiles/`, and lock files `*.lock` | `~/.config/ccshelf` | `%APPDATA%\ccshelf` |
 | Cache: generated settings, MCP and prompt files, checkouts of profile sources, the plugin list, timestamps | `~/.cache/ccshelf` | `%LOCALAPPDATA%\ccshelf` |
 | Account directories, only with `ccshelf account add` or `ccshelf init --account-name` | `~/.claude-<name>`, or the directory you give | `%USERPROFILE%\.claude-<name>`, or the directory you give |
 | The binary and its previous version `ccshelf.old`, only with the installer or `ccshelf update` | `~/.local/bin` by default | `%LOCALAPPDATA%\Programs\ccshelf` by default |
@@ -67,8 +67,8 @@ ccshelf starts each program directly, without a shell. The MCP servers and hooks
 | Control | Where | What it does |
 |---|---|---|
 | Review of profiles, prompts and MCP servers | `CODEOWNERS` and branch rules of your org data repo | Decides what developers can be asked to trust |
-| Pins | `ref` in the configuration of the user | A tag or commit. Trust is bound to the commit and the content, so a moved tag cannot change a profile that the user trusted. Before the first trust, ccshelf follows the tag (see "Known limits") |
-| Protected plugins and MCP servers | `[protect]` in `ccshelf.toml` of your org data repo | No profile turns them off while the user has your source configured and ccshelf can read it. If ccshelf cannot read it, the lists that the user trusted before still apply. Without an earlier trust or a cached copy, there is no protection. Commands still work, and ccshelf prints a warning (see "Known limits") |
+| Pins | `ref` in the configuration of the user | A tag or commit. Trust is bound to the commit and the content, so a moved tag cannot change a profile that the user trusted. Before the first trust, ccshelf follows the tag, but a moved tag cannot silently drop protection (see "Known limits") |
+| Protected plugins and MCP servers | `[protect]` in `ccshelf.toml` of your org data repo | No profile turns them off while the user has your source configured and ccshelf can read it. If ccshelf cannot read it, the lists that the user trusted before, and the lists that ccshelf last read, still apply. If ccshelf never read the source on this machine, there is no protection. Commands still work, and ccshelf prints a warning (see "Known limits") |
 | `on_blocked = "fail"` | `[policy]` in a profile | ccshelf refuses to start (exit code 3) when it can see that managed policy blocks something the profile needs. The default `warn` starts without it |
 | Managed settings of Claude Code | Your device management | The only real enforcement. It covers sessions with and without ccshelf |
 
@@ -109,7 +109,7 @@ Therefore, do not use `[protect]` as your only audit control. Force the audit pl
 
 - The trust review does **not** list the hooks, MCP servers and programs inside a plugin. It names the plugin only. Review plugins in the marketplace repository.
 - A pin of the org data repo does not pin the installed plugins. Claude Code installs and updates them from the marketplace.
-- Protection can change without a question when the user trusts no profile of your source. Then each run reads `[protect]` from the commit that the tag or branch names at that time. The comparison of `config source pin` covers only the commit that it names. Pin a full commit id, or block tag updates in the repository.
+- A tag or branch can move to a commit that protects less. After v0.12.0, ccshelf remembers what each git source protected. It keeps the old protection, prints a warning in each run, and names the command that accepts the change. The first read on a machine has nothing to compare with, and `dir` and `plugin` sources are not covered. In v0.12.0 and earlier, protection can change without a message while the user trusts no profile of your source. Pin a full commit id, or block tag updates in the repository.
 - An unreachable source does not stop ccshelf. If it was never downloaded on this machine, nothing is known about its protected plugins. `run` then starts your other profiles **without its protection** and prints a warning on stderr. To check a machine first, use `ccshelf ls --refresh`. After v0.11.2, it exits 1 when it cannot refresh or read a source.
 - An MCP command such as `npx -y some-package` runs what the package registry serves. Pin the version in the command.
 - Policy detection is best effort. ccshelf reports what it cannot tell as unknown, and `on_blocked = "fail"` does not stop on unknown.

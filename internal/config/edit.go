@@ -239,13 +239,27 @@ func SameSource(a, b SourceConfig) bool {
 	}
 	switch a.Type {
 	case SourceGit:
-		return NormalizeGitURL(a.URL) == NormalizeGitURL(b.URL) && path.Clean("/"+a.Path) == path.Clean("/"+b.Path)
+		return a.GitIdentity() == b.GitIdentity()
 	case SourceDir:
 		return samePath(a.Path, b.Path)
 	case SourcePlugin:
 		return a.Plugin == b.Plugin
 	}
 	return false
+}
+
+// GitIdentity is what SameSource compares for a git source. It has no user name
+// or password of an https address.
+type GitIdentity struct {
+	// URL is the normalized address (see NormalizeGitURL).
+	URL string
+	// Folder is the folder of the repository, with a leading "/".
+	Folder string
+}
+
+// GitIdentity returns the identity of a git source, without its ref or branch.
+func (s SourceConfig) GitIdentity() GitIdentity {
+	return GitIdentity{URL: NormalizeGitURL(s.URL), Folder: path.Clean("/" + s.Path)}
 }
 
 // IdenticalSource reports whether a and b are the same source (see SameSource)

@@ -293,7 +293,7 @@ The setup check looks at:
 - a newer ccshelf, if an earlier check recorded one
 ```
 
-It writes nothing, records no trust, installs nothing and uses no network. It runs 'claude --version', 'claude plugin list' and 'claude plugin marketplace list', each with a time limit. To refresh the sources, run "ccshelf ls --refresh". Its findings have the codes DOC101 to DOC122 and POL001 to POL007. A policy block on a profile that you do not trust yet is a warning.
+It writes nothing, records no trust, installs nothing and uses no network. It runs 'claude --version', 'claude plugin list' and 'claude plugin marketplace list', each with a time limit. To refresh the sources, run "ccshelf ls --refresh". Its findings have the codes DOC101 to DOC123 and POL001 to POL007. A policy block on a profile that you do not trust yet is a warning.
 
 The check of an org data repo looks at overlapping plugins, plugins in no profile, deprecated plugins in use, stale or missing review dates and owners, protected plugins that a profile masks or that the marketplace does not list, and plugins that need platform review.
 
@@ -975,6 +975,8 @@ Change the tag or full commit id that git source number n (see config source ls)
 The new ref can protect fewer plugins and MCP servers. The command fetches the new ref from the repository of the source and compares the lists. It uses no network for a commit that is already cached. When protection is lost, the change needs --yes without a terminal. A ref that does not exist in the repository is an error, also with --yes.
 
 When ccshelf cannot fetch the ref, it prints a warning and uses only local files. When it then cannot compare the lists, the change also needs --yes without a terminal. A source that is known to protect nothing needs no --yes for this. With --offline, the command does not use the network and does not check that the ref exists.
+
+A tag or branch can also move to a commit that protects less. ccshelf then keeps the old protection and prints a warning. To accept the smaller list, give the ref or branch that the source already has. The command compares, asks (or needs --yes) and changes no configuration. If it cannot fetch the ref, the old protection stays.
 
 **Usage**
 

@@ -45,6 +45,7 @@ const (
 	SetupUpdate         = "DOC120"
 	SetupPolicyNotKnown = "DOC121"
 	SetupSkillName      = "DOC122"
+	SetupProtectLess    = "DOC123"
 )
 
 // setupRule is one kind of finding of the setup check.
@@ -76,6 +77,7 @@ var setupRules = []setupRule{
 	{Rule{SetupUpdate, "update", Info, "A newer version of ccshelf is available, as an earlier check recorded."}, AreaUpdate},
 	{Rule{SetupPolicyNotKnown, "policy-detection", Error, "The managed policy could not be read, so a run stops."}, AreaPolicy},
 	{Rule{SetupSkillName, "skill-name", Warning, "A profile that the user can run names a skill that is not found, and a skill with a similar name exists."}, AreaProfiles},
+	{Rule{SetupProtectLess, "protection-reduced", Warning, "A git source protects less than when ccshelf read it before, or the record of that cannot be read."}, AreaSources},
 }
 
 func setupRuleOf(code string) (setupRule, bool) {

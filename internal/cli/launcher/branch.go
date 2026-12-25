@@ -539,7 +539,9 @@ func (l *launcher) offerBranchUpdate(ctx context.Context, cc *clicore.Context, s
 			ui.Sanitize(m.src.Branch()), ui.Sanitize(trimLocator(m.src.Locator())), shortSHA(shown), shortSHA(m.using))
 	}
 	fmt.Fprintf(cc.Streams.Err, "Profile %s needs trust (closure %s):\n", ui.Sanitize(r2.Name), v.Hash)
-	s2.review(ctx, cc.Streams.Err, v, false)()
+	recap := s2.review(ctx, cc.Streams.Err, v, false)
+	s2.reviewLosses(cc.Streams.Err, r2, v)
+	recap()
 	ok, err := ui.ConfirmRisky(ctx, cc.Prompt, fmt.Sprintf("Trust profile %s as shown and use the new commit?", ui.Sanitize(r2.Name)))
 	if err != nil || !ok {
 		if err == nil {
@@ -557,6 +559,7 @@ func (l *launcher) offerBranchUpdate(ctx context.Context, cc *clicore.Context, s
 	if err := store.Accept(r2, v.Hash); err != nil {
 		return keep("cannot record trust: " + ui.SanitizeLine(err.Error()))
 	}
+	s2.acceptLosses(r2)
 	rec := ui.NewRecorder("trust", r2.Name)
 	rec.Flag("--accept", v.Hash)
 	printEquivalent(cc, rec)
