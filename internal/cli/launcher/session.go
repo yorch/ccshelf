@@ -110,8 +110,8 @@ type session struct {
 	// checkout is used. Its ref and commit must never be recorded together.
 	unconfirmed map[string]bool
 	// protectedPlugins and protectedMCP are what the settings must never mask:
-	// the declared lists plus, for a source that is unavailable, the last
-	// known ones. pinPlugins and pinMCP are the declared lists only; they are
+	// the declared lists plus the last known ones of a source that is
+	// unavailable or that protects less than before (see guardProtected). pinPlugins and pinMCP are the declared lists only; they are
 	// what the trust closure pins.
 	protectedPlugins []string
 	protectedMCP     []string
@@ -151,6 +151,14 @@ type session struct {
 	gitIDs map[string]bool
 	// gitConf holds the configuration of each prepared git source by its id.
 	gitConf map[string]config.SourceConfig
+	// gitReads are the git sources that were read, in the order of the
+	// configuration.
+	gitReads []gitRead
+	// record is what the git sources protected before (see compareWithRecord),
+	// and recordErr is why it cannot be read. lost is what they lost since.
+	record    map[config.GitIdentity]trust.Protection
+	recordErr error
+	lost      []protectLoss
 	// lock caches the trust lockfile entries read for the cached commits.
 	lock       []trust.Entry
 	lockLoaded bool
@@ -494,7 +502,7 @@ func (s *session) buildSources(ctx context.Context, prepare bool) error {
 				// For example an unset variable. The other sources still work.
 				label := fmt.Sprintf("source %d (dir %s)", i+1, ui.Sanitize(sc.Path))
 				if prepare {
-					s.failSource(label, err, nil)
+					s.failSource(label, sc, err, nil)
 				} else {
 					s.failed = append(s.failed, sourceFailure{label: label, err: err})
 					s.warn("%s is unavailable: %s. Its profiles are not available in this run", label, ui.SanitizeLine(err.Error()))
@@ -511,12 +519,12 @@ func (s *session) buildSources(ctx context.Context, prepare bool) error {
 					// An org config above a missing profiles folder still
 					// declares its protected controls, so that source stays.
 					if _, found, oerr := orgConfigOf(src); oerr == nil && !found {
-						s.failSource(label, errNoSourceDir, nil)
+						s.failSource(label, sc, errNoSourceDir, nil)
 						continue
 					}
 					s.warn("%s has no profiles: %s", label, errNoSourceDir)
 				}
-				s.addShared(label, src)
+				s.addShared(label, sc, src)
 			} else {
 				s.sources = append(s.sources, src)
 			}
@@ -533,12 +541,13 @@ func (s *session) buildSources(ctx context.Context, prepare bool) error {
 				if errors.Is(err, orgconfig.ErrInvalid) && s.check == nil {
 					return fmt.Errorf("%s: %w", label, err)
 				}
-				s.failSource(label, err, nil)
+				s.failSource(label, sc, err, nil)
 				continue
 			}
-			if s.addShared(label, g) {
+			if s.addShared(label, sc, g) {
 				s.gitIDs[g.ID()] = true
 				s.gitConf[g.ID()] = sc
+				s.gitReads = append(s.gitReads, gitRead{src: g, sc: sc, number: i + 1})
 			}
 		case config.SourcePlugin:
 			s.hasPluginSource = true
@@ -551,7 +560,7 @@ func (s *session) buildSources(ctx context.Context, prepare bool) error {
 				MarketplaceSource: s.marketplaceSourceFor, ExpectedMarketplace: sc.Marketplace,
 			})
 			if err != nil {
-				s.failSource(label, err, nil)
+				s.failSource(label, sc, err, nil)
 				continue
 			}
 			// The plugin that carries the profiles is protected even when it
@@ -564,10 +573,10 @@ func (s *session) buildSources(ctx context.Context, prepare bool) error {
 				if errors.Is(err, orgconfig.ErrInvalid) && s.check == nil {
 					return fmt.Errorf("%s: %w", label, err)
 				}
-				s.failSource(label, err, nil)
+				s.failSource(label, sc, err, nil)
 				continue
 			}
-			s.addShared(label, ps)
+			s.addShared(label, sc, ps)
 		default:
 			return fmt.Errorf("source %d: unknown type %q", i+1, sc.Type)
 		}
@@ -623,11 +632,11 @@ func warnDirSource(cc *clicore.Context, n int, src config.SourceConfig) {
 // says so. Its profiles are unavailable; every other source, and the personal
 // profiles, are unaffected. Protection never fails open for what is known: a
 // source that was trusted before keeps its last known protected plugins and
-// MCP servers (from the trust lockfile) enforced for every profile; only a
-// source that was never trusted or loaded, of which nothing is known, is
-// simply left out. locator is the lockfile key of the source ("" when it has
-// none).
-func (s *session) failSource(label string, err error, src profile.Source) {
+// MCP servers (from the trust lockfile) enforced for every profile, and so does
+// a git source that was read before (from the protection record). Only a source
+// of which nothing is known is simply left out. src is not nil when the source
+// was prepared.
+func (s *session) failSource(label string, sc config.SourceConfig, err error, src profile.Source) {
 	s.failed = append(s.failed, sourceFailure{label: label, err: err})
 	plugins, mcp := s.lastKnownProtected()
 	// A source that was prepared and verified but cannot be used (for example
@@ -639,12 +648,23 @@ func (s *session) failSource(label string, err error, src profile.Source) {
 			mcp = append(mcp, oc.Protect.MCP...)
 		}
 	}
+	was, known := s.remembered(sc)
+	const enforced = "The protected plugins and MCP servers recorded for the trusted sources are still enforced"
 	msg := "No protection applies for this source: nothing is known about the plugins and MCP servers it protects. A profile may mask a plugin or MCP server that it protects"
-	if len(plugins)+len(mcp) > 0 {
-		s.assumedPlugins = append(s.assumedPlugins, plugins...)
-		s.assumedMCP = append(s.assumedMCP, mcp...)
-		msg = "The protected plugins and MCP servers recorded for the trusted sources are still enforced"
+	switch {
+	case was.Protects():
+		msg = fmt.Sprintf("What it protected when ccshelf last read it (commit %s) is still enforced: %s", shortSHA(was.Commit), ui.SanitizeLine(protectedNames(was.Plugins, was.MCP)))
+		if len(plugins)+len(mcp) > 0 {
+			msg += ". " + enforced
+		}
+		plugins, mcp = append(plugins, was.Plugins...), append(mcp, was.MCP...)
+	case len(plugins)+len(mcp) > 0:
+		msg = enforced
+	case known:
+		msg = fmt.Sprintf("It protected nothing when ccshelf last read it (commit %s). It may protect something now, and ccshelf cannot tell", shortSHA(was.Commit))
 	}
+	s.assumedPlugins = append(s.assumedPlugins, plugins...)
+	s.assumedMCP = append(s.assumedMCP, mcp...)
 	s.warn("%s is unavailable: %s. Its profiles are not available in this run. %s", label, ui.SanitizeLine(err.Error()), msg)
 }
 
@@ -688,9 +708,9 @@ func (s *session) failedSummary() string {
 // addShared adds a prepared shared source, after checking that its profiles
 // can be listed; a source that cannot is reported like any other failure. It
 // reports whether the source was added.
-func (s *session) addShared(label string, src profile.Source) bool {
+func (s *session) addShared(label string, sc config.SourceConfig, src profile.Source) bool {
 	if _, err := src.Names(); err != nil {
-		s.failSource(label, err, src)
+		s.failSource(label, sc, err, src)
 		return false
 	}
 	s.sources = append(s.sources, src)
@@ -1023,12 +1043,12 @@ func (s *session) collectProtected() error {
 		s.protectedPlugins = append(s.protectedPlugins, oc.Protect.Plugins...)
 		s.protectedMCP = append(s.protectedMCP, oc.Protect.MCP...)
 	}
-	// What the closure pins is what is declared now; the last-known lists of
-	// unavailable sources only guard the settings.
+	// What the closure pins is what is declared now. The last-known lists only
+	// guard the settings.
 	s.pinPlugins = uniqSorted(s.protectedPlugins)
 	s.pinMCP = uniqSorted(s.protectedMCP)
-	s.protectedPlugins = uniqSorted(append(s.protectedPlugins, s.assumedPlugins...))
-	s.protectedMCP = uniqSorted(append(s.protectedMCP, s.assumedMCP...))
+	s.compareWithRecord()
+	s.guardProtected()
 	return nil
 }
 

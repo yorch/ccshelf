@@ -63,12 +63,12 @@ func TestPinKeepsProtectionWithoutAQuestion(t *testing.T) {
 		t.Errorf("ref %q", got)
 	}
 
-	// The same pin again has nothing to check.
+	// The same pin again compares the tag with the record (D-90).
 	rem.calls = nil
 	h.mustRun(pinArgs("--ref", "v1.1.0")...)
 	h.wantErr("no change")
-	if len(rem.calls) != 0 {
-		t.Errorf("calls %v", rem.calls)
+	if got := rem.fetched(); !slices.Equal(got, []string{"aside:v1.1.0"}) {
+		t.Errorf("network calls %v", got)
 	}
 }
 

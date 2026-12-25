@@ -45,6 +45,9 @@ type fakeRemote struct {
 	asideErr   error
 	onAside    func()
 	settled    []string // "keep:<commit>" or "drop:<commit>"
+	// follow makes Prepare read the commit that refs names now, and makes the
+	// source report the commit that it prepared.
+	follow bool
 }
 
 // fakeGit is a git source backed by a directory.
@@ -55,7 +58,7 @@ type fakeGit struct {
 	commit string // set by PrepareAside
 }
 
-func (g *fakeGit) ID() string         { return "git:" + fakeURL + "@" + fakeSHA }
+func (g *fakeGit) ID() string         { return "git:" + fakeURL + "@" + g.Commit() }
 func (g *fakeGit) Kind() profile.Kind { return profile.KindOrg }
 func (g *fakeGit) Root() string       { return g.inner.Root() }
 func (g *fakeGit) Commit() string {
@@ -83,6 +86,14 @@ func (g *fakeGit) Open(name string) (*profile.File, error) {
 
 func (g *fakeGit) Prepare(context.Context) error {
 	g.rem.calls = append(g.rem.calls, "prepare")
+	if g.rem.prepareErr == nil && g.rem.follow {
+		ref := g.opts.Ref
+		if g.opts.Branch != "" {
+			ref = "branch:" + g.opts.Branch
+		}
+		g.commit = g.rem.refs[ref]
+		g.inner = dirSourceFor(g.rem.orgs[g.commit])
+	}
 	return g.rem.prepareErr
 }
 
@@ -94,6 +105,9 @@ func (g *fakeGit) PrepareCached(_ context.Context, commit string) error {
 			return gitsource.ErrNotCached
 		}
 		g.inner = dirSourceFor(org)
+		if g.rem.follow {
+			g.commit = commit
+		}
 	}
 	return g.rem.cachedErr
 }

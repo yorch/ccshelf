@@ -39,14 +39,16 @@
 // protected plugins and MCP servers pinned in all trust lockfile entries stay
 // enforced, plus those of the failed source's own verified org config when it
 // has one.
-// When nothing is known, a warning says that none are enforced. Pruning
+// What the protection record says about a git source stays enforced too. When
+// nothing is known, a warning says that none are enforced. Pruning
 // never touches the git checkouts when the launcher cannot read the lockfile.
 //
-// For personal profiles, the launcher takes a moved tag's protect list without
-// a trust prompt by design. Personal closures are never trust-checked, so the
-// protect list of a source's current ccshelf.toml applies to them as it
-// resolves. The protect lists pinned in a trusted closure change its hash and
-// need a review.
+// Personal closures are never trust-checked, so the launcher takes the protect
+// list of a moved tag without a trust prompt. The protection record
+// (protection.json, see compareWithRecord) remembers what each git source
+// protected. A name that is gone stays protected, with a warning, until the
+// user accepts the change. It never changes a closure. The protect lists pinned
+// in a trusted closure change its hash and need a review.
 //
 // # Warnings from the catalog
 //

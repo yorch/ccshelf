@@ -521,7 +521,7 @@ func (s *session) newNamespaces(ctx context.Context, prepared bool, destination 
 		s.sources = nil
 		for _, src := range local {
 			if src.Kind() == profile.KindOrg {
-				s.addShared(src.ID(), src)
+				s.addShared(src.ID(), config.SourceConfig{}, src)
 			} else {
 				s.sources = append(s.sources, src)
 			}
@@ -539,12 +539,12 @@ func (s *session) newNamespaces(ctx context.Context, prepared bool, destination 
 					err = s.prepareNewCached(ctx, g, sc)
 				}
 				if err != nil {
-					s.failSource(label, err, nil)
+					s.failSource(label, sc, err, nil)
 					continue
 				}
-				s.addShared(label, g)
+				s.addShared(label, sc, g)
 			case config.SourcePlugin:
-				s.failSource(fmt.Sprintf("source %d (plugin %s)", i+1, ui.Sanitize(sc.Plugin)), errors.New("ccshelf new reads a plugin source only when you give --from <parent>, or use the questions in a terminal"), nil)
+				s.failSource(fmt.Sprintf("source %d (plugin %s)", i+1, ui.Sanitize(sc.Plugin)), sc, errors.New("ccshelf new reads a plugin source only when you give --from <parent>, or use the questions in a terminal"), nil)
 			}
 		}
 	}

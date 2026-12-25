@@ -177,6 +177,9 @@ func (l *launcher) commitConfig(ctx context.Context, cc *clicore.Context, w *wri
 	before, after := splitLines(string(f.raw)), splitLines(string(data))
 	res := changeResult{Path: f.path, Weakening: []string{}, NothingFetched: true}
 	diff := diffLines(before, after)
+	if same && w.pin != nil {
+		return l.acceptPin(ctx, cc, w, next, res)
+	}
 	if same {
 		return finishNoChange(cc, res)
 	}
@@ -266,6 +269,7 @@ func (l *launcher) commitConfig(ctx context.Context, cc *clicore.Context, w *wri
 	case err != nil:
 		return ui.Failure(fmt.Errorf("writing the configuration: %w", err))
 	}
+	l.recordChangeOrWarn(ctx, cc, f.cfg, next, w.pin)
 	if cc.Mode.JSON {
 		return ui.WriteJSON(cc.Streams.Out, "config-change", res)
 	}

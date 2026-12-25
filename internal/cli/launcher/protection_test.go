@@ -76,7 +76,12 @@ func TestSourceRemovalReadsTheGitCacheOffline(t *testing.T) {
 				t.Error("the check used the network")
 			}
 		}
+		// The content of a real commit cannot change, so the record of the
+		// first content goes too.
 		testutil.WriteFile(t, filepath.Join(rem.org, "ccshelf.toml"), "")
+		if err := os.Remove(filepath.Join(h.configDir(), "protection.json")); err != nil {
+			t.Fatal(err)
+		}
 		h.mustRun(rm...)
 	})
 	t.Run("newest cached", func(t *testing.T) {

@@ -14,6 +14,7 @@ import (
 
 	"github.com/yorch/ccshelf/internal/claude"
 	"github.com/yorch/ccshelf/internal/cli/clicore"
+	"github.com/yorch/ccshelf/internal/config"
 	"github.com/yorch/ccshelf/internal/names"
 	"github.com/yorch/ccshelf/internal/policy"
 	"github.com/yorch/ccshelf/internal/settings"
@@ -55,6 +56,11 @@ type Options struct {
 type launcher struct {
 	get clicore.Provider
 	opt Options
+	// lost holds what the sessions of this command already reported (see
+	// compareWithRecord). protectWarned is true after the warning that the
+	// protection record cannot be read.
+	lost          map[config.GitIdentity]protectLoss
+	protectWarned bool
 }
 
 // Commands returns the launcher commands with production behavior.

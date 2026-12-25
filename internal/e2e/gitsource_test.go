@@ -146,6 +146,47 @@ func TestGitSourceProtectedPluginAndProtectChange(t *testing.T) {
 	}
 }
 
+// Somebody moves a tag to a commit that protects less, and the user trusts no
+// profile of the source. The protection stays until the user accepts the change.
+func TestMovedTagDoesNotDropProtection(t *testing.T) {
+	s := newSandbox(t)
+	s.Setenv("FAKE_CLAUDE_PLUGINS", pluginsFile(t, "audit-logger@acme", "sre-kit@acme"))
+	org := exampleOrg(t)
+	rem := newGitRemote(t, s, org)
+	rem.publish("v1")
+	s.useGitSource(rem.URL, "v1")
+	s.writeProfile("mine", "name = \"mine\"\ndescription = \"d\"\n[plugins]\nmode = \"allow-only\"\ninclude = [\"sre-kit@acme\"]\n")
+	masked := func() bool {
+		t.Helper()
+		all := s.launches()
+		_, ok := enabledPlugins(t, settingsOf(t, all[len(all)-1]))["audit-logger@acme"]
+		return ok
+	}
+	s.mustRun("run", "mine")
+	if masked() {
+		t.Fatal("the protected plugin is masked before the tag moved")
+	}
+
+	write(t, filepath.Join(org, "ccshelf.toml"), "[protect]\nplugins = []\n")
+	rem.git(org, "commit", "--quiet", "-a", "-m", "less")
+	rem.git(org, "tag", "-f", "v1")
+	rem.git(org, "push", "--quiet", "--force", rem.bare, "refs/tags/v1")
+	r := s.mustRun("run", "mine")
+	if masked() {
+		t.Errorf("a moved tag dropped the protection:\n%s", r.Stderr)
+	}
+	contains(t, "stderr", r.Stderr, "protects less at commit")
+	contains(t, "stderr", r.Stderr, "ccshelf config source pin 1 --ref v1")
+
+	if r = s.run("config", "source", "pin", "1", "--ref", "v1"); r.Code != 2 {
+		t.Errorf("pin without --yes: exit %d\n%s", r.Code, r.Stderr)
+	}
+	s.mustRun("config", "source", "pin", "1", "--ref", "v1", "--yes")
+	if r = s.mustRun("run", "mine"); strings.Contains(r.Stderr, "protects less") || !masked() {
+		t.Errorf("after the accept:\n%s", r.Stderr)
+	}
+}
+
 func TestGitSourceWithoutOrgConfigWarnsAndOfflineRunUsesTheCache(t *testing.T) {
 	s := newSandbox(t)
 	org := exampleOrg(t)
