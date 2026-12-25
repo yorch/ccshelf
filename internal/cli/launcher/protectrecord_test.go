@@ -3,6 +3,7 @@ package launcher
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -363,4 +364,50 @@ func TestRecordHasNoLockfileEntry(t *testing.T) {
 	if err != nil || !json.Valid(b) {
 		t.Errorf("%v\n%s", err, b)
 	}
+}
+
+// twoPins configures the repository of tagHarness a second time, at v2.0.0.
+func (h *harness) twoPins(rem *fakeRemote, sha, extra string) {
+	h.t.Helper()
+	rem.refs["v2.0.0"] = sha
+	h.writeConfig(gitConf + strings.Replace(gitConf, "v1.0.0", "v2.0.0", 1) + extra)
+}
+
+// Both pins share one entry of the record. A loss at the second one must not
+// be silent.
+func TestSecondPinOfOneRepositoryKeepsProtection(t *testing.T) {
+	h, rem := tagHarness(t)
+	rem.refs["v1.0.0"] = movedSHA // protects nothing
+	h.twoPins(rem, fakeSHA, "")
+	h.wantProtected(true)
+	h.wantNoErr("protects less")
+	rem.refs["v2.0.0"] = strings.Repeat("e", 40)
+	rem.orgs[rem.refs["v2.0.0"]] = rem.orgs[movedSHA]
+	h.wantProtected(true)
+	h.wantErr("protects less", keptText)
+	h.mustRun(pinArgs("--ref", "v1.0.0", "--yes")...)
+	h.wantProtected(false)
+	h.wantNoErr("protects less")
+}
+
+// A source with more names than the record takes must not stop the record of
+// another source.
+func TestTooManyNamesDoNotStopTheRecordOfAnotherSource(t *testing.T) {
+	h, rem := tagHarness(t)
+	const huge = "ffffffffffffffffffffffffffffffffffffffff"
+	var ids []string
+	for i := range 5001 {
+		ids = append(ids, fmt.Sprintf("\"p%d@acme\"", i))
+	}
+	rem.orgs[huge] = h.exampleOrg()
+	testutil.WriteFile(t, filepath.Join(rem.orgs[huge], "ccshelf.toml"), "[protect]\nplugins = ["+strings.Join(ids, ", ")+"]\n")
+	h.twoPins(rem, huge, "path = \"profiles\"\n")
+	h.wantProtected(true)
+	h.wantErr("cannot save what your git sources protect now", "too many names")
+	if got := h.record(); got.Commit != fakeSHA || !got.Protects() {
+		t.Fatalf("record %+v", got)
+	}
+	rem.refs["v1.0.0"] = movedSHA
+	h.wantProtected(true)
+	h.wantErr(lessText)
 }

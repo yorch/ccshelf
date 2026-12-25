@@ -181,8 +181,7 @@ func (s *session) compareWithRecord() {
 	record := map[config.GitIdentity]trust.Protection{}
 	for _, r := range s.gitReads {
 		now, ok := r.declared()
-		if !ok || slices.ContainsFunc(items, func(it item) bool { return it.now.Source == now.Source }) {
-			// A second pin of one repository folder: the first one counts.
+		if !ok {
 			continue
 		}
 		trusted := s.runTrusted(r.sc)
@@ -197,23 +196,46 @@ func (s *session) compareWithRecord() {
 			}
 			it.review = true
 		}
+		// Two pins of one repository folder share an entry of the record, so it
+		// holds what any of them protects.
+		if i := slices.IndexFunc(items, func(o item) bool { return o.now.Source == now.Source }); i >= 0 {
+			o := &items[i]
+			o.now.Plugins, o.now.MCP = uniqSorted(append(slices.Clone(o.now.Plugins), now.Plugins...)), uniqSorted(append(slices.Clone(o.now.MCP), now.MCP...))
+			o.quiet, o.review = o.quiet || it.quiet, o.review || it.review
+			continue
+		}
 		items = append(items, it)
-		if old, ok := s.record[now.Source]; !it.quiet && !it.review && (!ok || !old.Merge(now, trust.Protection{}).Equal(old)) {
-			record[now.Source] = now
+	}
+	for _, it := range items {
+		if old, ok := s.record[it.now.Source]; !it.quiet && !it.review && (!ok || !old.Merge(it.now, trust.Protection{}).Equal(old)) {
+			record[it.now.Source] = it.now
 		}
 	}
 	if len(record) > 0 && s.check == nil && s.lockErr == nil {
+		var tooBig error
 		after, err := updateProtection(func(all map[config.GitIdentity]trust.Protection) {
-			for id, now := range record {
+			for _, it := range items {
+				id := it.now.Source
+				now, ok := record[id]
+				if !ok {
+					continue
+				}
 				if old, ok := all[id]; ok {
 					now = old.Merge(now, trust.Protection{})
+				}
+				// One source with too many names must not stop the record of
+				// the others.
+				if e := now.Validate(); e != nil {
+					tooBig = fmt.Errorf("source %d (git %s): %w", it.number, it.sc.URL, e)
+					continue
 				}
 				all[id] = now
 			}
 		})
 		if err == nil {
-			s.record = after
-		} else {
+			s.record, err = after, tooBig
+		}
+		if err != nil {
 			for _, now := range record {
 				if now.Protects() || s.record[now.Source].Protects() {
 					s.warn("ccshelf cannot save what your git sources protect now: %s. A later run may not tell when a source protects less", ui.SanitizeLine(err.Error()))

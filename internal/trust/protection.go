@@ -95,7 +95,8 @@ func sortedNames(list []string) []string {
 	return slices.Compact(out)
 }
 
-func (p Protection) validate() error {
+// Validate reports a value or a number of names that the record does not take.
+func (p Protection) Validate() error {
 	plain := func(s string) bool {
 		return s != "" && len(s) <= maxProtectionText && !strings.ContainsFunc(s, func(r rune) bool { return r < 0x20 || r == 0x7f })
 	}
@@ -156,7 +157,7 @@ func parseProtection(path string, b []byte) (map[config.GitIdentity]Protection, 
 			Source: config.GitIdentity{URL: j.URL, Folder: j.Folder}, Ref: j.Ref, Commit: j.Commit,
 			Plugins: sortedNames(j.Plugins), MCP: sortedNames(j.MCP),
 		}
-		if err := p.validate(); err != nil {
+		if err := p.Validate(); err != nil {
 			return bad(err)
 		}
 		if _, dup := out[p.Source]; dup {
