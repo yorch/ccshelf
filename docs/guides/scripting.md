@@ -142,6 +142,10 @@ ccshelf config source pin 1 --ref v2026.11.0
 
 The command downloads the new version and compares the protected plugins. It needs `--yes` only when protection is lost, or when it cannot compare. A version that does not exist is an error, also with `--yes`. Use `--offline` on a machine without a network. In v0.11.2 and earlier, the command does not download, so a source with protected plugins always needs `--yes`.
 
+**A script that repeats the same pin can fail.** After v0.12.0, `config source pin` also compares when the source already has that ref. If somebody moved the tag to a version that protects less, the command exits 2 without `--yes`, and the message names the plugins and MCP servers. The old protection stays until a person accepts the change. Do not add `--yes` to such a script only to make it pass, because it then accepts each later loss too.
+
+`trust --accept` with the correct hash also accepts the smaller list of that source. The hash does not cover what this machine protected before. The review on stdout has a line `Less protection:` for each lost name, or shows it as a change, so keep that output in the log.
+
 ## Environment variables
 
 | Variable | Effect |

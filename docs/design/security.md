@@ -62,7 +62,7 @@ As defense in depth, the env policy first applies a denylist of known-dangerous 
 
 **The protection record (extends SR3, D-90).** While the user trusts no profile of a git source, each run reads the commit that the tag or branch names at that time. `protection.json`, next to `lock.json`, remembers for each git source what it protected when ccshelf last read it: the commit, the ref, and the names of the plugins and MCP servers.
 - The key is the normalized repository address with the folder, without the ref. A pin that somebody edits by hand is therefore compared too. The address holds no user name or password of an `https` URL.
-- When a source no longer lists a recorded name, the name stays protected for every profile. Each command that prepares the sources prints one warning. The warning names the source, both commits, the names and the command that accepts the change. There is no question and no new exit code. The closure and its hash do not change, so a hash is the same on each machine.
+- When a source no longer lists a recorded name, the name stays protected for every profile. Each command that prepares the sources prints one warning. The warning names the source, both commits, the names and the command that accepts the change. A warning lists at most 20 names. The commands that accept the change show all of them. There is no question and no new exit code. The closure and its hash do not change, so a hash is the same on each machine.
 - New names enter the record without a message. A name that another source protects now gives no warning, and it stays in the record.
 - These actions accept a smaller list:
   - `ccshelf config source pin <n>` with the present or a new ref, after a confirmation or `--yes`.
@@ -74,7 +74,10 @@ As defense in depth, the env policy first applies a denylist of known-dangerous 
 - The file has mode 0600, a closed and versioned format, and limits for size and entries. ccshelf writes it atomically under a lock and does not follow a symlink. If ccshelf cannot read or write it, it prints a warning and the run continues. It never replaces a file that it cannot read.
 - Limits:
   - The first read of a source has nothing to compare with.
-  - All configuration files of one user share the record. Two files with different pins of one repository can therefore warn until the user accepts the smaller list.
+  - An address or a folder that somebody edits by hand can be a new source, so nothing is compared. Spellings that differ only in the case of the host, a final `/` or `.git` are the same source. An `https` and an `ssh` address, or `Acme/org` and `acme/org`, are different sources.
+  - When the configuration has one repository folder twice, both pins share one entry. The warning then names the first one.
+  - ccshelf cannot record a source with more than 5000 plugins or 5000 MCP servers. It prints a warning, keeps the old entry and still records the other sources.
+  - All configuration files of one user share the record. Two files with different pins of one repository can therefore warn again after an accept, each time that a run with the other file records the longer list. The removal of the source from one file removes the entry for all files. The next run with another file then has nothing to compare with.
   - The record does not cover `dir` and `plugin` sources.
   - A process of the same user can change the file.
 
