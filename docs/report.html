@@ -174,7 +174,7 @@ section>input[type=search]{display:block}
 <a class="skip" href="#main">Skip to content</a>
 <div class="shell">
 <aside class="rail">
-<div class="brand"><p class="name">ccshelf</p><p>Research and design notes. Claude Code 2.1.290. Generated from the Markdown in docs/ (source hash 91d585dc).</p></div>
+<div class="brand"><p class="name">ccshelf</p><p>Research and design notes. Claude Code 2.1.290. Generated from the Markdown in docs/ (source hash 8a9fbe81).</p></div>
 <nav aria-label="Sections" id="tabs">
 <p class="grp" id="grp-start">Start</p>
 <ul aria-labelledby="grp-start">
@@ -1730,7 +1730,7 @@ profiles/example.toml.sample          only with --example-profile: an all-commen
 <p><strong>The protection record (extends SR3, D-90).</strong> While the user trusts no profile of a git source, each run reads the commit that the tag or branch names at that time. <code>protection.json</code>, next to <code>lock.json</code>, remembers for each git source what it protected when ccshelf last read it: the commit, the ref, and the names of the plugins and MCP servers.</p>
 <ul>
 <li>The key is the normalized repository address with the folder, without the ref. A pin that somebody edits by hand is therefore compared too. The address holds no user name or password of an <code>https</code> URL.</li>
-<li>When a source no longer lists a recorded name, the name stays protected for every profile. Each command that prepares the sources prints one warning. The warning names the source, both commits, the names and the command that accepts the change. There is no question and no new exit code. The closure and its hash do not change, so a hash is the same on each machine.</li>
+<li>When a source no longer lists a recorded name, the name stays protected for every profile. Each command that prepares the sources prints one warning. The warning names the source, both commits, the names and the command that accepts the change. A warning lists at most 20 names. The commands that accept the change show all of them. There is no question and no new exit code. The closure and its hash do not change, so a hash is the same on each machine.</li>
 <li>New names enter the record without a message. A name that another source protects now gives no warning, and it stays in the record.</li>
 <li>These actions accept a smaller list:
 <ul>
@@ -1745,7 +1745,10 @@ profiles/example.toml.sample          only with --example-profile: an all-commen
 <li>Limits:
 <ul>
 <li>The first read of a source has nothing to compare with.</li>
-<li>All configuration files of one user share the record. Two files with different pins of one repository can therefore warn until the user accepts the smaller list.</li>
+<li>An address or a folder that somebody edits by hand can be a new source, so nothing is compared. Spellings that differ only in the case of the host, a final <code>/</code> or <code>.git</code> are the same source. An <code>https</code> and an <code>ssh</code> address, or <code>Acme/org</code> and <code>acme/org</code>, are different sources.</li>
+<li>When the configuration has one repository folder twice, both pins share one entry. The warning then names the first one.</li>
+<li>ccshelf cannot record a source with more than 5000 plugins or 5000 MCP servers. It prints a warning, keeps the old entry and still records the other sources.</li>
+<li>All configuration files of one user share the record. Two files with different pins of one repository can therefore warn again after an accept, each time that a run with the other file records the longer list. The removal of the source from one file removes the entry for all files. The next run with another file then has nothing to compare with.</li>
 <li>The record does not cover <code>dir</code> and <code>plugin</code> sources.</li>
 <li>A process of the same user can change the file.</li>
 </ul></li>
