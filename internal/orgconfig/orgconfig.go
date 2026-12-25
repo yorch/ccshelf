@@ -314,17 +314,23 @@ func (c *Config) Validate() error {
 	}
 
 	for _, id := range c.Protect.Plugins {
-		if !pluginIDRe.MatchString(id) {
+		if !ValidPluginID(id) {
 			add("protect.plugins: %q is not a plugin id of the form name@marketplace", id)
 		}
 	}
 	for _, l := range c.Protect.MCP {
-		if !mcpLabelRe.MatchString(l) {
+		if !ValidMCPLabel(l) {
 			add("protect.mcp: %q is not a valid MCP server label", l)
 		}
 	}
 	return errors.Join(errs...)
 }
+
+// ValidPluginID reports whether id has the form that [protect] plugins needs.
+func ValidPluginID(id string) bool { return pluginIDRe.MatchString(id) }
+
+// ValidMCPLabel reports whether label has the form that [protect] mcp needs.
+func ValidMCPLabel(label string) bool { return mcpLabelRe.MatchString(label) }
 
 // CheckPaths verifies that every configured path stays inside root once
 // symlinks are resolved. It accepts paths that do not exist yet.
